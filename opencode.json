@@ -1,0 +1,27 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "permission": {
+    "external_directory": {
+      "/home/pontes/rail/.open-memory/*": "allow",
+      "/home/pontes/.config/opencode/*": "allow",
+      "/home/pontes/.open-memory/*": "allow"
+    },
+    "read": "allow",
+    "edit": "allow",
+    "glob": "allow",
+    "grep": "allow",
+    "bash": "allow"
+  },
+  "mcp": {
+    "obsidian-kb": {
+      "type": "local",
+      "command": ["/home/pontes/.local/bin/obsidian-kb", "mcp"],
+      "enabled": true
+    },
+    "cartog": {
+      "type": "local",
+      "command": ["/home/pontes/.local/bin/cartog", "serve", "--watch"],
+      "enabled": true
+    }
+  }
+}

@@ -1,0 +1,408 @@
+use std::fmt;
+use std::ops::Range;
+
+use chumsky::{
+    input::{Input, Stream, ValueInput},
+    span::SimpleSpan,
+};
+use logos::Logos;
+
+/// Span type compatible with ariadne diagnostics.
+pub type Span = Range<usize>;
+
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Logos)]
+#[logos(skip(r"[ \t\n\r\f]+"))]
+#[logos(skip(r"//[^\n]*", allow_greedy = true))]
+pub enum Token<'src> {
+    // Keywords
+    #[token("actor")]
+    Actor,
+    #[token("automation")]
+    Automation,
+    #[token("composite")]
+    Composite,
+    #[token("do")]
+    Do,
+    #[token("else")]
+    Else,
+    #[token("false")]
+    False,
+    #[token("const")]
+    Const,
+    #[token("let")]
+    Let,
+    #[token("new")]
+    New,
+    #[token("not")]
+    Not,
+    #[token("proc")]
+    Proc,
+    #[token("start")]
+    Start,
+    #[token("startup")]
+    Startup,
+    #[token("for")]
+    For,
+    #[token("if")]
+    If,
+    #[token("impl")]
+    Impl,
+    #[token("import")]
+    Import,
+    #[token("layout")]
+    Layout,
+    #[token("on")]
+    On,
+    #[token("or")]
+    Or,
+    #[token("and")]
+    And,
+    #[token("pin")]
+    Pin,
+    #[token("pub")]
+    Pub,
+    #[token("state")]
+    State,
+    #[token("true")]
+    True,
+
+    // Punctuation
+    #[token("{")]
+    LeftBrace,
+    #[token("}")]
+    RightBrace,
+    #[token("(")]
+    LeftParen,
+    #[token(")")]
+    RightParen,
+    #[token(",")]
+    Comma,
+    #[token(":")]
+    Colon,
+    #[token("=")]
+    Equals,
+    #[token(".")]
+    Dot,
+    #[token("=>")]
+    FatArrow,
+    #[token("::")]
+    PathSep,
+    #[token("+")]
+    Plus,
+    #[token("-")]
+    Minus,
+    #[token("==")]
+    Eq,
+    #[token("!=")]
+    Ne,
+    #[token("<")]
+    Lt,
+    #[token(">")]
+    Gt,
+    #[token("<=")]
+    Le,
+    #[token(">=")]
+    Ge,
+    #[token(";")]
+    Semicolon,
+
+    // Literals (borrowed from source)
+    #[regex("[0-9]+", |lex| lex.slice().parse().ok())]
+    Int(u64),
+    #[regex(r#""[^"]*""#, |lex| {
+        let s = lex.slice();
+        &s[1..s.len() - 1]
+    })]
+    String(&'src str),
+
+    // Identifiers (borrowed from source)
+    #[regex("[a-zA-Z_][a-zA-Z0-9_]*", |lex| lex.slice())]
+    Ident(&'src str),
+
+    // Unrecognized input
+    Error,
+}
+
+/// Lex source text into an iterator of spanned tokens.
+/// Unrecognized characters are mapped to `Token::Error` instead of failing.
+pub fn lex(source: &str) -> impl Iterator<Item = (Token<'_>, SimpleSpan)> + '_ {
+    Token::lexer(source)
+        .spanned()
+        .map(|(result, span)| (result.unwrap_or(Token::Error), span.into()))
+}
+
+/// Convenience: collect [`lex`] into a `Vec`.
+#[must_use]
+pub fn lex_to_vec(source: &str) -> Vec<(Token<'_>, SimpleSpan)> {
+    lex(source).collect()
+}
+
+#[must_use]
+pub fn token_stream(
+    source: &str,
+) -> impl ValueInput<'_, Span = SimpleSpan, Token = Token<'_>> + '_ {
+    Stream::from_iter(lex(source)).map((0..source.len()).into(), |(t, s): (_, _)| (t, s))
+}
+
+impl fmt::Display for Token<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Token::Actor => write!(f, "'actor'"),
+            Token::Automation => write!(f, "'automation'"),
+            Token::Composite => write!(f, "'composite'"),
+            Token::Do => write!(f, "'do'"),
+            Token::Else => write!(f, "'else'"),
+            Token::False => write!(f, "'false'"),
+            Token::Const => write!(f, "'const'"),
+            Token::Let => write!(f, "'let'"),
+            Token::New => write!(f, "'new'"),
+            Token::Not => write!(f, "'not'"),
+            Token::Proc => write!(f, "'proc'"),
+            Token::Start => write!(f, "'start'"),
+            Token::Startup => write!(f, "'startup'"),
+            Token::For => write!(f, "'for'"),
+            Token::If => write!(f, "'if'"),
+            Token::Impl => write!(f, "'impl'"),
+            Token::Import => write!(f, "'import'"),
+            Token::Layout => write!(f, "'layout'"),
+            Token::On => write!(f, "'on'"),
+            Token::Or => write!(f, "'or'"),
+            Token::And => write!(f, "'and'"),
+            Token::Pin => write!(f, "'pin'"),
+            Token::Pub => write!(f, "'pub'"),
+            Token::State => write!(f, "'state'"),
+            Token::True => write!(f, "'true'"),
+            Token::LeftBrace => write!(f, "'{{'"),
+            Token::RightBrace => write!(f, "'}}'"),
+            Token::LeftParen => write!(f, "'('"),
+            Token::RightParen => write!(f, "')'"),
+            Token::Comma => write!(f, "','"),
+            Token::Colon => write!(f, "':'"),
+            Token::Equals => write!(f, "'='"),
+            Token::Dot => write!(f, "'.'"),
+            Token::FatArrow => write!(f, "'=>'"),
+            Token::PathSep => write!(f, "'::'"),
+            Token::Plus => write!(f, "'+'"),
+            Token::Minus => write!(f, "'-'"),
+            Token::Eq => write!(f, "'=='"),
+            Token::Ne => write!(f, "'!='"),
+            Token::Lt => write!(f, "'<'"),
+            Token::Gt => write!(f, "'>'"),
+            Token::Le => write!(f, "'<='"),
+            Token::Ge => write!(f, "'>='"),
+            Token::Semicolon => write!(f, "';'"),
+            Token::Int(n) => write!(f, "integer '{n}'"),
+            Token::String(s) => write!(f, "string \"{s}\""),
+            Token::Ident(s) => write!(f, "identifier '{s}'"),
+            Token::Error => write!(f, "unexpected character"),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn collect(source: &str) -> Vec<Token<'_>> {
+        lex(source).map(|(tok, _)| tok).collect()
+    }
+
+    #[test]
+    fn test_keywords() {
+        let tokens = collect(
+            "actor automation composite const do else false for if impl import layout let new on or and pin proc pub start startup state true",
+        );
+        assert_eq!(
+            tokens,
+            vec![
+                Token::Actor,
+                Token::Automation,
+                Token::Composite,
+                Token::Const,
+                Token::Do,
+                Token::Else,
+                Token::False,
+                Token::For,
+                Token::If,
+                Token::Impl,
+                Token::Import,
+                Token::Layout,
+                Token::Let,
+                Token::New,
+                Token::On,
+                Token::Or,
+                Token::And,
+                Token::Pin,
+                Token::Proc,
+                Token::Pub,
+                Token::Start,
+                Token::Startup,
+                Token::State,
+                Token::True,
+            ]
+        );
+    }
+
+    #[test]
+    fn test_punctuation() {
+        let tokens = collect("{ } ( ) , : = . => :: ; + - == != < > <= >=");
+        assert_eq!(
+            tokens,
+            vec![
+                Token::LeftBrace,
+                Token::RightBrace,
+                Token::LeftParen,
+                Token::RightParen,
+                Token::Comma,
+                Token::Colon,
+                Token::Equals,
+                Token::Dot,
+                Token::FatArrow,
+                Token::PathSep,
+                Token::Semicolon,
+                Token::Plus,
+                Token::Minus,
+                Token::Eq,
+                Token::Ne,
+                Token::Lt,
+                Token::Gt,
+                Token::Le,
+                Token::Ge,
+            ]
+        );
+    }
+
+    #[test]
+    fn test_literals() {
+        let tokens = collect("42 0 999");
+        assert_eq!(tokens, vec![Token::Int(42), Token::Int(0), Token::Int(999)]);
+    }
+
+    #[test]
+    fn test_string_literal() {
+        let tokens = collect(r#""hello" "world""#);
+        assert_eq!(tokens, vec![Token::String("hello"), Token::String("world")]);
+    }
+
+    #[test]
+    fn test_identifiers() {
+        let tokens = collect("foo bar_baz _private");
+        assert_eq!(
+            tokens,
+            vec![
+                Token::Ident("foo"),
+                Token::Ident("bar_baz"),
+                Token::Ident("_private"),
+            ]
+        );
+    }
+
+    #[test]
+    fn test_comments_skipped() {
+        let tokens = collect("// this is a comment\n42");
+        assert_eq!(tokens, vec![Token::Int(42)]);
+    }
+
+    #[test]
+    fn test_whitespace_skipped() {
+        let tokens = collect("  \t\n\r  ");
+        assert!(tokens.is_empty());
+    }
+
+    #[test]
+    fn test_error_on_bad_input() {
+        let tokens: Vec<_> = lex("@").collect();
+        assert_eq!(tokens, vec![(Token::Error, (0..1).into())]);
+    }
+
+    #[test]
+    fn test_spans() {
+        let tokens: Vec<_> = lex("42").collect();
+        assert_eq!(tokens, vec![(Token::Int(42), (0..2).into())]);
+    }
+
+    #[test]
+    fn test_empty_source() {
+        let tokens = collect("");
+        assert!(tokens.is_empty());
+    }
+
+    #[test]
+    fn test_only_comments() {
+        let tokens = collect("// line 1\n// line 2\n// line 3");
+        assert!(tokens.is_empty());
+    }
+
+    #[test]
+    fn test_consecutive_errors() {
+        let tokens: Vec<_> = lex("@#$").collect();
+        assert_eq!(
+            tokens,
+            vec![
+                (Token::Error, (0..1).into()),
+                (Token::Error, (1..2).into()),
+                (Token::Error, (2..3).into()),
+            ]
+        );
+    }
+
+    #[test]
+    fn test_operators_adjacent_no_space() {
+        let tokens = collect("==!=<<=>>=");
+        assert_eq!(
+            tokens,
+            vec![
+                Token::Eq,
+                Token::Ne,
+                Token::Lt,
+                Token::Le,
+                Token::Gt,
+                Token::Ge,
+            ]
+        );
+    }
+
+    #[test]
+    fn test_fat_arrow_not_split() {
+        let tokens = collect("=>");
+        assert_eq!(tokens, vec![Token::FatArrow]);
+    }
+
+    #[test]
+    fn test_path_sep_not_split() {
+        let tokens = collect("::");
+        assert_eq!(tokens, vec![Token::PathSep]);
+    }
+
+    #[test]
+    fn test_lex_to_vec() {
+        let result = lex_to_vec("42 foo");
+        assert_eq!(result.len(), 2);
+        assert_eq!(result[0], (Token::Int(42), (0..2).into()));
+        assert_eq!(result[1], (Token::Ident("foo"), (3..6).into()));
+    }
+
+    #[test]
+    fn test_display_for_tokens() {
+        assert_eq!(Token::Actor.to_string(), "'actor'");
+        assert_eq!(Token::Int(42).to_string(), "integer '42'");
+        assert_eq!(Token::Ident("foo").to_string(), "identifier 'foo'");
+        assert_eq!(Token::String("hi").to_string(), r#"string "hi""#);
+        assert_eq!(Token::Error.to_string(), "unexpected character");
+        assert_eq!(Token::FatArrow.to_string(), "'=>'");
+    }
+
+    #[test]
+    fn test_ident_borrows_source() {
+        let source = "hello_world";
+        let tokens: Vec<_> = lex(source).collect();
+        assert_eq!(tokens.len(), 1);
+        let (tok, span) = &tokens[0];
+        assert_eq!(*span, (0..11).into());
+        if let Token::Ident(s) = tok {
+            assert_eq!(*s, &source[0..11]);
+        } else {
+            panic!("expected Ident token");
+        }
+    }
+}

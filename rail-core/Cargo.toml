@@ -1,0 +1,15 @@
+[package]
+name = "rail-core"
+version.workspace = true
+description = "Rail DSL compiler core — lexer, parser, type checker, HIR, MIR, and optimization passes"
+license.workspace = true
+edition.workspace = true
+
+[dependencies]
+lasso = { version = "0.7.3", features = ["multi-threaded"] }
+logos = "0.16.1"
+chumsky = { version = "0.13.0", features = ["pratt", "either"] }
+bumpalo = { version = "3.20.3", features = ["collections"] }
+either = "1.16.0"
+slotmap = "1.1.1"
+

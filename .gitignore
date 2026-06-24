@@ -1,0 +1,23 @@
+# Rust
+target/
+**/*.rs.bk
+
+# Keep Cargo.lock — railc is a binary crate
+# Cargo.lock
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+.directory
+
+# Tooling
+.clangd/
+compile_commands.json
+*.code-workspace

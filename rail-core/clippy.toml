@@ -1,0 +1,6 @@
+# Rail core clippy configuration
+# Enable pedantic lints to maintain high code quality
+# Individual lints are suppressed in lib.rs via #![allow(...)]
+
+# Raise the cognitive complexity threshold for compiler code
+cognitive-complexity-threshold = 30

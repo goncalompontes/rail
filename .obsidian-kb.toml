@@ -1,0 +1,72 @@
+[vault]
+path = "/home/pontes/rail/.open-memory"
+exclude_globs = [
+    ".obsidian/**",
+    ".obsidian-kb/**",
+    ".trash/**",
+    "Templates/**",
+    "**/*.excalidraw.md",
+]
+
+[index]
+store_dir = ".obsidian-kb"
+database_path = ".obsidian-kb/metadata.sqlite"
+tantivy_index_dir = ".obsidian-kb/tantivy"
+chunk_target_chars = 3000
+chunk_overlap_chars = 300
+max_chunk_chars = 5000
+exclude_headings = []
+remove_diacritics = true
+
+[index.properties]
+enabled = true
+filter_keys = ["*"]
+ignored_keys = [
+    "cssclasses",
+    "template",
+    "id",
+    "uuid",
+    "publish",
+    "dg-*",
+]
+max_value_chars = 200
+
+[index.pdf]
+enabled = false
+max_file_size_mb = 50
+
+[search]
+default_mode = "hybrid"
+bm25_candidates = 80
+vector_candidates = 80
+final_top_k = 10
+rrf_k = 60.0
+bm25_weight = 1.0
+vector_weight = 1.0
+graph_weight = 0.25
+graph_depth = 1
+graph_max_neighbors = 20
+
+[embeddings]
+enabled = true
+provider = "fastembed"
+model = "MultilingualE5Small"
+batch_size = 64
+normalize = true
+
+[benchmark]
+enabled = false
+log_path = ".obsidian-kb/benchmarks.jsonl"
+include_query = false
+
+[mcp]
+idle_unload_seconds = 600
+preload_embedder = false
+
+[serve]
+cors_allowed_origins = ["app://obsidian.md"]
+
+[doctor.unresolved_links]
+allow_forward_links = false
+ignore_targets = []
+ignore_globs = []

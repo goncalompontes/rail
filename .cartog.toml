@@ -1,0 +1,48 @@
+# .cartog.toml — project-level configuration for cartog
+#
+# All sections are commented out by default; defaults apply. Uncomment a
+# section and set the keys you want to override. Run `cartog config` to
+# print the active configuration. See https://github.com/jrollin/cartog
+# for the schema reference.
+
+# [database]
+# path = ".cartog/db.sqlite"
+
+# [embedding]
+# provider = "local"             # "local" (default) | "ollama" | "openai"
+#
+# For an OpenAI-compatible /v1 endpoint (OpenAI, Mistral, Voyage, Jina, OVHcloud,
+# or a local server like Ollama /v1, LM Studio, vLLM), set provider = "openai"
+# and uncomment the [embedding.openai] block below. The API key is read from an
+# env var, never stored here; leave the var unset for keyless local endpoints.
+# model = "text-embedding-3-small"
+#
+# Watcher auto-embed under `serve --watch` / `watch`. Omit for auto-detect (embed
+# only if the repo already has embeddings). Precedence: CARTOG_WATCH_RAG > this > --rag.
+# auto_embed = true
+
+# [embedding.openai]                            # only used when provider = "openai"
+# base_url    = "https://api.openai.com/v1"     # or http://localhost:11434/v1 (Ollama), etc.
+# api_key_env = "OPENAI_API_KEY"                # env var NAME, not the key itself
+
+# [reranker]
+# enabled = true
+
+# [rag]
+# fts_weight = 0.5
+# vector_weight = 0.5
+
+# [security]
+# Redact common secret patterns (API keys, tokens, JWTs) from stored symbol
+# text. On by default. Sensitive files (.env, *.pem, id_rsa, ...) are always
+# excluded regardless of this setting.
+# redact_secrets = true
+
+# [index]
+# cartog honors .gitignore (incl. nested) and .cartogignore by default. These
+# globs skip ADDITIONAL repo-root-relative paths (matched dirs are pruned), on
+# top of .gitignore and the built-in dependency/build-dir prune list.
+# exclude = ["vendor/**", "**/*.generated.*"]
+# Set false to index files git ignores (e.g. committed generated code); the
+# prune list and `exclude` still apply.
+# respect_gitignore = true
