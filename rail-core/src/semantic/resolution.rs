@@ -207,6 +207,7 @@ impl<'bump> Resolver<'bump> {
     /// phase 1 loads all imported modules recursively (populates `self.modules`).
     /// phase 2 walks the entire AST and resolves every name (populates
     /// `self.resolutions` and `self.errors`).
+    #[allow(clippy::type_complexity)]
     pub fn resolve(
         &mut self,
         program: &'bump Program<'bump>,

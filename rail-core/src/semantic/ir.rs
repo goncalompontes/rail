@@ -89,6 +89,7 @@ impl Default for ProcTable<'_> {
 
 impl<'tcx> ProcTable<'tcx> {
     /// Create an empty procedure table.
+    #[must_use]
     pub fn new() -> Self {
         ProcTable {
             procs: slotmap::SlotMap::with_key(),
@@ -156,6 +157,7 @@ impl Default for BindingTable<'_> {
 
 impl<'tcx> BindingTable<'tcx> {
     /// Create an empty binding table.
+    #[must_use]
     pub fn new() -> Self {
         BindingTable {
             bindings: slotmap::SlotMap::with_key(),

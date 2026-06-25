@@ -724,7 +724,7 @@ impl<'tcx> MirVerify<'tcx> {
                             if *lt != *rt {
                                 errors.push(format!("block {:?}, instr dst={:?}: Binary {:?} lhs type {:?} != rhs type {:?}", block_id, instr.dst, op, lt, rt));
                             }
-                            self.verify_binary_op(block_id, instr.dst, op, lt, &mut errors);
+                            Self::verify_binary_op(block_id, instr.dst, *op, lt, &mut errors);
                         }
                     }
                     Op::Unary { op, operand } => {
@@ -766,10 +766,9 @@ impl<'tcx> MirVerify<'tcx> {
 
     /// Verifies that a binary operation's operands have compatible types.
     fn verify_binary_op(
-        &self,
         block_id: BlockId,
         dst: TempId,
-        op: &BinaryOp,
+        op: BinaryOp,
         lt: &TyKind<'_>,
         errors: &mut Vec<String>,
     ) {
@@ -777,16 +776,14 @@ impl<'tcx> MirVerify<'tcx> {
             BinaryOp::And | BinaryOp::Or => {
                 if !matches!(*lt, TyKind::Bool) {
                     errors.push(format!(
-                        "block {:?}, instr dst={:?}: Binary {:?} requires Bool, got {:?}",
-                        block_id, dst, op, lt
+                        "block {block_id:?}, instr dst={dst:?}: Binary {op:?} requires Bool, got {lt:?}",
                     ));
                 }
             }
             BinaryOp::Add | BinaryOp::Sub => {
                 if !matches!(*lt, TyKind::Int | TyKind::Float) {
                     errors.push(format!(
-                        "block {:?}, instr dst={:?}: Binary {:?} requires Int or Float, got {:?}",
-                        block_id, dst, op, lt
+                        "block {block_id:?}, instr dst={dst:?}: Binary {op:?} requires Int or Float, got {lt:?}",
                     ));
                 }
             }
@@ -798,8 +795,7 @@ impl<'tcx> MirVerify<'tcx> {
             | BinaryOp::Ge => {
                 if !matches!(*lt, TyKind::Int | TyKind::Float | TyKind::Bool) {
                     errors.push(format!(
-                        "block {:?}, instr dst={:?}: Binary {:?} requires Int/Float/Bool, got {:?}",
-                        block_id, dst, op, lt
+                        "block {block_id:?}, instr dst={dst:?}: Binary {op:?} requires Int/Float/Bool, got {lt:?}",
                     ));
                 }
             }
