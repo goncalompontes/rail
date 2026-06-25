@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 
 use crate::ast::{BinaryOp, Literal, UnaryOp};
-use crate::optimizer::mir::{Cfg, Op, TempId, Value};
+use crate::optimizer::mir::{Cfg, Instruction, Op, TempId, Value};
 
 /// Fold constant expressions within a basic block.
 /// Returns true if any instruction was modified.
@@ -14,209 +14,232 @@ pub fn fold_constants(cfg: &mut Cfg<'_>) -> bool {
     let mut changed = false;
     for block in cfg.blocks.values_mut() {
         for instr in &mut block.instructions {
-            match &instr.op {
-                // Integer arithmetic
-                Op::Binary {
-                    op: BinaryOp::Add,
-                    lhs: Value::Const(Literal::Int(a)),
-                    rhs: Value::Const(Literal::Int(b)),
-                } => {
-                    if let Some(sum) = a.checked_add(*b) {
-                        instr.op = Op::Copy(Value::Const(Literal::Int(sum)));
-                        changed = true;
-                    }
-                }
-                Op::Binary {
-                    op: BinaryOp::Sub,
-                    lhs: Value::Const(Literal::Int(a)),
-                    rhs: Value::Const(Literal::Int(b)),
-                } => {
-                    if let Some(diff) = a.checked_sub(*b) {
-                        instr.op = Op::Copy(Value::Const(Literal::Int(diff)));
-                        changed = true;
-                    }
-                }
-                // Integer comparisons
-                Op::Binary {
-                    op: BinaryOp::Eq,
-                    lhs: Value::Const(Literal::Int(a)),
-                    rhs: Value::Const(Literal::Int(b)),
-                } => {
-                    instr.op = Op::Copy(Value::Const(Literal::Bool(a == b)));
-                    changed = true;
-                }
-                Op::Binary {
-                    op: BinaryOp::Ne,
-                    lhs: Value::Const(Literal::Int(a)),
-                    rhs: Value::Const(Literal::Int(b)),
-                } => {
-                    instr.op = Op::Copy(Value::Const(Literal::Bool(a != b)));
-                    changed = true;
-                }
-                Op::Binary {
-                    op: BinaryOp::Lt,
-                    lhs: Value::Const(Literal::Int(a)),
-                    rhs: Value::Const(Literal::Int(b)),
-                } => {
-                    instr.op = Op::Copy(Value::Const(Literal::Bool(a < b)));
-                    changed = true;
-                }
-                Op::Binary {
-                    op: BinaryOp::Gt,
-                    lhs: Value::Const(Literal::Int(a)),
-                    rhs: Value::Const(Literal::Int(b)),
-                } => {
-                    instr.op = Op::Copy(Value::Const(Literal::Bool(a > b)));
-                    changed = true;
-                }
-                Op::Binary {
-                    op: BinaryOp::Le,
-                    lhs: Value::Const(Literal::Int(a)),
-                    rhs: Value::Const(Literal::Int(b)),
-                } => {
-                    instr.op = Op::Copy(Value::Const(Literal::Bool(a <= b)));
-                    changed = true;
-                }
-                Op::Binary {
-                    op: BinaryOp::Ge,
-                    lhs: Value::Const(Literal::Int(a)),
-                    rhs: Value::Const(Literal::Int(b)),
-                } => {
-                    instr.op = Op::Copy(Value::Const(Literal::Bool(a >= b)));
-                    changed = true;
-                }
-                // Bool comparisons
-                Op::Binary {
-                    op: BinaryOp::Eq,
-                    lhs: Value::Const(Literal::Bool(a)),
-                    rhs: Value::Const(Literal::Bool(b)),
-                } => {
-                    instr.op = Op::Copy(Value::Const(Literal::Bool(a == b)));
-                    changed = true;
-                }
-                Op::Binary {
-                    op: BinaryOp::Ne,
-                    lhs: Value::Const(Literal::Bool(a)),
-                    rhs: Value::Const(Literal::Bool(b)),
-                } => {
-                    instr.op = Op::Copy(Value::Const(Literal::Bool(a != b)));
-                    changed = true;
-                }
-                // Bool logical ops
-                Op::Binary {
-                    op: BinaryOp::And,
-                    lhs: Value::Const(Literal::Bool(a)),
-                    rhs: Value::Const(Literal::Bool(b)),
-                } => {
-                    instr.op = Op::Copy(Value::Const(Literal::Bool(*a && *b)));
-                    changed = true;
-                }
-                Op::Binary {
-                    op: BinaryOp::Or,
-                    lhs: Value::Const(Literal::Bool(a)),
-                    rhs: Value::Const(Literal::Bool(b)),
-                } => {
-                    instr.op = Op::Copy(Value::Const(Literal::Bool(*a || *b)));
-                    changed = true;
-                }
-                // Float arithmetic
-                Op::Binary {
-                    op: BinaryOp::Add,
-                    lhs: Value::Const(Literal::Float(a)),
-                    rhs: Value::Const(Literal::Float(b)),
-                } => {
-                    instr.op = Op::Copy(Value::Const(Literal::Float(a + b)));
-                    changed = true;
-                }
-                Op::Binary {
-                    op: BinaryOp::Sub,
-                    lhs: Value::Const(Literal::Float(a)),
-                    rhs: Value::Const(Literal::Float(b)),
-                } => {
-                    instr.op = Op::Copy(Value::Const(Literal::Float(a - b)));
-                    changed = true;
-                }
-                // Float comparisons — exact equality is correct here since
-                // both values are compile-time literals (no computation involved).
-                #[allow(clippy::float_cmp)]
-                Op::Binary {
-                    op: BinaryOp::Eq,
-                    lhs: Value::Const(Literal::Float(a)),
-                    rhs: Value::Const(Literal::Float(b)),
-                } => {
-                    instr.op = Op::Copy(Value::Const(Literal::Bool(a == b)));
-                    changed = true;
-                }
-                #[allow(clippy::float_cmp)]
-                Op::Binary {
-                    op: BinaryOp::Ne,
-                    lhs: Value::Const(Literal::Float(a)),
-                    rhs: Value::Const(Literal::Float(b)),
-                } => {
-                    instr.op = Op::Copy(Value::Const(Literal::Bool(a != b)));
-                    changed = true;
-                }
-                Op::Binary {
-                    op: BinaryOp::Lt,
-                    lhs: Value::Const(Literal::Float(a)),
-                    rhs: Value::Const(Literal::Float(b)),
-                } => {
-                    instr.op = Op::Copy(Value::Const(Literal::Bool(a < b)));
-                    changed = true;
-                }
-                Op::Binary {
-                    op: BinaryOp::Gt,
-                    lhs: Value::Const(Literal::Float(a)),
-                    rhs: Value::Const(Literal::Float(b)),
-                } => {
-                    instr.op = Op::Copy(Value::Const(Literal::Bool(a > b)));
-                    changed = true;
-                }
-                Op::Binary {
-                    op: BinaryOp::Le,
-                    lhs: Value::Const(Literal::Float(a)),
-                    rhs: Value::Const(Literal::Float(b)),
-                } => {
-                    instr.op = Op::Copy(Value::Const(Literal::Bool(a <= b)));
-                    changed = true;
-                }
-                Op::Binary {
-                    op: BinaryOp::Ge,
-                    lhs: Value::Const(Literal::Float(a)),
-                    rhs: Value::Const(Literal::Float(b)),
-                } => {
-                    instr.op = Op::Copy(Value::Const(Literal::Bool(a >= b)));
-                    changed = true;
-                }
-                // Unary ops
-                Op::Unary {
-                    op: UnaryOp::Neg,
-                    operand: Value::Const(Literal::Int(v)),
-                } => {
-                    if let Some(neg) = v.checked_neg() {
-                        instr.op = Op::Copy(Value::Const(Literal::Int(neg)));
-                        changed = true;
-                    }
-                }
-                Op::Unary {
-                    op: UnaryOp::Neg,
-                    operand: Value::Const(Literal::Float(v)),
-                } => {
-                    instr.op = Op::Copy(Value::Const(Literal::Float(-v)));
-                    changed = true;
-                }
-                Op::Unary {
-                    op: UnaryOp::Not,
-                    operand: Value::Const(Literal::Bool(v)),
-                } => {
-                    instr.op = Op::Copy(Value::Const(Literal::Bool(!v)));
-                    changed = true;
-                }
-                _ => {}
-            }
+            changed |= fold_int_binary(instr);
+            changed |= fold_bool_binary(instr);
+            changed |= fold_float_binary(instr);
+            changed |= fold_unary(instr);
         }
     }
     changed
+}
+
+fn fold_int_binary(instr: &mut Instruction<'_>) -> bool {
+    match &instr.op {
+        Op::Binary {
+            op: BinaryOp::Add,
+            lhs: Value::Const(Literal::Int(a)),
+            rhs: Value::Const(Literal::Int(b)),
+        } => {
+            if let Some(sum) = a.checked_add(*b) {
+                instr.op = Op::Copy(Value::Const(Literal::Int(sum)));
+                return true;
+            }
+        }
+        Op::Binary {
+            op: BinaryOp::Sub,
+            lhs: Value::Const(Literal::Int(a)),
+            rhs: Value::Const(Literal::Int(b)),
+        } => {
+            if let Some(diff) = a.checked_sub(*b) {
+                instr.op = Op::Copy(Value::Const(Literal::Int(diff)));
+                return true;
+            }
+        }
+        Op::Binary {
+            op: BinaryOp::Eq,
+            lhs: Value::Const(Literal::Int(a)),
+            rhs: Value::Const(Literal::Int(b)),
+        } => {
+            instr.op = Op::Copy(Value::Const(Literal::Bool(a == b)));
+            return true;
+        }
+        Op::Binary {
+            op: BinaryOp::Ne,
+            lhs: Value::Const(Literal::Int(a)),
+            rhs: Value::Const(Literal::Int(b)),
+        } => {
+            instr.op = Op::Copy(Value::Const(Literal::Bool(a != b)));
+            return true;
+        }
+        Op::Binary {
+            op: BinaryOp::Lt,
+            lhs: Value::Const(Literal::Int(a)),
+            rhs: Value::Const(Literal::Int(b)),
+        } => {
+            instr.op = Op::Copy(Value::Const(Literal::Bool(a < b)));
+            return true;
+        }
+        Op::Binary {
+            op: BinaryOp::Gt,
+            lhs: Value::Const(Literal::Int(a)),
+            rhs: Value::Const(Literal::Int(b)),
+        } => {
+            instr.op = Op::Copy(Value::Const(Literal::Bool(a > b)));
+            return true;
+        }
+        Op::Binary {
+            op: BinaryOp::Le,
+            lhs: Value::Const(Literal::Int(a)),
+            rhs: Value::Const(Literal::Int(b)),
+        } => {
+            instr.op = Op::Copy(Value::Const(Literal::Bool(a <= b)));
+            return true;
+        }
+        Op::Binary {
+            op: BinaryOp::Ge,
+            lhs: Value::Const(Literal::Int(a)),
+            rhs: Value::Const(Literal::Int(b)),
+        } => {
+            instr.op = Op::Copy(Value::Const(Literal::Bool(a >= b)));
+            return true;
+        }
+        _ => {}
+    }
+    false
+}
+
+fn fold_bool_binary(instr: &mut Instruction<'_>) -> bool {
+    match &instr.op {
+        Op::Binary {
+            op: BinaryOp::Eq,
+            lhs: Value::Const(Literal::Bool(a)),
+            rhs: Value::Const(Literal::Bool(b)),
+        } => {
+            instr.op = Op::Copy(Value::Const(Literal::Bool(a == b)));
+            return true;
+        }
+        Op::Binary {
+            op: BinaryOp::Ne,
+            lhs: Value::Const(Literal::Bool(a)),
+            rhs: Value::Const(Literal::Bool(b)),
+        } => {
+            instr.op = Op::Copy(Value::Const(Literal::Bool(a != b)));
+            return true;
+        }
+        Op::Binary {
+            op: BinaryOp::And,
+            lhs: Value::Const(Literal::Bool(a)),
+            rhs: Value::Const(Literal::Bool(b)),
+        } => {
+            instr.op = Op::Copy(Value::Const(Literal::Bool(*a && *b)));
+            return true;
+        }
+        Op::Binary {
+            op: BinaryOp::Or,
+            lhs: Value::Const(Literal::Bool(a)),
+            rhs: Value::Const(Literal::Bool(b)),
+        } => {
+            instr.op = Op::Copy(Value::Const(Literal::Bool(*a || *b)));
+            return true;
+        }
+        _ => {}
+    }
+    false
+}
+
+fn fold_float_binary(instr: &mut Instruction<'_>) -> bool {
+    match &instr.op {
+        Op::Binary {
+            op: BinaryOp::Add,
+            lhs: Value::Const(Literal::Float(a)),
+            rhs: Value::Const(Literal::Float(b)),
+        } => {
+            instr.op = Op::Copy(Value::Const(Literal::Float(a + b)));
+            return true;
+        }
+        Op::Binary {
+            op: BinaryOp::Sub,
+            lhs: Value::Const(Literal::Float(a)),
+            rhs: Value::Const(Literal::Float(b)),
+        } => {
+            instr.op = Op::Copy(Value::Const(Literal::Float(a - b)));
+            return true;
+        }
+        // Float comparisons — exact equality is correct here since
+        // both values are compile-time literals (no computation involved).
+        #[allow(clippy::float_cmp)]
+        Op::Binary {
+            op: BinaryOp::Eq,
+            lhs: Value::Const(Literal::Float(a)),
+            rhs: Value::Const(Literal::Float(b)),
+        } => {
+            instr.op = Op::Copy(Value::Const(Literal::Bool(a == b)));
+            return true;
+        }
+        #[allow(clippy::float_cmp)]
+        Op::Binary {
+            op: BinaryOp::Ne,
+            lhs: Value::Const(Literal::Float(a)),
+            rhs: Value::Const(Literal::Float(b)),
+        } => {
+            instr.op = Op::Copy(Value::Const(Literal::Bool(a != b)));
+            return true;
+        }
+        Op::Binary {
+            op: BinaryOp::Lt,
+            lhs: Value::Const(Literal::Float(a)),
+            rhs: Value::Const(Literal::Float(b)),
+        } => {
+            instr.op = Op::Copy(Value::Const(Literal::Bool(a < b)));
+            return true;
+        }
+        Op::Binary {
+            op: BinaryOp::Gt,
+            lhs: Value::Const(Literal::Float(a)),
+            rhs: Value::Const(Literal::Float(b)),
+        } => {
+            instr.op = Op::Copy(Value::Const(Literal::Bool(a > b)));
+            return true;
+        }
+        Op::Binary {
+            op: BinaryOp::Le,
+            lhs: Value::Const(Literal::Float(a)),
+            rhs: Value::Const(Literal::Float(b)),
+        } => {
+            instr.op = Op::Copy(Value::Const(Literal::Bool(a <= b)));
+            return true;
+        }
+        Op::Binary {
+            op: BinaryOp::Ge,
+            lhs: Value::Const(Literal::Float(a)),
+            rhs: Value::Const(Literal::Float(b)),
+        } => {
+            instr.op = Op::Copy(Value::Const(Literal::Bool(a >= b)));
+            return true;
+        }
+        _ => {}
+    }
+    false
+}
+
+fn fold_unary(instr: &mut Instruction<'_>) -> bool {
+    match &instr.op {
+        Op::Unary {
+            op: UnaryOp::Neg,
+            operand: Value::Const(Literal::Int(v)),
+        } => {
+            if let Some(neg) = v.checked_neg() {
+                instr.op = Op::Copy(Value::Const(Literal::Int(neg)));
+                return true;
+            }
+        }
+        Op::Unary {
+            op: UnaryOp::Neg,
+            operand: Value::Const(Literal::Float(v)),
+        } => {
+            instr.op = Op::Copy(Value::Const(Literal::Float(-v)));
+            return true;
+        }
+        Op::Unary {
+            op: UnaryOp::Not,
+            operand: Value::Const(Literal::Bool(v)),
+        } => {
+            instr.op = Op::Copy(Value::Const(Literal::Bool(!v)));
+            return true;
+        }
+        _ => {}
+    }
+    false
 }
 
 /// Replace references to temps that hold constant values with the constant directly.

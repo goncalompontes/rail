@@ -108,7 +108,9 @@ impl Session {
             resolver.resolve(program, source_dir, arena);
 
         if !errors.is_empty() {
-            return Err(CompileError::Resolution(errors.into_iter().next().unwrap()));
+            return Err(CompileError::Resolution(
+                errors.into_iter().next().expect("errors.is_empty() was false so there must be at least one error"),
+            ));
         }
 
         // Insert main program into modules so the type checker can
@@ -127,7 +129,10 @@ impl Session {
         let (type_errors, hir) = type_checker.check_program(program);
         if !type_errors.is_empty() {
             return Err(CompileError::TypeCheck(
-                type_errors.into_iter().next().unwrap(),
+                type_errors
+                    .into_iter()
+                    .next()
+                    .expect("type_errors.is_empty() was false so there must be at least one error"),
             ));
         }
 

@@ -76,6 +76,21 @@ impl PrettyCtx {
     }
 }
 
+/// Writes `items` separated by `", "`.
+fn fmt_comma_separated<T: DisplayWith<Ctx = PrettyCtx>>(
+    items: &[T],
+    f: &mut fmt::Formatter<'_>,
+    ctx: &mut PrettyCtx,
+) -> fmt::Result {
+    for (i, item) in items.iter().enumerate() {
+        if i > 0 {
+            f.write_str(", ")?;
+        }
+        item.fmt_with(f, ctx)?;
+    }
+    Ok(())
+}
+
 pub struct Ast<'a, 'bump>(pub &'a Program<'bump, SimpleSpan>);
 
 impl fmt::Display for Ast<'_, '_> {
@@ -178,12 +193,7 @@ impl<S> DisplayWith for Expr<'_, S> {
             ExprKind::Call { callee, args } => {
                 callee.fmt_with(f, ctx)?;
                 f.write_str("(")?;
-                for (i, arg) in args.iter().enumerate() {
-                    if i > 0 {
-                        f.write_str(", ")?;
-                    }
-                    arg.fmt_with(f, ctx)?;
-                }
+                fmt_comma_separated(args, f, ctx)?;
                 f.write_str(")")
             }
             ExprKind::MethodCall {
@@ -193,12 +203,7 @@ impl<S> DisplayWith for Expr<'_, S> {
             } => {
                 callee.fmt_with(f, ctx)?;
                 write!(f, ".{}(", resolve(*method))?;
-                for (i, arg) in args.iter().enumerate() {
-                    if i > 0 {
-                        f.write_str(", ")?;
-                    }
-                    arg.fmt_with(f, ctx)?;
-                }
+                fmt_comma_separated(args, f, ctx)?;
                 f.write_str(")")
             }
             ExprKind::Binary { lhs, rhs, op } => {
@@ -319,12 +324,7 @@ impl<S> DisplayWith for ProcDef<'_, S> {
         f.write_str("proc ")?;
         self.name.fmt_with(f, ctx)?;
         f.write_str("(")?;
-        for (i, param) in self.params.iter().enumerate() {
-            if i > 0 {
-                f.write_str(", ")?;
-            }
-            param.fmt_with(f, ctx)?;
-        }
+        fmt_comma_separated(self.params, f, ctx)?;
         f.write_str(")")?;
         if let Some(ret) = &self.ret_ty {
             f.write_str(" -> ")?;
@@ -488,12 +488,7 @@ impl<S> DisplayWith for InitKind<'_, S> {
         match self {
             InitKind::Positional(args) => {
                 f.write_str("(")?;
-                for (i, arg) in args.iter().enumerate() {
-                    if i > 0 {
-                        f.write_str(", ")?;
-                    }
-                    arg.fmt_with(f, ctx)?;
-                }
+                fmt_comma_separated(args, f, ctx)?;
                 f.write_str(")")
             }
             InitKind::Named(fields) => {
@@ -621,6 +616,20 @@ mod tests {
     ) -> &'bump Program<'bump, SimpleSpan> {
         let slice = arena.alloc_slice_clone(items);
         Program::new(arena, slice)
+    }
+
+    fn assert_display_eq<'bump>(
+        prog: &Program<'bump, SimpleSpan>,
+        expected: &str,
+    ) {
+        assert_eq!(Ast(prog).to_string(), expected);
+    }
+
+    fn assert_display_contains<'bump>(
+        prog: &Program<'bump, SimpleSpan>,
+        fragment: &str,
+    ) {
+        assert!(Ast(prog).to_string().contains(fragment));
     }
 
     #[test]
@@ -1259,8 +1268,8 @@ mod tests {
         );
         let prog = program(&arena, &[ProgramItem::Composite(comp)]);
         assert!(Ast(prog).to_string().starts_with("composite Crossing {"));
-        assert!(Ast(prog).to_string().contains("signal: Signal"));
-        assert!(Ast(prog).to_string().contains("proc open() { }"));
+        assert_display_contains(prog, "signal: Signal");
+        assert_display_contains(prog, "proc open() { }");
     }
 
     #[test]
@@ -1288,7 +1297,7 @@ mod tests {
                 )),
             ],
         );
-        assert_eq!(Ast(prog).to_string(), "proc foo() { }\n\nlet x = const 1");
+        assert_display_eq(prog, "proc foo() { }\n\nlet x = const 1");
     }
 
     #[test]
@@ -1311,7 +1320,7 @@ mod tests {
                 nid(),
             ))],
         );
-        assert!(Ast(prog).to_string().contains("\"hello\""));
+        assert_display_contains(prog, "\"hello\"");
     }
 
     #[test]
@@ -1333,7 +1342,7 @@ mod tests {
                 nid(),
             ))],
         );
-        assert!(Ast(prog).to_string().contains("true"));
+        assert_display_contains(prog, "true");
     }
 
     #[test]
@@ -1355,6 +1364,6 @@ mod tests {
                 nid(),
             ))],
         );
-        assert!(Ast(prog).to_string().contains("3.14"));
+        assert_display_contains(prog, "3.14");
     }
 }

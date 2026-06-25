@@ -724,28 +724,7 @@ impl<'tcx> MirVerify<'tcx> {
                             if *lt != *rt {
                                 errors.push(format!("block {:?}, instr dst={:?}: Binary {:?} lhs type {:?} != rhs type {:?}", block_id, instr.dst, op, lt, rt));
                             }
-                            match op {
-                                BinaryOp::And | BinaryOp::Or => {
-                                    if !matches!(*lt, TyKind::Bool) {
-                                        errors.push(format!("block {:?}, instr dst={:?}: Binary {:?} requires Bool, got {:?}", block_id, instr.dst, op, lt));
-                                    }
-                                }
-                                BinaryOp::Add | BinaryOp::Sub => {
-                                    if !matches!(*lt, TyKind::Int | TyKind::Float) {
-                                        errors.push(format!("block {:?}, instr dst={:?}: Binary {:?} requires Int or Float, got {:?}", block_id, instr.dst, op, lt));
-                                    }
-                                }
-                                BinaryOp::Eq
-                                | BinaryOp::Ne
-                                | BinaryOp::Lt
-                                | BinaryOp::Gt
-                                | BinaryOp::Le
-                                | BinaryOp::Ge => {
-                                    if !matches!(*lt, TyKind::Int | TyKind::Float | TyKind::Bool) {
-                                        errors.push(format!("block {:?}, instr dst={:?}: Binary {:?} requires Int/Float/Bool, got {:?}", block_id, instr.dst, op, lt));
-                                    }
-                                }
-                            }
+                            Self::verify_binary_op(block_id, instr.dst, *op, lt, &mut errors);
                         }
                     }
                     Op::Unary { op, operand } => {
@@ -783,6 +762,44 @@ impl<'tcx> MirVerify<'tcx> {
             }
         }
         errors
+    }
+
+    /// Verifies that a binary operation's operands have compatible types.
+    fn verify_binary_op(
+        block_id: BlockId,
+        dst: TempId,
+        op: BinaryOp,
+        lt: &TyKind<'_>,
+        errors: &mut Vec<String>,
+    ) {
+        match op {
+            BinaryOp::And | BinaryOp::Or => {
+                if !matches!(*lt, TyKind::Bool) {
+                    errors.push(format!(
+                        "block {block_id:?}, instr dst={dst:?}: Binary {op:?} requires Bool, got {lt:?}",
+                    ));
+                }
+            }
+            BinaryOp::Add | BinaryOp::Sub => {
+                if !matches!(*lt, TyKind::Int | TyKind::Float) {
+                    errors.push(format!(
+                        "block {block_id:?}, instr dst={dst:?}: Binary {op:?} requires Int or Float, got {lt:?}",
+                    ));
+                }
+            }
+            BinaryOp::Eq
+            | BinaryOp::Ne
+            | BinaryOp::Lt
+            | BinaryOp::Gt
+            | BinaryOp::Le
+            | BinaryOp::Ge => {
+                if !matches!(*lt, TyKind::Int | TyKind::Float | TyKind::Bool) {
+                    errors.push(format!(
+                        "block {block_id:?}, instr dst={dst:?}: Binary {op:?} requires Int/Float/Bool, got {lt:?}",
+                    ));
+                }
+            }
+        }
     }
 
     fn check_temp_defined(

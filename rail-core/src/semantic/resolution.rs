@@ -207,6 +207,7 @@ impl<'bump> Resolver<'bump> {
     /// phase 1 loads all imported modules recursively (populates `self.modules`).
     /// phase 2 walks the entire AST and resolves every name (populates
     /// `self.resolutions` and `self.errors`).
+    #[allow(clippy::type_complexity)]
     pub fn resolve(
         &mut self,
         program: &'bump Program<'bump>,
@@ -447,6 +448,26 @@ impl<'bump> Resolver<'bump> {
         }
     }
 
+    /// Inserts a resolved definition into the appropriate rib (type or value
+    /// namespace). Procs and composites go into the type rib; bindings go into
+    /// the value rib; everything else is ignored (params, fields, state, builtins).
+    fn insert_import_into_ribs(
+        type_rib: &mut Rib,
+        value_rib: &mut Rib,
+        name: Spur,
+        def: ResolvedDef,
+    ) {
+        match def {
+            ResolvedDef::Proc(_) | ResolvedDef::Composite(_) => {
+                type_rib.insert(name, def);
+            }
+            ResolvedDef::Binding(_) => {
+                value_rib.insert(name, def);
+            }
+            _ => {}
+        }
+    }
+
     /// merge imported names into the current module's ribs.
     ///
     /// the import *must* already have been loaded during phase 1 — if it
@@ -467,29 +488,13 @@ impl<'bump> Resolver<'bump> {
         match import {
             ImportDecl::Wildcard { .. } => {
                 for (&name, &def) in &module_data.export_defs {
-                    match def {
-                        ResolvedDef::Proc(_) | ResolvedDef::Composite(_) => {
-                            type_rib.insert(name, def);
-                        }
-                        ResolvedDef::Binding(_) => {
-                            value_rib.insert(name, def);
-                        }
-                        _ => {}
-                    }
+                    Self::insert_import_into_ribs(type_rib, value_rib, name, def);
                 }
             }
             ImportDecl::Selected { names, .. } => {
                 for &name in *names {
                     if let Some(&def) = module_data.export_defs.get(&name) {
-                        match def {
-                            ResolvedDef::Proc(_) | ResolvedDef::Composite(_) => {
-                                type_rib.insert(name, def);
-                            }
-                            ResolvedDef::Binding(_) => {
-                                value_rib.insert(name, def);
-                            }
-                            _ => {}
-                        }
+                        Self::insert_import_into_ribs(type_rib, value_rib, name, def);
                     } else {
                         self.errors.push(ResolutionError {
                             kind: ResolutionErrorKind::PrivateImport(name),
