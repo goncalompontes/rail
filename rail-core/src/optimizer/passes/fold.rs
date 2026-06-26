@@ -288,7 +288,7 @@ impl Cfg<'_> {
 mod tests {
     use crate::ast::{BinaryOp, Literal, UnaryOp};
     use crate::optimizer::mir::{
-        BasicBlock, BlockId, Cfg, Instruction, Op, TempId, Terminator, Value,
+        BasicBlock, BlockId, Cfg, Instruction, Op, ReturnType, TempId, Terminator, Value,
     };
     use crate::semantic::type_check::{Ty, TyKind};
     use bumpalo::Bump;
@@ -307,7 +307,7 @@ mod tests {
         Cfg {
             entry_block: entry,
             blocks,
-            ret_ty: None,
+            ret_ty: ReturnType::Unspecified,
         }
     }
 
@@ -910,7 +910,7 @@ mod tests {
         let mut cfg = Cfg {
             entry_block: entry,
             blocks,
-            ret_ty: None,
+            ret_ty: ReturnType::Unspecified,
         };
 
         // fold_constants should NOT fold when operands are temps (even if the
@@ -946,7 +946,7 @@ mod tests {
         let mut cfg = Cfg {
             entry_block: entry,
             blocks,
-            ret_ty: None,
+            ret_ty: ReturnType::Unspecified,
         };
 
         assert!(cfg.propagate_constants());
@@ -978,7 +978,7 @@ mod tests {
         let mut cfg = Cfg {
             entry_block: entry,
             blocks,
-            ret_ty: None,
+            ret_ty: ReturnType::Unspecified,
         };
 
         // Const is defined but no instruction references it - nothing to replace
@@ -1011,7 +1011,7 @@ mod tests {
         let mut cfg = Cfg {
             entry_block: entry,
             blocks,
-            ret_ty: None,
+            ret_ty: ReturnType::Unspecified,
         };
 
         // No Copy(Const) instructions - nothing to propagate
@@ -1038,7 +1038,7 @@ mod tests {
         let mut cfg = Cfg {
             entry_block: entry,
             blocks,
-            ret_ty: None,
+            ret_ty: ReturnType::Unspecified,
         };
 
         assert!(cfg.fold_make_composite());
@@ -1076,7 +1076,7 @@ mod tests {
         let mut cfg = Cfg {
             entry_block: entry,
             blocks,
-            ret_ty: None,
+            ret_ty: ReturnType::Unspecified,
         };
 
         // Mixed args (one is a temp) should NOT fold
@@ -1113,7 +1113,7 @@ mod tests {
         let mut cfg = Cfg {
             entry_block: b1,
             blocks,
-            ret_ty: None,
+            ret_ty: ReturnType::Unspecified,
         };
 
         assert!(cfg.fold_constants());

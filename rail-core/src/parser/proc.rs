@@ -43,9 +43,13 @@ where
     'src: 'tok,
     'bump: 'tok,
 {
-    let opt_pub = just(Token::Pub)
-        .or_not()
-        .map(|p| if p.is_some() { Visibility::Public } else { Visibility::Private });
+    let opt_pub = just(Token::Pub).or_not().map(|p| {
+        if p.is_some() {
+            Visibility::Public
+        } else {
+            Visibility::Private
+        }
+    });
 
     let params = parenthesized(param_list_parser());
 

@@ -128,10 +128,14 @@ impl<'tcx> MirLower<'tcx> {
             instructions: vec![],
             terminator: Terminator::Return(None),
         });
+        let ret_ty = match data.ret_ty {
+            Some(ty) => ReturnType::Declared(ty),
+            None => ReturnType::Unspecified,
+        };
         let mut cfg = Cfg {
             entry_block,
             blocks,
-            ret_ty: data.ret_ty,
+            ret_ty,
         };
 
         // Register params in locals map
@@ -165,7 +169,7 @@ impl<'tcx> MirLower<'tcx> {
         let mut cfg = Cfg {
             entry_block,
             blocks,
-            ret_ty: Some(data.ty),
+            ret_ty: ReturnType::Declared(data.ty),
         };
 
         self.locals.clear();
@@ -191,7 +195,7 @@ impl<'tcx> MirLower<'tcx> {
         let mut cfg = Cfg {
             entry_block,
             blocks,
-            ret_ty: None,
+            ret_ty: ReturnType::Never,
         };
 
         self.locals.clear();
@@ -690,26 +694,6 @@ impl<'tcx> MirVerify<'tcx> {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Optimization passes — thin wrappers that delegate to the passes sub-module
-// ---------------------------------------------------------------------------
-
-/// Fold constant expressions within a basic block.
-/// Returns true if any instruction was modified.
-pub fn fold_constants(cfg: &mut Cfg<'_>) -> bool {
-    cfg.fold_constants()
-}
-
-/// Replace references to temps that hold constant values with the constant directly.
-pub fn propagate_constants(cfg: &mut Cfg<'_>) -> bool {
-    cfg.propagate_constants()
-}
-
-/// Fold `MakeComposite` instructions where all arguments are constant.
-pub fn fold_make_composite(cfg: &mut Cfg<'_>) -> bool {
-    cfg.fold_make_composite()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1046,7 +1030,7 @@ mod tests {
         let f_id = find_proc(&mir, "f");
         let cfg = mir.procs.get(&f_id).unwrap();
         // The ret_ty on Cfg should match the declared return type
-        let verify = MirVerify::for_proc(cfg.ret_ty);
+        let verify = MirVerify::for_proc(cfg.ret_ty.to_option());
         let errors = verify.verify(cfg);
         assert!(errors.is_empty(), "expected no errors, got: {errors:?}");
     }
@@ -1106,7 +1090,7 @@ mod tests {
         let cfg = Cfg {
             entry_block: entry,
             blocks,
-            ret_ty: None,
+            ret_ty: ReturnType::Unspecified,
         };
 
         let verify = MirVerify::new();
@@ -1151,7 +1135,7 @@ mod tests {
         let cfg = Cfg {
             entry_block: entry,
             blocks,
-            ret_ty: None,
+            ret_ty: ReturnType::Unspecified,
         };
 
         let verify = MirVerify::new();
@@ -1193,7 +1177,7 @@ mod tests {
         let cfg = Cfg {
             entry_block: entry,
             blocks,
-            ret_ty: None,
+            ret_ty: ReturnType::Unspecified,
         };
 
         let verify = MirVerify::new();
@@ -1237,7 +1221,7 @@ mod tests {
         let cfg = Cfg {
             entry_block: entry,
             blocks,
-            ret_ty: None,
+            ret_ty: ReturnType::Unspecified,
         };
 
         let verify = MirVerify::new();
@@ -1279,7 +1263,7 @@ mod tests {
         let cfg = Cfg {
             entry_block: entry,
             blocks,
-            ret_ty: None,
+            ret_ty: ReturnType::Unspecified,
         };
 
         let verify = MirVerify::new();
@@ -1308,10 +1292,10 @@ mod tests {
         let cfg = Cfg {
             entry_block: entry,
             blocks,
-            ret_ty: Some(unknown_ty),
+            ret_ty: ReturnType::Declared(unknown_ty),
         };
 
-        let verify = MirVerify::for_proc(cfg.ret_ty);
+        let verify = MirVerify::for_proc(cfg.ret_ty.to_option());
         let errors = verify.verify(&cfg);
         assert!(
             !errors.is_empty(),

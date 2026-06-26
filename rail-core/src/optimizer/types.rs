@@ -113,12 +113,35 @@ pub struct BasicBlock<'tcx> {
     pub terminator: Terminator<'tcx>,
 }
 
+/// The return type annotation of a procedure.
+///
+/// - `Declared(ty)` — the procedure has an explicit return type annotation
+/// - `Unspecified` — the procedure has no return type (defaults to Unit)
+/// - `Never` — used for startup blocks that never return normally
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ReturnType<'tcx> {
+    Declared(Ty<'tcx>),
+    Unspecified,
+    Never,
+}
+
+impl<'tcx> ReturnType<'tcx> {
+    /// Convert to an optional type, where `Unspecified` and `Never` map to `None`.
+    #[must_use]
+    pub fn to_option(self) -> Option<Ty<'tcx>> {
+        match self {
+            ReturnType::Declared(ty) => Some(ty),
+            ReturnType::Unspecified | ReturnType::Never => None,
+        }
+    }
+}
+
 /// Control-flow graph for a single procedure.
 #[derive(Debug, Clone)]
 pub struct Cfg<'tcx> {
     pub entry_block: BlockId,
     pub blocks: SlotMap<BlockId, BasicBlock<'tcx>>,
-    pub ret_ty: Option<Ty<'tcx>>,
+    pub ret_ty: ReturnType<'tcx>,
 }
 
 /// The full MIR program: one `Cfg` per procedure, plus an optional startup CFG.

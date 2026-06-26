@@ -62,7 +62,8 @@ mod tests {
     use super::*;
     use crate::ast::Literal;
     use crate::optimizer::mir::{
-        BasicBlock, BlockId, Cfg, Instruction, MirProgram, Op, TempId, Terminator, Value,
+        BasicBlock, BlockId, Cfg, Instruction, MirProgram, Op, ReturnType, TempId, Terminator,
+        Value,
     };
     use slotmap::SlotMap;
     use std::collections::HashMap;
@@ -80,7 +81,7 @@ mod tests {
         Cfg {
             entry_block: entry,
             blocks,
-            ret_ty: None,
+            ret_ty: ReturnType::Unspecified,
         }
     }
 

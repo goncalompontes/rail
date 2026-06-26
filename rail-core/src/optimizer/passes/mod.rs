@@ -81,13 +81,11 @@ impl CallGraph {
         let mut order = Vec::new();
         while let Some(id) = queue.pop_front() {
             order.push(id);
-            if let Some(callees) = self.calls.get(&id) {
-                for callee in callees {
-                    if let Some(degree) = in_degree.get_mut(callee) {
-                        *degree -= 1;
-                        if *degree == 0 {
-                            queue.push_back(*callee);
-                        }
+            for callee in self.calls.get(&id).into_iter().flatten() {
+                if let Some(degree) = in_degree.get_mut(callee) {
+                    *degree -= 1;
+                    if *degree == 0 {
+                        queue.push_back(*callee);
                     }
                 }
             }
@@ -262,7 +260,8 @@ mod tests {
     use super::*;
     use crate::ast::{BinaryOp, Literal};
     use crate::optimizer::mir::{
-        BasicBlock, BlockId, Cfg, Instruction, MirProgram, Op, TempId, Terminator, Value,
+        BasicBlock, BlockId, Cfg, Instruction, MirProgram, Op, ReturnType, TempId, Terminator,
+        Value,
     };
     use slotmap::SlotMap;
     use std::collections::{HashMap, HashSet};
@@ -280,7 +279,7 @@ mod tests {
         Cfg {
             entry_block: entry,
             blocks,
-            ret_ty: None,
+            ret_ty: ReturnType::Unspecified,
         }
     }
 
@@ -644,7 +643,7 @@ mod tests {
         let mut cfg = Cfg {
             entry_block: entry,
             blocks,
-            ret_ty: None,
+            ret_ty: ReturnType::Unspecified,
         };
 
         // optimize runs to fixpoint
@@ -694,7 +693,7 @@ mod tests {
         let mut cfg = Cfg {
             entry_block: b1,
             blocks,
-            ret_ty: None,
+            ret_ty: ReturnType::Unspecified,
         };
 
         cfg.optimize();

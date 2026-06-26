@@ -104,7 +104,8 @@ mod tests {
     use super::*;
     use crate::ast::Literal;
     use crate::optimizer::mir::{
-        BasicBlock, BlockId, Cfg, Instruction, MirProgram, Op, TempId, Terminator, Value,
+        BasicBlock, BlockId, Cfg, Instruction, MirProgram, Op, ReturnType, TempId, Terminator,
+        Value,
     };
     use slotmap::SlotMap;
     use std::collections::HashMap;
@@ -127,7 +128,7 @@ mod tests {
         Cfg {
             entry_block: entry,
             blocks,
-            ret_ty: None,
+            ret_ty: ReturnType::Unspecified,
         }
     }
 
@@ -239,7 +240,7 @@ mod tests {
         let mut cfg = Cfg {
             entry_block: entry,
             blocks,
-            ret_ty: None,
+            ret_ty: ReturnType::Unspecified,
         };
 
         // TempId(0) is not the last instruction's dst — it's the ONLY instruction,
@@ -274,7 +275,7 @@ mod tests {
         let mut cfg = Cfg {
             entry_block: b1,
             blocks,
-            ret_ty: None,
+            ret_ty: ReturnType::Unspecified,
         };
 
         // Each block's last instruction dst is used (return value)
@@ -438,7 +439,7 @@ mod tests {
         let mut cfg = Cfg {
             entry_block: entry,
             blocks,
-            ret_ty: None,
+            ret_ty: ReturnType::Unspecified,
         };
 
         // TempId(0) is used as Branch condition, so it must be preserved

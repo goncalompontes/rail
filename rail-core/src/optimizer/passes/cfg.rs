@@ -120,7 +120,7 @@ impl Cfg<'_> {
 mod tests {
     use crate::ast::Literal;
     use crate::optimizer::mir::{
-        BasicBlock, BlockId, Cfg, Instruction, Op, TempId, Terminator, Value,
+        BasicBlock, BlockId, Cfg, Instruction, Op, ReturnType, TempId, Terminator, Value,
     };
     use slotmap::SlotMap;
 
@@ -137,7 +137,7 @@ mod tests {
         Cfg {
             entry_block: entry,
             blocks,
-            ret_ty: None,
+            ret_ty: ReturnType::Unspecified,
         }
     }
 
@@ -168,7 +168,7 @@ mod tests {
         let mut cfg = Cfg {
             entry_block: entry,
             blocks,
-            ret_ty: None,
+            ret_ty: ReturnType::Unspecified,
         };
 
         assert!(cfg.eliminate_dead_branches());
@@ -203,7 +203,7 @@ mod tests {
         let mut cfg = Cfg {
             entry_block: entry,
             blocks,
-            ret_ty: None,
+            ret_ty: ReturnType::Unspecified,
         };
 
         assert!(cfg.eliminate_dead_branches());
@@ -235,7 +235,7 @@ mod tests {
         let mut cfg = Cfg {
             entry_block: entry,
             blocks,
-            ret_ty: None,
+            ret_ty: ReturnType::Unspecified,
         };
 
         assert!(!cfg.eliminate_dead_branches());
@@ -276,7 +276,7 @@ mod tests {
         let mut cfg = Cfg {
             entry_block: def_block,
             blocks,
-            ret_ty: None,
+            ret_ty: ReturnType::Unspecified,
         };
 
         // eliminate_dead_branches scans ALL blocks for const-defining instructions
@@ -306,7 +306,7 @@ mod tests {
         let mut cfg = Cfg {
             entry_block: entry,
             blocks,
-            ret_ty: None,
+            ret_ty: ReturnType::Unspecified,
         };
 
         assert!(cfg.collapse_jump_chains());
@@ -343,7 +343,7 @@ mod tests {
         let mut cfg = Cfg {
             entry_block: a,
             blocks,
-            ret_ty: None,
+            ret_ty: ReturnType::Unspecified,
         };
 
         assert!(!cfg.collapse_jump_chains());
@@ -375,7 +375,7 @@ mod tests {
         let mut cfg = Cfg {
             entry_block: a,
             blocks,
-            ret_ty: None,
+            ret_ty: ReturnType::Unspecified,
         };
 
         // Single pass fully collapses A -> B -> C
@@ -410,7 +410,7 @@ mod tests {
         let mut cfg = Cfg {
             entry_block: entry,
             blocks,
-            ret_ty: None,
+            ret_ty: ReturnType::Unspecified,
         };
         assert!(!cfg.collapse_jump_chains());
     }
