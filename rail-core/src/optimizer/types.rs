@@ -133,6 +133,51 @@ pub struct MirProgram<'tcx> {
     pub startup: Option<Cfg<'tcx>>,
 }
 
+impl Value<'_> {
+    /// Returns the type of this value, if it is a temp with a known type.
+    /// Constants have no type annotation in MIR and return `None`.
+    #[must_use]
+    pub fn type_(&self) -> Option<Ty<'_>> {
+        match self {
+            Value::Temp(_, ty) => Some(*ty),
+            Value::Const(_) => None,
+        }
+    }
+}
+
+impl Op<'_> {
+    /// Returns the result type of this operation, if it can be determined
+    /// from MIR alone.
+    ///
+    /// For [`Op::Binary`] comparison operators (`Eq`, `Ne`, `Lt`, `Gt`,
+    /// `Le`, `Ge`) the result type is always `Bool`, but we cannot construct
+    /// a `Bool` type reference without access to the type arena, so we return
+    /// `None`.  Arithmetic/logical binary ops (`Add`, `Sub`, `And`, `Or`)
+    /// preserve the operand type and it is returned correctly.
+    #[must_use]
+    pub fn result_type(&self) -> Option<Ty<'_>> {
+        match self {
+            Op::Copy(val) => val.type_(),
+            Op::Unary { operand, .. } => operand.type_(),
+            Op::MakeComposite { ty, .. } => Some(*ty),
+            Op::Binary {
+                op:
+                    BinaryOp::Eq
+                    | BinaryOp::Ne
+                    | BinaryOp::Lt
+                    | BinaryOp::Gt
+                    | BinaryOp::Le
+                    | BinaryOp::Ge,
+                ..
+            }
+            | Op::Call { .. }
+            | Op::MethodCall { .. }
+            | Op::Field { .. } => None,
+            Op::Binary { lhs, .. } => lhs.type_(),
+        }
+    }
+}
+
 /// Errors that can occur during MIR lowering.
 #[derive(Debug)]
 pub enum LowerError {

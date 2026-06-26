@@ -9,9 +9,6 @@ pub mod fold;
 pub mod ip;
 pub mod visit;
 
-pub use dce::*;
-pub use fold::*;
-
 use crate::optimizer::mir::{Cfg, MirProgram, Op};
 use crate::semantic::ir::ProcId;
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -151,110 +148,113 @@ impl std::fmt::Display for OptimizeError {
 
 impl std::error::Error for OptimizeError {}
 
-/// Run all optimization passes on a single CFG to fixpoint.
-pub fn optimize(cfg: &mut Cfg<'_>) {
-    let mut iterations = 0;
-    loop {
-        let mut changed = false;
-        changed |= fold::fold_constants(cfg);
-        changed |= fold::propagate_constants(cfg);
-        changed |= fold::fold_make_composite(cfg);
-        changed |= dce::dce(cfg);
-        if !changed {
-            break;
-        }
-        iterations += 1;
-        if iterations > 100 {
-            break;
+impl Cfg<'_> {
+    /// Run all optimization passes on a single CFG to fixpoint.
+    pub(crate) fn optimize(&mut self) {
+        let mut iterations = 0;
+        loop {
+            let mut changed = false;
+            changed |= self.fold_constants();
+            changed |= self.propagate_constants();
+            changed |= self.fold_make_composite();
+            changed |= self.dce();
+            if !changed {
+                break;
+            }
+            iterations += 1;
+            if iterations > 100 {
+                break;
+            }
         }
     }
 }
 
-/// Run all optimization passes on an entire MIR program.
-/// Returns a list of non-fatal errors (e.g., recursion limit warnings).
+/// Maximum number of optimization iterations.
 const MAX_ITERATIONS: usize = 10;
 
-/// Run all optimization passes on an entire MIR program.
-/// Returns a list of non-fatal errors (e.g., recursion limit warnings).
-pub fn optimize_program(mir: &mut MirProgram<'_>) -> Vec<OptimizeError> {
-    let mut errors = Vec::new();
-    let mut iteration = 0;
+impl MirProgram<'_> {
+    /// Run all optimization passes on an entire MIR program.
+    /// Returns a list of non-fatal errors (e.g., recursion limit warnings).
+    pub fn optimize(&mut self) -> Vec<OptimizeError> {
+        let mut errors = Vec::new();
+        let mut iteration = 0;
 
-    // Phase 1: Intra-procedural passes on all procs
-    for cfg in mir.procs.values_mut() {
-        optimize(cfg);
-    }
-    if let Some(ref mut cfg) = mir.startup {
-        optimize(cfg);
-    }
-
-    loop {
-        if iteration >= MAX_ITERATIONS {
-            break;
+        // Phase 1: Intra-procedural passes on all procs
+        for cfg in self.procs.values_mut() {
+            cfg.optimize();
         }
-        let mut changed = false;
+        if let Some(ref mut cfg) = self.startup {
+            cfg.optimize();
+        }
 
-        // Phase 2: Build call graph
-        let call_graph = CallGraph::build(mir);
+        loop {
+            if iteration >= MAX_ITERATIONS {
+                break;
+            }
+            let mut changed = false;
 
-        // Phase 3: Topological sort + IP constant folding
-        match call_graph.topological_sort() {
-            Ok(order) => {
-                let const_results = ip::fold_constants_ip(mir, &order);
-                // Phase 4: Inline constant calls
-                for cfg in mir.procs.values_mut() {
-                    changed |= ip::inline_const_calls(cfg, &const_results);
+            // Phase 2: Build call graph
+            let call_graph = CallGraph::build(self);
+
+            // Phase 3: Topological sort + IP constant folding
+            match call_graph.topological_sort() {
+                Ok(order) => {
+                    let const_results = self.fold_constants_ip(&order);
+                    // Phase 4: Inline constant calls
+                    for cfg in self.procs.values_mut() {
+                        changed |= cfg.inline_const_calls(&const_results);
+                    }
+                    if let Some(ref mut cfg) = self.startup {
+                        changed |= cfg.inline_const_calls(&const_results);
+                    }
                 }
-                if let Some(ref mut cfg) = mir.startup {
-                    changed |= ip::inline_const_calls(cfg, &const_results);
+                Err(cycle) => {
+                    errors.push(OptimizeError::RecursionLimit(cycle));
                 }
             }
-            Err(cycle) => {
-                errors.push(OptimizeError::RecursionLimit(cycle));
+
+            // Phase 5: Branch elimination
+            for cfg in self.procs.values_mut() {
+                changed |= cfg.eliminate_dead_branches();
             }
+            if let Some(ref mut cfg) = self.startup {
+                changed |= cfg.eliminate_dead_branches();
+            }
+
+            // Phase 6: Jump chain collapsing
+            for cfg in self.procs.values_mut() {
+                changed |= cfg.collapse_jump_chains();
+            }
+            if let Some(ref mut cfg) = self.startup {
+                changed |= cfg.collapse_jump_chains();
+            }
+
+            // Phase 7: Re-run intra-procedural passes
+            for cfg in self.procs.values_mut() {
+                changed |= cfg.fold_constants();
+                changed |= cfg.propagate_constants();
+                changed |= cfg.fold_make_composite();
+                changed |= cfg.dce();
+            }
+            if let Some(ref mut cfg) = self.startup {
+                changed |= cfg.fold_constants();
+                changed |= cfg.propagate_constants();
+                changed |= cfg.fold_make_composite();
+                changed |= cfg.dce();
+            }
+
+            // Phase 8: Program-level DCE
+            let call_graph = CallGraph::build(self);
+            changed |= self.dce_program(&call_graph);
+
+            if !changed {
+                break;
+            }
+            iteration += 1;
         }
 
-        // Phase 5: Branch elimination
-        for cfg in mir.procs.values_mut() {
-            changed |= cfg::eliminate_dead_branches(cfg);
-        }
-        if let Some(ref mut cfg) = mir.startup {
-            changed |= cfg::eliminate_dead_branches(cfg);
-        }
-
-        // Phase 6: Jump chain collapsing
-        for cfg in mir.procs.values_mut() {
-            changed |= cfg::collapse_jump_chains(cfg);
-        }
-        if let Some(ref mut cfg) = mir.startup {
-            changed |= cfg::collapse_jump_chains(cfg);
-        }
-
-        // Phase 7: Re-run intra-procedural passes
-        for cfg in mir.procs.values_mut() {
-            changed |= fold::fold_constants(cfg);
-            changed |= fold::propagate_constants(cfg);
-            changed |= fold::fold_make_composite(cfg);
-            changed |= dce::dce(cfg);
-        }
-        if let Some(ref mut cfg) = mir.startup {
-            changed |= fold::fold_constants(cfg);
-            changed |= fold::propagate_constants(cfg);
-            changed |= fold::fold_make_composite(cfg);
-            changed |= dce::dce(cfg);
-        }
-
-        // Phase 8: Program-level DCE
-        let call_graph = CallGraph::build(mir);
-        changed |= dce::dce_program(mir, &call_graph);
-
-        if !changed {
-            break;
-        }
-        iteration += 1;
+        errors
     }
-
-    errors
 }
 
 #[cfg(test)]
@@ -648,15 +648,8 @@ mod tests {
         };
 
         // optimize runs to fixpoint
-        super::optimize(&mut cfg);
 
-        // After folding: Binary(Add, 1, 2) -> Copy(Const(3))
-        // After DCE: TempId(0) definition (now Copy(Const(3))) is used (last instr)
-        // But TempId(0) is the first instruction... let's check.
-        // After fold: instr 0 is Copy(Const(3)), instr 1 is Copy(Const(99))
-        // After DCE: TempId(0) (instr 0) is the first instruction, not the last.
-        // TempId(1) (instr 1) is the last, so its dst is used. TempId(0) is unused.
-        // So DCE removes instr 0, leaving only instr 1.
+        cfg.optimize();
         let block = &cfg.blocks[cfg.entry_block];
         assert_eq!(
             block.instructions.len(),
@@ -668,7 +661,7 @@ mod tests {
     #[test]
     fn test_optimize_no_change() {
         let mut cfg = make_cfg(vec![], Terminator::Return(None));
-        super::optimize(&mut cfg);
+        cfg.optimize();
         let block = &cfg.blocks[cfg.entry_block];
         assert_eq!(block.instructions.len(), 0);
     }
@@ -704,7 +697,7 @@ mod tests {
             ret_ty: None,
         };
 
-        super::optimize(&mut cfg);
+        cfg.optimize();
 
         // Both blocks should have their Binary ops folded
         assert!(matches!(
@@ -748,7 +741,7 @@ mod tests {
         mir.proc_names
             .insert(main_id, crate::interner::intern("main"));
 
-        let errors = optimize_program(&mut mir);
+        let errors = mir.optimize();
         assert!(errors.is_empty(), "expected no optimization errors");
 
         let f_cfg = mir.procs.get(&main_id).unwrap();
@@ -767,7 +760,7 @@ mod tests {
             proc_names: HashMap::new(),
             startup: None,
         };
-        let errors = optimize_program(&mut mir);
+        let errors = mir.optimize();
         assert!(errors.is_empty());
     }
 }

@@ -14,8 +14,6 @@ use crate::semantic::hir::{HirBlock, HirExpr, HirExprKind, HirItem, HirProgram, 
 use crate::semantic::ir::{DefKind, ProcId};
 use crate::semantic::type_check::{Ty, TyKind};
 
-use super::passes;
-
 // Re-export MIR types for backward compatibility with external callers
 // that import types via `crate::optimizer::mir::*`.
 pub use super::types::*;
@@ -497,47 +495,6 @@ impl<'tcx> MirVerify<'tcx> {
         MirVerify { ret_ty }
     }
 
-    fn value_type(val: &Value<'tcx>) -> Option<Ty<'tcx>> {
-        match val {
-            Value::Temp(_, ty) => Some(*ty),
-            Value::Const(_) => None,
-        }
-    }
-
-    /// Returns the result type of an operation, if it can be determined from MIR alone.
-    ///
-    /// For [`Op::Binary`] comparison operators (`Eq`, `Ne`, `Lt`, `Gt`, `Le`, `Ge`)
-    /// the result type is always `Bool`, but we cannot construct a `Bool` type
-    /// reference without access to the type arena, so we return `None`.
-    /// Arithmetic/logical binary ops (`Add`, `Sub`, `And`, `Or`) preserve the
-    /// operand type and it is returned correctly.
-    fn op_result_type(op: &Op<'tcx>) -> Option<Ty<'tcx>> {
-        match op {
-            Op::Copy(val) => Self::value_type(val),
-            Op::Unary { operand, .. } => Self::value_type(operand),
-            Op::MakeComposite { ty, .. } => Some(*ty),
-            // Comparison binary ops produce Bool — return None since we don't
-            // have a bool_ty reference.  Callers (e.g. Branch cond check) skip
-            // verification when the type cannot be determined.
-            // Call, MethodCall, Field: result type unknown without type-checker context.
-            Op::Binary {
-                op:
-                    BinaryOp::Eq
-                    | BinaryOp::Ne
-                    | BinaryOp::Lt
-                    | BinaryOp::Gt
-                    | BinaryOp::Le
-                    | BinaryOp::Ge,
-                ..
-            }
-            | Op::Call { .. }
-            | Op::MethodCall { .. }
-            | Op::Field { .. } => None,
-            // Arithmetic/logical binary ops preserve the operand type.
-            Op::Binary { lhs, .. } => Self::value_type(lhs),
-        }
-    }
-
     #[must_use]
     pub fn verify(&self, cfg: &Cfg<'tcx>) -> Vec<String> {
         let mut errors = Vec::new();
@@ -560,7 +517,7 @@ impl<'tcx> MirVerify<'tcx> {
                         .values()
                         .flat_map(|b| &b.instructions)
                         .find(|instr| instr.dst == *cond)
-                        .and_then(|instr| Self::op_result_type(&instr.op));
+                        .and_then(|instr| instr.op.result_type());
                     if let Some(ty) = cond_ty
                         && !matches!(*ty, TyKind::Bool)
                     {
@@ -589,8 +546,8 @@ impl<'tcx> MirVerify<'tcx> {
                         }
                     }
                     Op::Binary { op, lhs, rhs } => {
-                        let lhs_ty = Self::value_type(lhs);
-                        let rhs_ty = Self::value_type(rhs);
+                        let lhs_ty = lhs.type_();
+                        let rhs_ty = rhs.type_();
                         if let (Some(lt), Some(rt)) = (lhs_ty, rhs_ty) {
                             if *lt != *rt {
                                 errors.push(format!("block {block_id:?}, instr dst={:?}: Binary {op:?} lhs type {lt:?} != rhs type {rt:?}", instr.dst));
@@ -599,7 +556,7 @@ impl<'tcx> MirVerify<'tcx> {
                         }
                     }
                     Op::Unary { op, operand } => {
-                        let op_ty = Self::value_type(operand);
+                        let op_ty = operand.type_();
                         if let Some(ty) = op_ty {
                             match op {
                                 UnaryOp::Neg => {
@@ -740,47 +697,17 @@ impl<'tcx> MirVerify<'tcx> {
 /// Fold constant expressions within a basic block.
 /// Returns true if any instruction was modified.
 pub fn fold_constants(cfg: &mut Cfg<'_>) -> bool {
-    passes::fold::fold_constants(cfg)
+    cfg.fold_constants()
 }
 
 /// Replace references to temps that hold constant values with the constant directly.
 pub fn propagate_constants(cfg: &mut Cfg<'_>) -> bool {
-    passes::fold::propagate_constants(cfg)
+    cfg.propagate_constants()
 }
 
 /// Fold `MakeComposite` instructions where all arguments are constant.
 pub fn fold_make_composite(cfg: &mut Cfg<'_>) -> bool {
-    passes::fold::fold_make_composite(cfg)
-}
-
-/// Remove instructions whose result is unused and have no side effects.
-pub fn dce(cfg: &mut Cfg<'_>) -> bool {
-    passes::dce::dce(cfg)
-}
-
-/// Run all optimization passes on a CFG until no further changes.
-pub fn optimize(cfg: &mut Cfg<'_>) {
-    let mut iterations = 0;
-    loop {
-        let mut changed = false;
-        changed |= fold_constants(cfg);
-        changed |= propagate_constants(cfg);
-        changed |= fold_make_composite(cfg);
-        changed |= dce(cfg);
-        if !changed {
-            break;
-        }
-        iterations += 1;
-        if iterations > 100 {
-            // Safety valve — prevent infinite loops from buggy passes
-            break;
-        }
-    }
-}
-
-/// Run optimization on the entire MIR program.
-pub fn optimize_program(mir: &mut MirProgram<'_>) -> Vec<super::passes::OptimizeError> {
-    super::passes::optimize_program(mir)
+    cfg.fold_make_composite()
 }
 
 #[cfg(test)]

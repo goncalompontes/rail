@@ -57,28 +57,31 @@ impl fmt::Display for TyKind<'_> {
     }
 }
 
-/// Compute a hash for a [`TyKind`] for deduplication in the type interner.
-fn hash_tykind(kind: &TyKind<'_>) -> u64 {
-    use std::collections::hash_map::DefaultHasher;
-    use std::hash::{Hash, Hasher};
+impl TyKind<'_> {
+    /// Compute a hash for deduplication in the type interner.
+    #[must_use]
+    pub fn hash(&self) -> u64 {
+        use std::collections::hash_map::DefaultHasher;
+        use std::hash::{Hash, Hasher};
 
-    let mut hasher = DefaultHasher::new();
-    std::mem::discriminant(kind).hash(&mut hasher);
+        let mut hasher = DefaultHasher::new();
+        std::mem::discriminant(self).hash(&mut hasher);
 
-    match kind {
-        TyKind::FnDef { params, ret } => {
-            for param in *params {
-                hash_tykind(param).hash(&mut hasher);
+        match self {
+            TyKind::FnDef { params, ret } => {
+                for param in *params {
+                    param.hash().hash(&mut hasher);
+                }
+                ret.hash().hash(&mut hasher);
             }
-            hash_tykind(ret).hash(&mut hasher);
+            TyKind::Composite(name) => {
+                name.hash(&mut hasher);
+            }
+            _ => {}
         }
-        TyKind::Composite(name) => {
-            name.hash(&mut hasher);
-        }
-        _ => {}
-    }
 
-    hasher.finish()
+        hasher.finish()
+    }
 }
 
 /// A hash-consing type interner backed by a bump arena.
@@ -105,7 +108,7 @@ impl<'tcx> TypeInterner<'tcx> {
     /// Deduplicates structurally identical types using the hash from
     /// [`hash_tykind`] and [`PartialEq`] for collision checking.
     pub fn intern(&mut self, kind: TyKind<'tcx>) -> Ty<'tcx> {
-        let hash = hash_tykind(&kind);
+        let hash = kind.hash();
 
         // Check for an existing matching type (hash collision guard).
         if let Some(existing) = self.types.get(&hash)

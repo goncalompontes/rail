@@ -5,55 +5,56 @@ use crate::optimizer::mir::{Cfg, MirProgram, Op, Terminator, Value};
 use crate::semantic::ir::ProcId;
 use std::collections::HashMap;
 
-/// Fold constants across procedure boundaries.
-/// Processes procs in topological order (leaves first) so that leaf proc
-/// constants are folded before their callers are analyzed.
-/// Returns a map of proc id → constant literal result (if the proc is
-/// a pure constant expression).
-#[must_use]
-pub fn fold_constants_ip(
-    mir: &MirProgram<'_>,
-    topo_order: &[ProcId],
-) -> HashMap<ProcId, Option<Literal>> {
-    let mut const_results: HashMap<ProcId, Option<Literal>> = HashMap::new();
+impl MirProgram<'_> {
+    /// Fold constants across procedure boundaries.
+    /// Processes procs in topological order (leaves first) so that leaf proc
+    /// constants are folded before their callers are analyzed.
+    /// Returns a map of proc id → constant literal result (if the proc is
+    /// a pure constant expression).
+    #[must_use]
+    pub fn fold_constants_ip(&self, topo_order: &[ProcId]) -> HashMap<ProcId, Option<Literal>> {
+        let mut const_results: HashMap<ProcId, Option<Literal>> = HashMap::new();
 
-    for proc_id in topo_order {
-        // Skip procs that don't exist (shouldn't happen, but be safe)
-        let Some(cfg) = mir.procs.get(proc_id) else {
-            continue;
-        };
+        for proc_id in topo_order {
+            // Skip procs that don't exist (shouldn't happen, but be safe)
+            let Some(cfg) = self.procs.get(proc_id) else {
+                continue;
+            };
 
-        // Check if the entry block ends with Return(Some(Const(lit)))
-        let entry = &cfg.blocks[cfg.entry_block];
-        let const_result = match &entry.terminator {
-            Terminator::Return(Some(Value::Const(lit))) => Some(lit.clone()),
-            _ => None,
-        };
+            // Check if the entry block ends with Return(Some(Const(lit)))
+            let entry = &cfg.blocks[cfg.entry_block];
+            let const_result = match &entry.terminator {
+                Terminator::Return(Some(Value::Const(lit))) => Some(lit.clone()),
+                _ => None,
+            };
 
-        const_results.insert(*proc_id, const_result);
+            const_results.insert(*proc_id, const_result);
+        }
+
+        const_results
     }
-
-    const_results
 }
 
-/// Replace Call instructions where the callee is a known constant expression
-/// with a Copy(Const) of the result.
-pub fn inline_const_calls<S: ::std::hash::BuildHasher>(
-    cfg: &mut Cfg<'_>,
-    const_results: &HashMap<ProcId, Option<Literal>, S>,
-) -> bool {
-    let mut changed = false;
-    for block in cfg.blocks.values_mut() {
-        for instr in &mut block.instructions {
-            if let Op::Call { callee, .. } = &instr.op
-                && let Some(Some(result)) = const_results.get(callee)
-            {
-                instr.op = Op::Copy(Value::Const(result.clone()));
-                changed = true;
+impl Cfg<'_> {
+    /// Replace Call instructions where the callee is a known constant expression
+    /// with a Copy(Const) of the result.
+    pub(crate) fn inline_const_calls<S: ::std::hash::BuildHasher>(
+        &mut self,
+        const_results: &HashMap<ProcId, Option<Literal>, S>,
+    ) -> bool {
+        let mut changed = false;
+        for block in self.blocks.values_mut() {
+            for instr in &mut block.instructions {
+                if let Op::Call { callee, .. } = &instr.op
+                    && let Some(Some(result)) = const_results.get(callee)
+                {
+                    instr.op = Op::Copy(Value::Const(result.clone()));
+                    changed = true;
+                }
             }
         }
+        changed
     }
-    changed
 }
 
 #[cfg(test)]
@@ -109,7 +110,7 @@ mod tests {
         );
 
         let order = vec![f_id];
-        let results = fold_constants_ip(&mir, &order);
+        let results = mir.fold_constants_ip(&order);
 
         assert_eq!(results.len(), 1);
         assert!(matches!(results.get(&f_id), Some(Some(Literal::Int(42)))));
@@ -133,7 +134,7 @@ mod tests {
         );
 
         let order = vec![ready_id];
-        let results = fold_constants_ip(&mir, &order);
+        let results = mir.fold_constants_ip(&order);
 
         assert!(matches!(
             results.get(&ready_id),
@@ -155,7 +156,7 @@ mod tests {
             .insert(f_id, make_cfg(vec![], Terminator::Return(None)));
 
         let order = vec![f_id];
-        let results = fold_constants_ip(&mir, &order);
+        let results = mir.fold_constants_ip(&order);
 
         assert_eq!(results.len(), 1);
         assert!(results.get(&f_id).unwrap().is_none());
@@ -172,7 +173,7 @@ mod tests {
         };
 
         let order = vec![nonexistent];
-        let results = fold_constants_ip(&mir, &order);
+        let results = mir.fold_constants_ip(&order);
 
         assert!(results.is_empty());
     }
@@ -206,7 +207,7 @@ mod tests {
             .insert(c_id, make_cfg(vec![], Terminator::Return(None)));
 
         let order = vec![a_id, b_id, c_id];
-        let results = fold_constants_ip(&mir, &order);
+        let results = mir.fold_constants_ip(&order);
 
         assert_eq!(results.len(), 3);
         assert!(matches!(results.get(&a_id), Some(Some(Literal::Int(10)))));
@@ -234,7 +235,7 @@ mod tests {
 
         let const_results = HashMap::from([(f_id, Some(Literal::Int(42)))]);
 
-        assert!(inline_const_calls(&mut cfg, &const_results));
+        assert!(cfg.inline_const_calls(&const_results));
         assert!(matches!(
             &cfg.blocks[cfg.entry_block].instructions[0].op,
             Op::Copy(Value::Const(Literal::Int(42)))
@@ -259,7 +260,7 @@ mod tests {
 
         let const_results = HashMap::new();
 
-        assert!(!inline_const_calls(&mut cfg, &const_results));
+        assert!(!cfg.inline_const_calls(&const_results));
         assert!(matches!(
             &cfg.blocks[cfg.entry_block].instructions[0].op,
             Op::Call { .. }
@@ -297,7 +298,7 @@ mod tests {
             (non_const_proc_id, None),
         ]);
 
-        assert!(inline_const_calls(&mut cfg, &const_results));
+        assert!(cfg.inline_const_calls(&const_results));
         let block = &cfg.blocks[cfg.entry_block];
         // const_proc call should be inlined
         assert!(matches!(
@@ -315,6 +316,6 @@ mod tests {
         let mut cfg = make_cfg(vec![], Terminator::Return(None));
         let const_results = HashMap::from([(f_id, Some(Literal::Int(42)))]);
 
-        assert!(!inline_const_calls(&mut cfg, &const_results));
+        assert!(!cfg.inline_const_calls(&const_results));
     }
 }

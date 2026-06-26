@@ -5,93 +5,98 @@
 use std::collections::HashSet;
 
 use crate::optimizer::mir::{Cfg, MirProgram, Op, TempId, Terminator, Value};
-use crate::optimizer::passes::visit::walk_op_operands;
 use crate::semantic::ir::ProcId;
 
-/// Remove instructions whose result is unused and have no side effects.
-pub fn dce(cfg: &mut Cfg<'_>) -> bool {
-    // Collect all used temps
-    let mut used: HashSet<TempId> = HashSet::new();
-    for block in cfg.blocks.values() {
-        for instr in &block.instructions {
-            collect_op_temps(&instr.op, &mut used);
-        }
-        // Terminators also use temps
-        if let Terminator::Branch { cond, .. } = &block.terminator {
-            used.insert(*cond);
-        }
-        // Last instruction's dst is used as the return value
-        if matches!(&block.terminator, Terminator::Return(_))
-            && let Some(last) = block.instructions.last()
-        {
-            used.insert(last.dst);
-        }
-    }
-
-    // Remove unused instructions (no side effects, dst not used)
-    let mut changed = false;
-    for block in cfg.blocks.values_mut() {
-        let before = block.instructions.len();
-        block.instructions.retain(|instr| {
-            let has_side_effect = matches!(&instr.op, Op::Call { .. } | Op::MethodCall { .. });
-            let is_used = used.contains(&instr.dst);
-            has_side_effect || is_used
-        });
-        if block.instructions.len() != before {
-            changed = true;
-        }
-    }
-    changed
-}
-
-fn collect_op_temps(op: &Op<'_>, temps: &mut HashSet<TempId>) {
-    walk_op_operands(op, &mut |val| {
-        if let Value::Temp(id, _) = val {
-            temps.insert(*id);
-        }
-    });
-}
-
-/// Remove unreachable procs (not reachable from any entry point).
-/// Entry points are "main" and the startup proc.
-pub fn dce_program(mir: &mut MirProgram<'_>, call_graph: &super::CallGraph) -> bool {
-    let mut entry_points = Vec::new();
-
-    // Find entry points by name via proc_names
-    for (id, name) in &mir.proc_names {
-        let name_str = crate::interner::resolve(*name);
-        if name_str == "main" || name_str == "startup" {
-            entry_points.push(*id);
-        }
-    }
-
-    // Also scan startup blocks for Call targets — procs called only
-    // from startup would otherwise appear unreachable and be removed.
-    if let Some(ref startup_cfg) = mir.startup {
-        for block in startup_cfg.blocks.values() {
+impl Cfg<'_> {
+    /// Remove instructions whose result is unused and have no side effects.
+    pub(crate) fn dce(&mut self) -> bool {
+        // Collect all used temps
+        let mut used: HashSet<TempId> = HashSet::new();
+        for block in self.blocks.values() {
             for instr in &block.instructions {
-                if let Op::Call { callee, .. } = &instr.op {
-                    entry_points.push(*callee);
+                instr.op.collect_temps(&mut used);
+            }
+            // Terminators also use temps
+            if let Terminator::Branch { cond, .. } = &block.terminator {
+                used.insert(*cond);
+            }
+            // Last instruction's dst is used as the return value
+            if matches!(&block.terminator, Terminator::Return(_))
+                && let Some(last) = block.instructions.last()
+            {
+                used.insert(last.dst);
+            }
+        }
+
+        // Remove unused instructions (no side effects, dst not used)
+        let mut changed = false;
+        for block in self.blocks.values_mut() {
+            let before = block.instructions.len();
+            block.instructions.retain(|instr| {
+                let has_side_effect = matches!(&instr.op, Op::Call { .. } | Op::MethodCall { .. });
+                let is_used = used.contains(&instr.dst);
+                has_side_effect || is_used
+            });
+            if block.instructions.len() != before {
+                changed = true;
+            }
+        }
+        changed
+    }
+}
+
+impl Op<'_> {
+    fn collect_temps(&self, temps: &mut HashSet<TempId>) {
+        self.walk_operands(&mut |val| {
+            if let Value::Temp(id, _) = val {
+                temps.insert(*id);
+            }
+        });
+    }
+}
+
+impl MirProgram<'_> {
+    /// Remove unreachable procs (not reachable from any entry point).
+    /// Entry points are "main" and the startup proc.
+    pub fn dce_program(&mut self, call_graph: &super::CallGraph) -> bool {
+        let mut entry_points = Vec::new();
+
+        // Find entry points by name via proc_names
+        for (id, name) in &self.proc_names {
+            let name_str = crate::interner::resolve(*name);
+            if name_str == "main" || name_str == "startup" {
+                entry_points.push(*id);
+            }
+        }
+
+        // Also scan startup blocks for Call targets — procs called only
+        // from startup would otherwise appear unreachable and be removed.
+        if let Some(ref startup_cfg) = self.startup {
+            for block in startup_cfg.blocks.values() {
+                for instr in &block.instructions {
+                    if let Op::Call { callee, .. } = &instr.op {
+                        entry_points.push(*callee);
+                    }
                 }
             }
         }
-    }
 
-    // Compute reachable set
-    let mut reachable: HashSet<ProcId> = HashSet::new();
-    for entry in &entry_points {
-        reachable.extend(call_graph.reachable_from(*entry));
-    }
-    // Also add the entry points themselves
-    for entry in &entry_points {
-        reachable.insert(*entry);
-    }
+        // Compute reachable set
+        let mut reachable: HashSet<ProcId> = HashSet::new();
+        for entry in &entry_points {
+            reachable.extend(call_graph.reachable_from(*entry));
+        }
+        // Also add the entry points themselves
+        for entry in &entry_points {
+            reachable.insert(*entry);
+        }
 
-    // Remove unreachable procs (and their names)
-    let before = mir.procs.len();
-    mir.procs.retain(|id, _| reachable.contains(id));
-    mir.proc_names.retain(|id, _| mir.procs.contains_key(id));
-    mir.procs.len() != before
+        // Remove unreachable procs (and their names)
+        let before = self.procs.len();
+        self.procs.retain(|id, _| reachable.contains(id));
+        self.proc_names.retain(|id, _| self.procs.contains_key(id));
+        self.procs.len() != before
+    }
 }
 
 #[cfg(test)]
@@ -146,7 +151,7 @@ mod tests {
             Terminator::Return(None),
         );
 
-        assert!(dce(&mut cfg));
+        assert!(cfg.dce());
         assert_eq!(cfg.blocks[cfg.entry_block].instructions.len(), 1);
         assert!(matches!(
             &cfg.blocks[cfg.entry_block].instructions[0].op,
@@ -178,7 +183,7 @@ mod tests {
             Terminator::Return(None),
         );
 
-        assert!(dce(&mut cfg));
+        assert!(cfg.dce());
         // Only the last instruction remains
         assert_eq!(cfg.blocks[cfg.entry_block].instructions.len(), 1);
     }
@@ -206,7 +211,7 @@ mod tests {
             Terminator::Return(None),
         );
 
-        assert!(!dce(&mut cfg));
+        assert!(!cfg.dce());
         assert_eq!(cfg.blocks[cfg.entry_block].instructions.len(), 2);
         // Both instructions should remain
         assert!(matches!(
@@ -218,7 +223,7 @@ mod tests {
     #[test]
     fn test_dce_no_change_on_empty_block() {
         let mut cfg = make_cfg(vec![], Terminator::Return(None));
-        assert!(!dce(&mut cfg));
+        assert!(!cfg.dce());
     }
 
     #[test]
@@ -246,7 +251,7 @@ mod tests {
         //
         // Actually, the DCE code treats the last instruction's dst as used
         // when the terminator is Return(_). It doesn't matter if Return has a value.
-        assert!(!dce(&mut cfg));
+        assert!(!cfg.dce());
     }
 
     #[test]
@@ -273,7 +278,7 @@ mod tests {
         };
 
         // Each block's last instruction dst is used (return value)
-        assert!(!dce(&mut cfg));
+        assert!(!cfg.dce());
     }
 
     // ── Program-level DCE ────────────────────────────────────────
@@ -316,7 +321,7 @@ mod tests {
             .insert(unused_id, crate::interner::intern("unused"));
 
         let call_graph = crate::optimizer::passes::CallGraph::build(&mir);
-        assert!(dce_program(&mut mir, &call_graph));
+        assert!(mir.dce_program(&call_graph));
         assert_eq!(mir.procs.len(), 2);
         assert!(mir.procs.contains_key(&main_id));
         assert!(mir.procs.contains_key(&helper_id));
@@ -340,7 +345,7 @@ mod tests {
             .insert(main_id, crate::interner::intern("main"));
 
         let call_graph = crate::optimizer::passes::CallGraph::build(&mir);
-        assert!(!dce_program(&mut mir, &call_graph));
+        assert!(!mir.dce_program(&call_graph));
         assert_eq!(mir.procs.len(), 1);
         assert!(mir.procs.contains_key(&main_id));
     }
@@ -354,7 +359,7 @@ mod tests {
         };
 
         let call_graph = crate::optimizer::passes::CallGraph::build(&mir);
-        assert!(!dce_program(&mut mir, &call_graph));
+        assert!(!mir.dce_program(&call_graph));
         assert!(mir.procs.is_empty());
     }
 
@@ -396,7 +401,7 @@ mod tests {
             .insert(unused_id, crate::interner::intern("unused"));
 
         let call_graph = crate::optimizer::passes::CallGraph::build(&mir);
-        assert!(dce_program(&mut mir, &call_graph));
+        assert!(mir.dce_program(&call_graph));
         assert_eq!(mir.procs.len(), 2);
         assert!(mir.procs.contains_key(&main_id));
         assert!(mir.procs.contains_key(&helper_id));
@@ -438,6 +443,6 @@ mod tests {
 
         // TempId(0) is used as Branch condition, so it must be preserved
         // TempId(1) is the last instruction in then_block, so it's the return value
-        assert!(!dce(&mut cfg));
+        assert!(!cfg.dce());
     }
 }
