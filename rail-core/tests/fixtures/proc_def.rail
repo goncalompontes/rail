@@ -1,0 +1,9 @@
+// proc_def.rail — procedure definitions
+proc greet() {
+    delay(100)
+}
+
+pub proc add(x: Int, y: Int) -> Int {
+    let r = x + y
+    r
+}

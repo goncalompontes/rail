@@ -1,0 +1,6 @@
+#include "EXRAIL.h"
+
+SEQUENCE(init) {
+  DELAY(500)
+  DONE
+}

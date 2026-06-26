@@ -1,0 +1,5 @@
+// field_access.rail — field access on composites
+startup {
+    let x = 42
+    delay(100)
+}

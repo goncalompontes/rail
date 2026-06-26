@@ -1,0 +1,6 @@
+// binary_ops.rail — binary operators
+startup {
+    let x = 1 + 2
+    let y = x == 3
+    delay(100)
+}

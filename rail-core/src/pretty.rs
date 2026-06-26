@@ -1,3 +1,13 @@
+//! ast pretty printer with configurable indentation.
+//!
+//! the pretty printer maps the arena-allocated AST back to valid Rail source
+//! text. the entry point is the [`Ast`] wrapper struct, which implements
+//! [`fmt::Display`] by delegating to the [`DisplayWith`] trait.
+//!
+//! every AST node in [`crate::ast`] has a corresponding [`DisplayWith`]
+//! implementation in this module. the printer respects indentation via
+//! [`PrettyCtx`], which tracks the current nesting level.
+
 use core::fmt;
 
 use crate::ast::{
@@ -9,8 +19,16 @@ use crate::ast::{
 use crate::interner::resolve;
 use chumsky::span::SimpleSpan;
 
+/// A formatting trait that passes a mutable context alongside the formatter.
+///
+/// this is the core trait for the pretty printer. unlike [`fmt::Display`],
+/// `DisplayWith` carries a [`PrettyCtx`] that tracks indentation, enabling
+/// nested types (blocks, composites) to format their children with proper
+/// indentation without allocating intermediate strings.
 pub trait DisplayWith {
+    /// The context type used during formatting (typically [`PrettyCtx`]).
     type Ctx;
+
     /// Formats the value using the given formatter and context.
     ///
     /// # Errors
@@ -18,8 +36,14 @@ pub trait DisplayWith {
     fn fmt_with(&self, f: &mut fmt::Formatter<'_>, ctx: &mut Self::Ctx) -> fmt::Result;
 }
 
+/// Formatting context that tracks indentation state.
+///
+/// passed by mutable reference through [`DisplayWith::fmt_with`] calls so
+/// that nested formatting can increase the indent level and restore it.
 pub struct PrettyCtx {
+    /// current indentation level (number of indents from the left margin).
     indent: usize,
+    /// number of spaces per indent level.
     indent_size: usize,
 }
 
@@ -30,6 +54,7 @@ impl Default for PrettyCtx {
 }
 
 impl PrettyCtx {
+    /// Creates a new `PrettyCtx` with default indentation (4 spaces, level 0).
     #[must_use]
     pub fn new() -> Self {
         PrettyCtx {
@@ -38,13 +63,14 @@ impl PrettyCtx {
         }
     }
 
+    /// Sets the number of spaces per indent level, returning self for chaining.
     #[must_use]
     pub fn with_indent_size(mut self, size: usize) -> Self {
         self.indent_size = size;
         self
     }
 
-    /// Writes the current indentation level to the formatter.
+    /// Writes the current indentation (spaces) to the formatter.
     ///
     /// # Errors
     /// Returns an error if writing to the formatter fails.
@@ -55,7 +81,7 @@ impl PrettyCtx {
         Ok(())
     }
 
-    /// Writes a newline followed by indentation.
+    /// Writes a newline followed by the current indentation.
     ///
     /// # Errors
     /// Returns an error if writing to the formatter fails.
@@ -64,6 +90,14 @@ impl PrettyCtx {
         self.write_indent(f)
     }
 
+    /// Increases the indent level, executes `body`, then restores it.
+    ///
+    /// this is the core indentation helper — nesting a block increments the
+    /// indent, formatting its children uses the deeper level, and after the
+    /// block the previous level is restored automatically.
+    ///
+    /// # Errors
+    /// Errors from `body` are propagated to the caller.
     pub fn nest<R>(
         &mut self,
         f: &mut fmt::Formatter<'_>,
@@ -77,6 +111,8 @@ impl PrettyCtx {
 }
 
 /// Writes `items` separated by `", "`.
+///
+/// used for formatting argument lists, parameter lists, import selections, etc.
 fn fmt_comma_separated<T: DisplayWith<Ctx = PrettyCtx>>(
     items: &[T],
     f: &mut fmt::Formatter<'_>,
@@ -91,15 +127,26 @@ fn fmt_comma_separated<T: DisplayWith<Ctx = PrettyCtx>>(
     Ok(())
 }
 
+/// A [`fmt::Display`] wrapper around a [`Program`].
+///
+/// this is the public entry point for pretty-printing:
+///
+/// ```ignore
+/// println!("{}", Ast(&program));
+/// ```
 pub struct Ast<'a, 'bump>(pub &'a Program<'bump, SimpleSpan>);
 
 impl fmt::Display for Ast<'_, '_> {
+    /// Formats the program as valid Rail source text.
+    ///
+    /// creates a fresh [`PrettyCtx`] with default settings (4-space indent).
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let mut ctx = PrettyCtx::new();
         self.0.fmt_with(f, &mut ctx)
     }
 }
 
+/// Formats a [`BinaryOp`] as its source-text representation.
 impl DisplayWith for BinaryOp {
     type Ctx = PrettyCtx;
 
@@ -119,6 +166,7 @@ impl DisplayWith for BinaryOp {
     }
 }
 
+/// Formats a [`UnaryOp`] as its source-text representation.
 impl DisplayWith for UnaryOp {
     type Ctx = PrettyCtx;
 
@@ -130,6 +178,7 @@ impl DisplayWith for UnaryOp {
     }
 }
 
+/// Formats a [`Literal`] as its source-text representation.
 impl DisplayWith for Literal {
     type Ctx = PrettyCtx;
 
@@ -148,6 +197,7 @@ impl DisplayWith for Literal {
     }
 }
 
+/// Formats an [`Ident`] by resolving and writing its interned name.
 impl<S> DisplayWith for Ident<S> {
     type Ctx = PrettyCtx;
 
@@ -156,6 +206,7 @@ impl<S> DisplayWith for Ident<S> {
     }
 }
 
+/// Formats a [`PathIdent`] by joining its segments with `::`.
 impl<S> DisplayWith for PathIdent<'_, S> {
     type Ctx = PrettyCtx;
 
@@ -170,6 +221,7 @@ impl<S> DisplayWith for PathIdent<'_, S> {
     }
 }
 
+/// Formats a [`Type`] by delegating to its [`PathIdent`].
 impl<S> DisplayWith for Type<'_, S> {
     type Ctx = PrettyCtx;
 
@@ -178,6 +230,7 @@ impl<S> DisplayWith for Type<'_, S> {
     }
 }
 
+/// Formats an [`Expr`] by dispatching to its [`ExprKind`] variant.
 impl<S> DisplayWith for Expr<'_, S> {
     type Ctx = PrettyCtx;
 
@@ -186,16 +239,19 @@ impl<S> DisplayWith for Expr<'_, S> {
             ExprKind::Lit(lit) => lit.fmt_with(f, ctx),
             ExprKind::Path(path) => path.fmt_with(f, ctx),
             ExprKind::Block(block) => block.fmt_with(f, ctx),
+            // postfix: receiver.field
             ExprKind::Field { receiver, name } => {
                 receiver.fmt_with(f, ctx)?;
                 write!(f, ".{}", resolve(*name))
             }
+            // postfix: callee(args)
             ExprKind::Call { callee, args } => {
                 callee.fmt_with(f, ctx)?;
                 f.write_str("(")?;
                 fmt_comma_separated(args, f, ctx)?;
                 f.write_str(")")
             }
+            // postfix: receiver.method(args)
             ExprKind::MethodCall {
                 callee,
                 method,
@@ -206,6 +262,7 @@ impl<S> DisplayWith for Expr<'_, S> {
                 fmt_comma_separated(args, f, ctx)?;
                 f.write_str(")")
             }
+            // infix: lhs op rhs
             ExprKind::Binary { lhs, rhs, op } => {
                 lhs.fmt_with(f, ctx)?;
                 f.write_str(" ")?;
@@ -213,10 +270,12 @@ impl<S> DisplayWith for Expr<'_, S> {
                 f.write_str(" ")?;
                 rhs.fmt_with(f, ctx)
             }
+            // prefix: op expr
             ExprKind::Unary { op, expr } => {
                 op.fmt_with(f, ctx)?;
                 expr.fmt_with(f, ctx)
             }
+            // ternary-like: if cond then else
             ExprKind::If { cond, then, else_ } => {
                 f.write_str("if ")?;
                 cond.fmt_with(f, ctx)?;
@@ -228,6 +287,7 @@ impl<S> DisplayWith for Expr<'_, S> {
                 }
                 Ok(())
             }
+            // grouping: (expr)
             ExprKind::Paren(inner) => {
                 f.write_str("(")?;
                 inner.fmt_with(f, ctx)?;
@@ -237,6 +297,7 @@ impl<S> DisplayWith for Expr<'_, S> {
     }
 }
 
+/// Formats a [`Block`] as `{ stmt1; stmt2 }` with indented children.
 impl<S> DisplayWith for Block<'_, S> {
     type Ctx = PrettyCtx;
 
@@ -257,6 +318,7 @@ impl<S> DisplayWith for Block<'_, S> {
     }
 }
 
+/// Formats a [`Stmt`] by dispatching to its variant.
 impl<S> DisplayWith for Stmt<'_, S> {
     type Ctx = PrettyCtx;
 
@@ -278,6 +340,7 @@ impl<S> DisplayWith for Stmt<'_, S> {
     }
 }
 
+/// Formats an [`ImportDecl`] as `import path::*` or `import path::{A, B}`.
 impl<S> DisplayWith for ImportDecl<'_, S> {
     type Ctx = PrettyCtx;
 
@@ -304,6 +367,7 @@ impl<S> DisplayWith for ImportDecl<'_, S> {
     }
 }
 
+/// Formats a [`Param`] as `name: Type`.
 impl<S> DisplayWith for Param<'_, S> {
     type Ctx = PrettyCtx;
 
@@ -314,6 +378,7 @@ impl<S> DisplayWith for Param<'_, S> {
     }
 }
 
+/// Formats a [`ProcDef`] as `[pub] proc name(params) [-> RetType] { body }`.
 impl<S> DisplayWith for ProcDef<'_, S> {
     type Ctx = PrettyCtx;
 
@@ -335,6 +400,7 @@ impl<S> DisplayWith for ProcDef<'_, S> {
     }
 }
 
+/// Formats a [`CompositeDef`] as `composite Name { fields items }`.
 impl<S> DisplayWith for CompositeDef<'_, S> {
     type Ctx = PrettyCtx;
 
@@ -350,6 +416,7 @@ impl<S> DisplayWith for CompositeDef<'_, S> {
                 ctx.newline(f)?;
                 field.fmt_with(f, ctx)?;
             }
+            // blank line separator between fields and items
             if !self.fields.is_empty() && !self.items.is_empty() {
                 f.write_str("\n")?;
             }
@@ -364,6 +431,7 @@ impl<S> DisplayWith for CompositeDef<'_, S> {
     }
 }
 
+/// Formats a [`CompositeField`] as `name: Type`.
 impl<S> DisplayWith for CompositeField<'_, S> {
     type Ctx = PrettyCtx;
 
@@ -374,6 +442,7 @@ impl<S> DisplayWith for CompositeField<'_, S> {
     }
 }
 
+/// Formats a [`CompositeItem`] by dispatching to the underlying def.
 impl<S> DisplayWith for CompositeItem<'_, S> {
     type Ctx = PrettyCtx;
 
@@ -385,6 +454,7 @@ impl<S> DisplayWith for CompositeItem<'_, S> {
     }
 }
 
+/// Formats an [`ActorDef`] as `actor { states }`.
 impl<S> DisplayWith for ActorDef<'_, S> {
     type Ctx = PrettyCtx;
 
@@ -405,6 +475,7 @@ impl<S> DisplayWith for ActorDef<'_, S> {
     }
 }
 
+/// Formats an [`ActorState`] as `[start] state Name { transitions }`.
 impl<S> DisplayWith for ActorState<'_, S> {
     type Ctx = PrettyCtx;
 
@@ -427,6 +498,7 @@ impl<S> DisplayWith for ActorState<'_, S> {
     }
 }
 
+/// Formats an [`ActorTransition`] as `[on condition] => target [do action]`.
 impl<S> DisplayWith for ActorTransition<'_, S> {
     type Ctx = PrettyCtx;
 
@@ -446,6 +518,7 @@ impl<S> DisplayWith for ActorTransition<'_, S> {
     }
 }
 
+/// Formats a [`BindingDecl`] as `let name = value`.
 impl<S> DisplayWith for BindingDecl<'_, S> {
     type Ctx = PrettyCtx;
 
@@ -457,6 +530,7 @@ impl<S> DisplayWith for BindingDecl<'_, S> {
     }
 }
 
+/// Formats a [`BindingKind`] as `const expr` or `new Type(...)`.
 impl<S> DisplayWith for BindingKind<'_, S> {
     type Ctx = PrettyCtx;
 
@@ -471,6 +545,7 @@ impl<S> DisplayWith for BindingKind<'_, S> {
     }
 }
 
+/// Formats an [`InitExpr`] as `new Type(args)`.
 impl<S> DisplayWith for InitExpr<'_, S> {
     type Ctx = PrettyCtx;
 
@@ -481,6 +556,7 @@ impl<S> DisplayWith for InitExpr<'_, S> {
     }
 }
 
+/// Formats an [`InitKind`] as `(args)` or `{ field: val }`.
 impl<S> DisplayWith for InitKind<'_, S> {
     type Ctx = PrettyCtx;
 
@@ -506,6 +582,7 @@ impl<S> DisplayWith for InitKind<'_, S> {
     }
 }
 
+/// Formats a [`FieldInit`] as `name: value`.
 impl<S> DisplayWith for FieldInit<'_, S> {
     type Ctx = PrettyCtx;
 
@@ -516,6 +593,7 @@ impl<S> DisplayWith for FieldInit<'_, S> {
     }
 }
 
+/// Formats a [`FieldValue`] by dispatching to ref or inline.
 impl<S> DisplayWith for FieldValue<'_, S> {
     type Ctx = PrettyCtx;
 
@@ -527,6 +605,7 @@ impl<S> DisplayWith for FieldValue<'_, S> {
     }
 }
 
+/// Formats a [`ProgramItem`] by dispatching to its variant.
 impl<S> DisplayWith for ProgramItem<'_, S> {
     type Ctx = PrettyCtx;
 
@@ -544,6 +623,7 @@ impl<S> DisplayWith for ProgramItem<'_, S> {
     }
 }
 
+/// Formats a [`Program`] as items separated by blank lines.
 impl<S> DisplayWith for Program<'_, S> {
     type Ctx = PrettyCtx;
 
@@ -566,18 +646,22 @@ mod tests {
 
     use super::*;
 
+    /// Helper: a zero-length span.
     fn s() -> SimpleSpan {
         (0..0).into()
     }
 
+    /// Helper: a dummy [`NodeId`] for use in test AST construction.
     fn nid() -> crate::parser::NodeId {
         crate::parser::NodeId(0)
     }
 
+    /// Helper: creates an [`Ident`] from a string slice.
     fn ident(name: &str) -> Ident<SimpleSpan> {
         Ident::new(crate::interner::intern(name), s(), nid())
     }
 
+    /// Helper: creates a [`PathIdent`] from string segments.
     fn path_from<'bump>(arena: &'bump Bump, segments: &[&str]) -> PathIdent<'bump, SimpleSpan> {
         PathIdent::new(
             arena.alloc_slice_fill_iter(segments.iter().map(|&s| ident(s))),
@@ -586,6 +670,7 @@ mod tests {
         )
     }
 
+    /// Helper: allocates a [`Block`] into the arena.
     fn block<'bump>(
         arena: &'bump Bump,
         stmts: &[Stmt<'bump, SimpleSpan>],
@@ -594,6 +679,7 @@ mod tests {
         Block::new(arena, slice)
     }
 
+    /// Helper: creates an [`Expr`] with a given span and kind.
     fn expr<'a>(
         arena: &'a Bump,
         span: SimpleSpan,
@@ -606,10 +692,12 @@ mod tests {
         }
     }
 
+    /// Helper: shorthand for [`expr`] with a zero span.
     fn es<'a>(arena: &'a Bump, kind: ExprKind<'a, SimpleSpan>) -> Expr<'a, SimpleSpan> {
         expr(arena, s(), kind)
     }
 
+    /// Helper: allocates a [`Program`] from items.
     fn program<'bump>(
         arena: &'bump Bump,
         items: &[ProgramItem<'bump, SimpleSpan>],
@@ -618,6 +706,7 @@ mod tests {
         Program::new(arena, slice)
     }
 
+    /// Helper: asserts that a program formats to an exact string.
     fn assert_display_eq<'bump>(
         prog: &Program<'bump, SimpleSpan>,
         expected: &str,
@@ -625,6 +714,7 @@ mod tests {
         assert_eq!(Ast(prog).to_string(), expected);
     }
 
+    /// Helper: asserts that a program's formatted output contains a fragment.
     fn assert_display_contains<'bump>(
         prog: &Program<'bump, SimpleSpan>,
         fragment: &str,
@@ -736,6 +826,7 @@ mod tests {
             &[ProgramItem::Proc(ProcDef::new(
                 &arena,
                 false,
+                Vec::new(),
                 ident("foo"),
                 &[],
                 None,
@@ -762,6 +853,7 @@ mod tests {
             &[ProgramItem::Proc(ProcDef::new(
                 &arena,
                 false,
+                Vec::new(),
                 ident("foo"),
                 params,
                 None,
@@ -782,6 +874,7 @@ mod tests {
             &[ProgramItem::Proc(ProcDef::new(
                 &arena,
                 false,
+                Vec::new(),
                 ident("foo"),
                 &[],
                 Some(Type::new(path_from(&arena, &["Bool"]), nid())),
@@ -802,6 +895,7 @@ mod tests {
             &[ProgramItem::Proc(ProcDef::new(
                 &arena,
                 true,
+                Vec::new(),
                 ident("foo"),
                 &[],
                 None,
@@ -824,6 +918,7 @@ mod tests {
             &[ProgramItem::Proc(ProcDef::new(
                 &arena,
                 false,
+                Vec::new(),
                 ident("foo"),
                 &[],
                 None,
@@ -846,6 +941,7 @@ mod tests {
             &[ProgramItem::Proc(ProcDef::new(
                 &arena,
                 false,
+                Vec::new(),
                 ident("f"),
                 &[],
                 None,
@@ -876,6 +972,7 @@ mod tests {
             &[ProgramItem::Proc(ProcDef::new(
                 &arena,
                 false,
+                Vec::new(),
                 ident("f"),
                 &[],
                 None,
@@ -905,6 +1002,7 @@ mod tests {
             &[ProgramItem::Proc(ProcDef::new(
                 &arena,
                 false,
+                Vec::new(),
                 ident("f"),
                 &[],
                 None,
@@ -936,6 +1034,7 @@ mod tests {
             &[ProgramItem::Proc(ProcDef::new(
                 &arena,
                 false,
+                Vec::new(),
                 ident("f"),
                 &[],
                 None,
@@ -965,6 +1064,7 @@ mod tests {
             &[ProgramItem::Proc(ProcDef::new(
                 &arena,
                 false,
+                Vec::new(),
                 ident("f"),
                 &[],
                 None,
@@ -994,6 +1094,7 @@ mod tests {
             &[ProgramItem::Proc(ProcDef::new(
                 &arena,
                 false,
+                Vec::new(),
                 ident("f"),
                 &[],
                 None,
@@ -1026,6 +1127,7 @@ mod tests {
             &[ProgramItem::Proc(ProcDef::new(
                 &arena,
                 false,
+                Vec::new(),
                 ident("f"),
                 &[],
                 None,
@@ -1049,6 +1151,7 @@ mod tests {
             &[ProgramItem::Proc(ProcDef::new(
                 &arena,
                 false,
+                Vec::new(),
                 ident("f"),
                 &[],
                 None,
@@ -1072,6 +1175,7 @@ mod tests {
             &[ProgramItem::Proc(ProcDef::new(
                 &arena,
                 false,
+                Vec::new(),
                 ident("f"),
                 &[],
                 None,
@@ -1105,6 +1209,7 @@ mod tests {
             &[ProgramItem::Proc(ProcDef::new(
                 &arena,
                 false,
+                Vec::new(),
                 ident("f"),
                 &[],
                 None,
@@ -1256,6 +1361,7 @@ mod tests {
             arena.alloc_slice_fill_iter([CompositeItem::Proc(ProcDef::new(
                 &arena,
                 false,
+                Vec::new(),
                 ident("open"),
                 &[],
                 None,
@@ -1281,6 +1387,7 @@ mod tests {
                 ProgramItem::Proc(ProcDef::new(
                     &arena,
                     false,
+                    Vec::new(),
                     ident("foo"),
                     &[],
                     None,
@@ -1312,6 +1419,7 @@ mod tests {
             &[ProgramItem::Proc(ProcDef::new(
                 &arena,
                 false,
+                Vec::new(),
                 ident("f"),
                 &[],
                 None,
@@ -1334,6 +1442,7 @@ mod tests {
             &[ProgramItem::Proc(ProcDef::new(
                 &arena,
                 false,
+                Vec::new(),
                 ident("f"),
                 &[],
                 None,
@@ -1356,6 +1465,7 @@ mod tests {
             &[ProgramItem::Proc(ProcDef::new(
                 &arena,
                 false,
+                Vec::new(),
                 ident("f"),
                 &[],
                 None,

@@ -1,0 +1,7 @@
+#include "EXRAIL.h"
+
+SEQUENCE(init) {
+  THROW(5)
+  CLOSE(5)
+  DONE
+}

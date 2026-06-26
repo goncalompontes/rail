@@ -1,0 +1,8 @@
+// nested_block.rail — nested blocks
+startup {
+    let x = {
+        let y = 42
+        y
+    }
+    delay(x)
+}

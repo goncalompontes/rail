@@ -1,0 +1,12 @@
+// composite_def.rail — composite type definition
+composite Blinker {
+    pin_no: Int
+    actor {
+        start state Idle
+        state Blinking
+    }
+}
+
+startup {
+    delay(100)
+}

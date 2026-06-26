@@ -1,0 +1,7 @@
+// turnout.rail — turnout control
+turnout = PinTurnout(1, 5, "main turnout")
+
+startup {
+    turnout.throw()
+    turnout.close()
+}

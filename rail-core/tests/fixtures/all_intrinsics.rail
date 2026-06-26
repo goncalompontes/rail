@@ -1,0 +1,14 @@
+// all_intrinsics.rail — all intrinsic methods
+sig = Signal(1, 2, 3)
+turnout = PinTurnout(1, 5, "test")
+sensor = Sensor(7)
+
+startup {
+    sig.red()
+    sig.amber()
+    sig.green()
+    turnout.throw()
+    turnout.close()
+    sensor.wait_until_active()
+    delay(1000)
+}

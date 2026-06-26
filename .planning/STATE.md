@@ -25,11 +25,45 @@
 - **blockers:** []
 - **steps_complete:** [1, 2]
 - **steps_pending:** [3, 4, 5, 6, 7, 8, 9, 10]
-phase: 1
-status: complete
-last_action: "Phase 9 complete — GitHub repository setup files created"
+
+## Phase 12
+- **status:** complete
+- **feature:** "EXRAIL backend code-gen + annotation system for intrinsics/stdlib"
+- **plan_file:** .planning/phases/phase-12/PLAN.md
+- **plan_confirmed:** true
+- **confirmed_at:** 2026-06-25
+- **completed_at:** 2026-06-25
+- **last_action:** "Phase 12 marked done via /fd-done — EXRAIL codegen + annotation system"
+- **next_action:** "Run /fd-status to review, or /fd-new-feature for next phase"
+- **blockers:** []
+- **steps_complete:** [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, R1, R2]
+- **steps_pending:** []
+
+## Phase 13
+- **status:** complete
+- **feature:** "session refactor + CLI + full coverage tests with fixtures"
+- **workflowClass:** explore
+- **plan_file:** .planning/phases/phase-13/PLAN.md
+- **plan_confirmed:** true
+- **confirmed_at:** 2026-06-25
+- **completed_at:** 2026-06-25
+- **last_updated:** 2026-06-25
+- **last_action:** "Phase 13 marked done via /fd-done — session refactor + CLI + fixture tests"
+- **next_action:** "Run /fd-status to review project state"
+- **blockers:** []
+- **steps_complete:** [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+- **steps_pending:** []
 
 ## Session History
+- 2026-06-25T16:34:56.420Z — Phase 13 complete — CLI + fixture tests implemented
+- 2026-06-25T16:24:02.677Z — Wave 1 complete — CompilationUnit + Session thin wrapper (322 tests)
+- 2026-06-25T16:17:23.938Z — Steps 1+4 complete — bitflags dep + CompilationUnit stub + CLI research
+- 2026-06-25 — Plan confirmed — Phase 13 ready for execution (12 steps, 2 waves)
+- 2026-06-25T15:09:30.575Z — Phase 12 complete — EXRAIL codegen wired, 301 tests pass
+- 2026-06-25T15:05:30.176Z — Wave 2 complete — lowering functions implemented (299 tests)
+- 2026-06-25T14:58:47.968Z — Steps 1-4 complete — types, parser attributes, HIR threading done (276 tests)
+- 2026-06-25T14:55:37.860Z — Steps 1-3 complete — EXRAIL types + Display + parser #[intrinsic] attribute
+- 2026-06-25T14:47:32.942Z — Step 0 complete — EXRAIL command research saved to docs/EXRAIL_COMMANDS.md
 - 2026-06-24T23:19:22.867Z — Phase 9 complete — GitHub repository setup files created
 - 2026-06-24T23:13:39.608Z — Plan confirmed — Phase 9 ready
 - 2026-06-24T22:59:29.678Z — Phase 8 marked done via /fd-done
@@ -95,12 +129,12 @@ last_action: "Phase 9 complete — GitHub repository setup files created"
 - 2026-06-24T04:33:30.855Z — Step 1 complete: Define HIR types — created rail-core/src/semantic/hir.rs with HirProgram, HirItem, HirProcDef, HirParam, HirCompositeDef, HirCompositeField, HirBindingDecl, HirBlock, HirStmt, HirExpr, HirExprKind, HirNodeId, TyIdx, HirExprId. Added pub mod hir to semantic/mod.rs. Build passes cleanly.
 - 2026-06-24T04:33:23.952Z — Creating HIR types
 - 2026-06-24T04:29:29.706Z — Session resumed — user confirmed continuation
-next_action: "Run /fd-verify or push to GitHub"
-plan_file: .planning/phases/phase-9/PLAN.md
-plan_confirmed: true
-confirmed_at: 2026-06-24T23:30:00Z
+- 2026-06-25 — Phase 12 defined — EXRAIL codegen + annotation system
+- 2026-06-25 — Phase 12 plan confirmed — EXRAIL codegen + annotation system
+- 2026-06-25 — Phase 12 marked done via /fd-done
+- 2026-06-25 — Phase 13 defined — session refactor + CLI + full coverage tests
+- 2026-06-25 — Phase 13 marked done via /fd-done
 design_override: true
-design_override_reason: "Backend-only task — adding composite lowering from AST through HIR to MIR, no UI involved"
-steps_complete: []
-steps_pending: [1, 2, 3, 4, 5, 6, 7, 8]
-task_type: "quick"
+design_override_reason: "No UI involved — this is a compiler test fixture task. Requires no design approval."
+plan_confirmed: true
+confirmed_at: 2026-06-25T16:51:47

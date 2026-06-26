@@ -1,3 +1,22 @@
+//! expression parsing — literals, identifiers, paths, postfix ops,
+//! unary ops, and the pratt (operator-precedence) parser.
+//!
+//! the expression grammar is the most complex sub-parser in rail. it uses
+//! chumsky's pratt combinator to handle operator precedence, and standard
+//! recursive combinators for atoms and postfix chains.
+//!
+//! ```text
+//! expr      := atom (postfix_op)*
+//! postfix_op := .ident          (field access)
+//!            | .ident(args)     (method call)
+//!            | (args)           (function call)
+//! unary     := -expr | !expr
+//! atom      := literal | path | (expr) | { stmts }
+//! ```
+//!
+//! operators (lowest to highest precedence):
+//!   `or` (0) < `and` (1) < comparison (2) < `+`, `-` (3)
+
 use chumsky::{
     IterParser, Parser,
     input::ValueInput,
@@ -22,6 +41,10 @@ use bumpalo::collections::Vec as BumpVec; // +alias
 
 // ── Literal ──────────────────────────────────────────────────
 
+/// parses literal expressions: integers and booleans.
+///
+/// matches `42`, `true`, `false`. integers are cast from the lexer's
+/// `u64` representation to `i64` (the ast type).
 pub(super) fn literal_parser<'tok, 'src, 'bump, I>()
 -> BoxedParser<'tok, 'src, 'bump, I, Expr<'bump>>
 where
@@ -54,13 +77,19 @@ where
 
 // ── Identifier ───────────────────────────────────────────────
 
+/// parses a single identifier token into an [`Ident`].
+///
+/// the identifier name is interned via [`intern`] for fast string
+/// comparison throughout the compiler pipeline.
 pub(super) fn ident_parser<'tok, 'src, 'bump, I>() -> BoxedParser<'tok, 'src, 'bump, I, Ident>
 where
     I: ValueInput<'tok, Token = Token<'src>, Span = SimpleSpan>,
     'src: 'tok,
     'bump: 'tok,
 {
-    select! { Token::Ident(name) => name }
+    let ident = select! { Token::Ident(name) => name };
+    let on_kw = select! { Token::On => "on" };
+    ident.or(on_kw)
         .map_with(
             |name, e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| Ident {
                 name: intern(name),
@@ -73,6 +102,11 @@ where
 
 // ── Path ─────────────────────────────────────────────────────
 
+/// parses a path expression: `foo` or `foo::bar::baz`.
+///
+/// paths are sequences of identifiers separated by `::`. a single
+/// identifier is also a valid path (length 1). the parser accumulates
+/// segments with `foldl_with`, growing a bump-allocated vector.
 pub(super) fn path_expr_parser<'tok, 'src, 'bump, I>()
 -> BoxedParser<'tok, 'src, 'bump, I, Expr<'bump>>
 where
@@ -110,6 +144,15 @@ where
 
 // ── Atom (expr-dependent) ────────────────────────────────────
 
+/// parses atomic expressions: literals, paths, grouped `(expr)`, and blocks `{ stmts }`.
+///
+/// this is the bottom of the expression hierarchy. atoms have no
+/// associativity and serve as the operand for postfix, unary, and
+/// binary operators layered on top by the pratt parser.
+///
+/// the `expr_parser` parameter enables recursive descent — block
+/// expressions and parenthesized groups can themselves contain
+/// arbitrary expressions.
 fn atom_parser_inner<'tok, 'src, 'bump, I, P>(
     expr_parser: P,
 ) -> BoxedParser<'tok, 'src, 'bump, I, Expr<'bump>>
@@ -143,6 +186,19 @@ where
 
 // ── Postfix (field / method call) ────────────────────────────
 
+/// wraps an atom parser with postfix operations applied via `foldl_with`:
+///
+/// * `.ident` — field access (no following `(`).
+/// * `.ident(args)` — method call with argument list.
+/// * `(args)` — free-function call on the atom as receiver.
+///
+/// postfix ops are left-associative and greedy: `.foo.bar` parses as
+/// `(.foo).bar`, and `.foo()` parses as a method call, not a field access
+/// followed by a call (the `and_is(just(Token::LeftParen).not())` guard
+/// on field prevents that ambiguity).
+///
+/// encoded as a nested [`Either`](either::Either) to avoid heap-allocating
+/// an enum for each postfix op token.
 fn postfix_parser_inner<'tok, 'src, 'bump, I, P>(
     atom: impl Parser<'tok, I, Expr<'bump>, Extra<'tok, 'src, 'bump>> + Clone + 'tok,
     expr_parser: P,
@@ -155,22 +211,28 @@ where
 {
     use either::Either;
 
-    // Nested Either encoding for postfix ops:
+    // Nested Either encoding for postfix ops (avoids defining a separate
+    // enum just for the intermediate parse step):
     //   Left(Spur) = field access (.name)
-    //   Right(Left((Spur, Vec<Expr>))) = method call (.name(args))
-    //   Right(Right(Vec<Expr>)) = function call (args)
+    //   Right(Left((Spur, &[Expr]))) = method call (.name(args))
+    //   Right(Right(&[Expr])) = function call (args)
     type Op<'a> = Either<Spur, Either<(Spur, &'a [Expr<'a>]), &'a [Expr<'a>]>>;
 
     let ident = ident_parser();
 
+    // `.ident` — field access. the `and_is(not(LeftParen))` guard ensures
+    // that `.foo(...)` is parsed as a method call, not a field followed by a call.
     let field = just(Token::Dot)
         .ignore_then(ident.clone())
         .and_is(just(Token::LeftParen).not())
         .map(|name| Op::Left(name.name));
 
+    // `.ident(args)` — method call. the argument list is built as a
+    // BumpVec (arena-allocated) then converted to a slice for the ast.
     let method = just(Token::Dot)
         .ignore_then(ident.clone())
         .then(
+            // start with an empty BumpVec, then fold each arg into it.
             empty()
                 .map_with(
                     |(), e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
@@ -189,6 +251,8 @@ where
         )
         .map(|(name, args)| Op::Right(Either::Left((name.name, args))));
 
+    // `(args)` — free-function call on the atom as receiver.
+    // same BumpVec pattern as method calls, but without the leading `.ident`.
     let call = empty()
         .map_with(
             |(), e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
@@ -206,8 +270,10 @@ where
         .delimited_by(just(Token::LeftParen), just(Token::RightParen))
         .map(|args| Op::Right(Either::Right(args)));
 
+    // fold postfix ops left-to-right onto the atom. each op creates a
+    // new expression node wrapping the previous one as the receiver.
     atom.foldl_with(
-        choice((field, method, call)).repeated(),
+        choice((method, field, call)).repeated(),
         |receiver, op, e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
             let arena = e.state().arena;
             let id = e.state().next_id();
@@ -227,6 +293,11 @@ where
 
 // ── Unary ────────────────────────────────────────────────────
 
+/// wraps a postfix parser with unary prefix operators: `-` (negate) and `!` (not).
+///
+/// operators are applied right-associatively via `foldr_with` so that
+/// `--x` parses as `-(-x)`. negation is applied before logical not,
+/// matching the typical precedence where `-!x` == `-(!x)`.
 fn unary_parser_inner<'tok, 'src, 'bump, I>(
     postfix: impl Parser<'tok, I, Expr<'bump>, Extra<'tok, 'src, 'bump>> + Clone + 'tok,
 ) -> BoxedParser<'tok, 'src, 'bump, I, Expr<'bump>>
@@ -257,6 +328,21 @@ where
 
 // ── Pratt (operator precedence) ──────────────────────────────
 
+/// the top-level expression parser using chumsky's pratt combinator.
+///
+/// constructs the full expression hierarchy bottom-up:
+/// `atom → postfix → unary → binary (pratt)`.
+///
+/// operator precedence (lowest to highest):
+/// | Precedence | Operators    | Associativity |
+/// |------------|-------------|---------------|
+/// | 0          | `or`        | left          |
+/// | 1          | `and`       | left          |
+/// | 2          | `==`, `!=`, `<`, `>`, `<=`, `>=` | left |
+/// | 3          | `+`, `-`    | left          |
+///
+/// uses [`recursive`] so that sub-expressions within atoms (grouped
+/// `(expr)`, block `{ expr }`) can refer back to this parser.
 pub(super) fn pratt_parser<'tok, 'src, 'bump, I>() -> BoxedParser<'tok, 'src, 'bump, I, Expr<'bump>>
 where
     I: ValueInput<'tok, Token = Token<'src>, Span = SimpleSpan>,

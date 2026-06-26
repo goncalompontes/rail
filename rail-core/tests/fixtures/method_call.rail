@@ -1,0 +1,9 @@
+// method_call.rail — method calls on device instances
+sig = Signal(1, 2, 3)
+turnout = PinTurnout(1, 5, "test")
+
+startup {
+    sig.red()
+    turnout.throw()
+    delay(500)
+}

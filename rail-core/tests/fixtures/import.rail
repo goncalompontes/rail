@@ -1,0 +1,7 @@
+// import.rail — import declarations
+import signals
+import turnouts::CrossingGate
+
+startup {
+    delay(100)
+}

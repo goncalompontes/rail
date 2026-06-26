@@ -6,3 +6,7 @@ license.workspace = true
 edition.workspace = true
 
 [dependencies]
+rail-core = { path = "../rail-core" }
+clap = { version = "4", features = ["derive"] }
+ariadne = "0.5"
+bumpalo = { version = "3", features = ["collections"] }

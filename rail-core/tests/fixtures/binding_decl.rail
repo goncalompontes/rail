@@ -1,0 +1,8 @@
+// binding_decl.rail — top-level declarations
+pin led = 22
+sig = Signal(1, 2, 3)
+
+startup {
+    sig.red()
+    delay(500)
+}

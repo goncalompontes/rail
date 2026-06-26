@@ -1,14 +1,8 @@
-pub fn add(left: u64, right: u64) -> u64 {
-    left + right
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn it_works() {
-        let result = add(2, 2);
-        assert_eq!(result, 4);
-    }
-}
+//! railc — the Rail compiler CLI library.
+//!
+//! This crate is the command-line interface for the Rail language compiler.
+//! It links the [`rail_core`](rail_core) library (lexer, parser, semantic
+//! analysis, MIR, optimizer) with a binary entry point in `main.rs`.
+//!
+//! Currently the library surface is minimal; additional CLI subcommands and
+//! compilation pipelines will be added as the compiler matures.

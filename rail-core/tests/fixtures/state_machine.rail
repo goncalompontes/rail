@@ -1,0 +1,18 @@
+// state_machine.rail — actor state machine
+composite Crossing {
+    signal: Signal
+    gate: Servo
+    sensor_in: Sensor
+    actor {
+        start state Idle on sensor_in.active => Warning do {
+            signal.red()
+        }
+        state Warning => Idle do {
+            signal.green()
+        }
+    }
+}
+
+startup {
+    delay(100)
+}

@@ -1,0 +1,8 @@
+#include "EXRAIL.h"
+
+SEQUENCE(init) {
+  SET(22)
+  DELAY(1000)
+  RESET(22)
+  DONE
+}

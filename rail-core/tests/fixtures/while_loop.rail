@@ -1,0 +1,7 @@
+// while_loop.rail — while loops
+startup {
+    let x = 0
+    while x < 10 {
+        delay(100)
+    }
+}

@@ -1,0 +1,9 @@
+// if_expr.rail — if expressions
+startup {
+    let x = 42
+    if x == 42 {
+        delay(100)
+    } else {
+        delay(200)
+    }
+}

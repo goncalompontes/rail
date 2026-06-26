@@ -52,6 +52,13 @@ impl<'bump, 'tcx> TypeChecker<'bump, 'tcx> {
 
     // ── phase 1: type annotation collection ─────────────────────
 
+    /// Walk all top-level items and record declared type annotations.
+    ///
+    /// For each parameter, composite field, and init binding, this resolves the
+    /// user-written type annotation to an interned [`Ty`] and stores it in
+    /// `decl_types` keyed by the definition's [`NodeId`]. Later phases look up
+    /// this map to find the declared type of a name without re-resolving the
+    /// annotation.
     fn collect_declared_types(
         &mut self,
         program: &'bump Program<'bump>,
@@ -93,6 +100,19 @@ impl<'bump, 'tcx> TypeChecker<'bump, 'tcx> {
 
     // ── phase 2: item checking ─────────────────────────────────
 
+    /// Check every top-level program item and build HIR for it.
+    ///
+    /// For each item:
+    /// * `Proc` — clones the outer type environment, checks the procedure body,
+    ///   and validates return type annotations.
+    /// * `Composite` — iterates its member procs (methods), injecting the
+    ///   composite's field types into scope so method bodies can reference them.
+    /// * `Binding` — checks the initializer expression, records the binding's
+    ///   type so later items see it, and inserts a [`BindingData`] entry.
+    /// * `Startup` — checks the startup block and records a [`HirItem::Startup`].
+    /// * `Intrinsic` — records a [`HirItem::Intrinsic`] and does NOT type-check
+    ///   the body (intrinsic procs are handled directly by the codegen backend).
+    /// * `Import` — no-op during type checking (already resolved).
     fn check_items(
         &mut self,
         items: &'bump [ProgramItem<'bump>],
@@ -101,6 +121,20 @@ impl<'bump, 'tcx> TypeChecker<'bump, 'tcx> {
         for item in items {
             match item {
                 ProgramItem::Proc(proc) => {
+                    // Check if this proc is an intrinsic — if so, record
+                    // an HirItem::Intrinsic and skip body type-checking.
+                    if let Some(DefKind::Intrinsic(cmd)) =
+                        self.typed_defs.get(&proc.id)
+                    {
+                        let params: Vec<Spur> =
+                            proc.params.iter().map(|p| p.name.name).collect();
+                        self.startup_items.push(HirItem::Intrinsic {
+                            name: proc.name.name,
+                            cmd: *cmd,
+                            params,
+                        });
+                        continue;
+                    }
                     // Clone the outer environment into the proc scope.
                     // The proc body sees the types that are visible at
                     // module level plus its own parameters.
@@ -166,6 +200,14 @@ impl<'bump, 'tcx> TypeChecker<'bump, 'tcx> {
 
     // ── procedure checking ─────────────────────────────────────
 
+    /// Type-check a single procedure definition.
+    ///
+    /// Infers the body's block type, then checks it against any explicit return
+    /// type annotation. Produces a [`ReturnTypeMismatch`] or
+    /// [`MissingReturnAnnotation`] error on mismatch.
+    ///
+    /// Also builds the HIR [`ProcData`] record (parameters, return type, body)
+    /// and inserts it into the checker's [`proc_table`](TypeChecker::proc_table).
     fn check_proc(
         &mut self,
         proc: &'bump ProcDef<'bump>,
@@ -288,6 +330,11 @@ impl<'bump, 'tcx> TypeChecker<'bump, 'tcx> {
     }
 
     /// Check a single statement, returning its type and HIR.
+    ///
+    /// For `Expr` statements, infers the expression type. For nested `Block`,
+    /// recurses into [`infer_block`]. For `Binding` (block-level `let`),
+    /// infers the initializer, records the binding's type in `decl_types`,
+    /// and returns [`Unit`](TyKind::Unit) (bindings are not value-producing).
     fn check_stmt(
         &mut self,
         stmt: &'bump Stmt<'bump>,
@@ -514,6 +561,9 @@ impl<'bump, 'tcx> TypeChecker<'bump, 'tcx> {
                 let callee_expr = self.infer_expr(callee, decl_types);
 
                 let mut arg_exprs = Vec::with_capacity(args.len());
+                // Fast path: when the callee is a direct path to a known
+                // Proc definition, we can validate argument count and types
+                // against the procedure's parameter list.
                 if let ExprKind::Path(path) = callee.kind {
                     let use_id = path.segments[0].id;
                     if let Some(ResolvedDef::Proc(proc_id)) = self.resolutions.get(&use_id)
@@ -568,6 +618,11 @@ impl<'bump, 'tcx> TypeChecker<'bump, 'tcx> {
                     }
                 }
 
+                // Fallback: callee is not a known proc (it might be an
+                // unresolved name, a method, or a non-callable expression).
+                // Only emit NotCallable if the type isn't already Unknown
+                // (which would indicate an earlier resolution failure and
+                // produce a redundant error).
                 if callee_expr.ty != self.unknown_ty {
                     self.errors.push(TypeError {
                         kind: TypeErrorKind::NotCallable {
@@ -674,6 +729,18 @@ impl<'bump, 'tcx> TypeChecker<'bump, 'tcx> {
         }
     }
 
+    /// Infer the type of a path expression (a name reference).
+    ///
+    /// Consults the resolution map to determine what the name refers to:
+    /// * **Proc / Composite / State** — returns [`Unknown`](TyKind::Unknown) because
+    ///   these names are not directly value-typed in expression position.
+    /// * **Binding / Param / `CompositeField`** — looks up the declared type from
+    ///   `decl_types` using the definition's [`NodeId`].
+    /// * **Builtin** (Int, Bool, etc.) — emits [`NameNotAnExpression`] and returns
+    ///   [`Unknown`](TyKind::Unknown), as built-in type names cannot be used as values.
+    ///
+    /// Also returns the typed [`DefKind`] from the resolver's `typed_defs` map
+    /// (if available) so the caller can embed it in the HIR path node.
     fn infer_path(
         &mut self,
         path: &PathIdent<'bump>,

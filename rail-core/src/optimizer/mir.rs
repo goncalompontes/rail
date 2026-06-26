@@ -1,7 +1,23 @@
 //! Mid-level Intermediate Representation (MIR).
 //!
-//! Defines the core MIR types used for compiler optimizations after
-//! HIR lowering and before code generation.
+//! Defines the core MIR types ([`Cfg`], [`BasicBlock`], [`Instruction`],
+//! [`Op`], [`Value`], [`Terminator`]) and the machinery for lowering HIR
+//! into MIR ([`MirLower`]) and verifying well-formedness ([`MirVerify`]).
+//!
+//! MIR is a control-flow-graph-based IR where each procedure is represented
+//! as a [`Cfg`] (control-flow graph) of [`BasicBlock`]s.  Each block is a
+//! linear sequence of [`Instruction`]s terminated by a [`Terminator`].
+//! Instructions operate on [`TempId`]-indexed virtual temporaries and
+//! [`Value`]s (constants or references to temps).
+//!
+//! The representation is designed for straightforward optimization: passes
+//! iterate over blocks and instructions, rewriting ops in place.
+//!
+//! # Lowering chain
+//!
+//! ```text
+//! HIR (HirProgram)  ── MirLower ──>  MirProgram { procs: HashMap<ProcId, Cfg> }
+//! ```
 
 use std::collections::{HashMap, HashSet};
 
@@ -17,10 +33,21 @@ use crate::semantic::type_check::{Ty, TyKind};
 use super::passes;
 
 /// A typed identifier for a temporary value in MIR.
+///
+/// Temporaries are the virtual registers of the MIR.  Each [`Instruction`]
+/// writes its result into a `TempId`; subsequent instructions read from
+/// `TempId`s via [`Value::Temp`].  `TempId`s are allocated densely by
+/// [`MirLower`] starting from zero.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct TempId(pub u32);
 
 /// A value that an instruction can operate on.
+///
+/// Values are either compile-time constants ([`Value::Const`]) or references
+/// to temps previously defined in the same procedure ([`Value::Temp`]).
+/// When both operands of a `Binary` or `Unary` op are constants, the
+/// [`fold_constants`](super::fold_constants) pass folds them into a single
+/// [`Value::Const`].
 #[derive(Debug, Clone)]
 pub enum Value<'tcx> {
     /// A compile-time constant.
@@ -30,32 +57,46 @@ pub enum Value<'tcx> {
 }
 
 /// A MIR operation.
+///
+/// Each variant represents a kind of computation.  The result is always
+/// written to the `dst` field of the enclosing [`Instruction`].
+///
+/// Operations that have side effects ([`Op::Call`], [`Op::MethodCall`]) are
+/// preserved by dead code elimination even when their result is unused.
 #[derive(Debug, Clone)]
 pub enum Op<'tcx> {
-    /// `dst = lhs op rhs`
+    /// `dst = lhs op rhs` — arithmetic, comparison, or logical binary operation.
     Binary {
         op: BinaryOp,
         lhs: Value<'tcx>,
         rhs: Value<'tcx>,
     },
-    /// `dst = op operand`
+    /// `dst = op operand` — unary negation or logical not.
     Unary { op: UnaryOp, operand: Value<'tcx> },
-    /// `dst = callee(args...)`
+    /// `dst = callee(args...)` — procedure call with positional arguments.
+    ///
+    /// Considered to have side effects; preserved by DCE.
     Call {
         callee: ProcId,
         args: Vec<Value<'tcx>>,
     },
-    /// `dst = receiver.method(args...)`
+    /// `dst = receiver.method(args...)` — method call on a receiver value.
+    ///
+    /// Considered to have side effects; preserved by DCE.
     MethodCall {
         receiver: Value<'tcx>,
         method: Spur,
         args: Vec<Value<'tcx>>,
     },
-    /// `dst = receiver.field`
+    /// `dst = receiver.field` — field access on a composite value.
     Field { receiver: Value<'tcx>, name: Spur },
-    /// Copy a value (for paths/bindings).
+    /// Copy a value (for paths/bindings).  No side effects.
     Copy(Value<'tcx>),
     /// Construct a composite value with positional arguments.
+    ///
+    /// No side effects.  When all arguments are constants, the
+    /// [`fold_make_composite`](super::fold_make_composite) pass folds this
+    /// into a [`Op::Copy`] of [`Literal::Unit`].
     MakeComposite {
         /// The composite type being constructed.
         ty: Ty<'tcx>,
@@ -67,63 +108,109 @@ pub enum Op<'tcx> {
 /// A single MIR instruction: computes `op` and stores the result in `dst`.
 #[derive(Debug, Clone)]
 pub struct Instruction<'tcx> {
+    /// The temporary that receives the result of this instruction.
     pub dst: TempId,
+    /// The operation to perform.
     pub op: Op<'tcx>,
 }
 
 /// How a basic block terminates.
+///
+/// Every basic block has exactly one terminator.  The terminator determines
+/// which block (if any) executes next, or whether the procedure returns.
 #[derive(Debug, Clone)]
 pub enum Terminator<'tcx> {
-    /// Return from the procedure, optionally carrying the return value.
+    /// Return from the procedure, optionally carrying a return value.
+    ///
+    /// If the return type is unit, `None` is used.  For non-unit returns,
+    /// the value is typically a [`Value::Temp`] pointing to the last
+    /// instruction's dst or a constant.
     Return(Option<Value<'tcx>>),
     /// Unconditional jump to another block.
     Jump(BlockId),
-    /// Conditional branch: if cond is true, go to `then_block`, else `else_block`.
+    /// Conditional branch: if `cond` is true, go to `then_block`,
+    /// otherwise go to `else_block`.
     Branch {
+        /// The condition temporary (must be of type `Bool`).
         cond: TempId,
+        /// Block taken when `cond` is true.
         then_block: BlockId,
+        /// Block taken when `cond` is false.
         else_block: BlockId,
     },
 }
 
 new_key_type! {
     /// Key for identifying a basic block within a CFG.
+    ///
+    /// `BlockId`s are slot-map keys: insertion into a `SlotMap<BlockId, BasicBlock>`
+    /// produces a unique handle, and removal is safe (removed ids become dangling
+    /// but not reused).  Created by [`slotmap::SlotMap::insert`].
     pub struct BlockId;
 }
 
 /// A single basic block: a linear sequence of instructions followed by a terminator.
+///
+/// Basic blocks have exactly one entry point (their first instruction) and
+/// exactly one exit point (their terminator).  There is no branching or
+/// joining within a block.
 #[derive(Debug, Clone)]
 pub struct BasicBlock<'tcx> {
+    /// Instructions in execution order.
     pub instructions: Vec<Instruction<'tcx>>,
+    /// How control flow exits this block.
     pub terminator: Terminator<'tcx>,
 }
 
 /// Control-flow graph for a single procedure.
+///
+/// A `Cfg` is the MIR representation of one procedure (or one top-level
+/// binding, or the startup block).  It consists of a directed graph of
+/// [`BasicBlock`]s indexed by [`BlockId`], with a designated entry block.
+///
+/// The CFG is constructed during HIR-to-MIR lowering ([`MirLower`]) and
+/// is the unit of optimization for all intra-procedural passes.
 #[derive(Debug, Clone)]
 pub struct Cfg<'tcx> {
+    /// The block where execution begins.
     pub entry_block: BlockId,
+    /// All blocks in the procedure, keyed by [`BlockId`].
     pub blocks: slotmap::SlotMap<BlockId, BasicBlock<'tcx>>,
+    /// The return type of the procedure, if known.
     pub ret_ty: Option<Ty<'tcx>>,
 }
 
-/// The full MIR program: one `Cfg` per procedure, plus an optional startup CFG.
+/// The full MIR program: one [`Cfg`] per procedure, plus an optional startup CFG.
+///
+/// A `MirProgram` is produced by [`MirLower::lower`] and consumed by
+/// [`optimize_program`](super::optimize_program).  It aggregates every
+/// procedure, binding, and startup block into a single structure so that
+/// inter-procedural passes (constant inlining, program-level DCE) can
+/// operate across procedure boundaries.
 #[derive(Debug, Clone)]
 pub struct MirProgram<'tcx> {
-    /// Map from typed `ProcId` to its CFG.
+    /// Map from typed [`ProcId`] to its CFG.
     pub procs: HashMap<ProcId, Cfg<'tcx>>,
-    /// Map from `ProcId` to the procedure name (for display/debug and
+    /// Map from [`ProcId`] to the procedure name (for display/debug and
     /// entry-point detection).
     pub proc_names: HashMap<ProcId, Spur>,
-    /// Optional startup CFG.
+    /// Optional startup CFG (the `startup { ... }` block).
     pub startup: Option<Cfg<'tcx>>,
 }
 
-/// Errors that can occur during MIR lowering.
+/// Errors that can occur during MIR lowering ([`MirLower`]).
+///
+/// These are produced when the lowering pass encounters a construct it cannot
+/// represent in MIR (currently only unresolved names and indirect calls).
 #[derive(Debug)]
 pub enum LowerError {
-    /// A name reference could not be resolved to a local binding.
+    /// A name reference could not be resolved to a local binding or parameter.
     UnresolvedName(Spur),
     /// An indirect call (callee is not a direct path) was encountered.
+    ///
+    /// The current lowering pass only supports statically-resolved calls
+    /// where the callee is a direct [`HirExprKind::Path`] referencing a
+    /// known [`ProcId`].
     IndirectCall,
 }
 
@@ -150,17 +237,30 @@ impl std::error::Error for LowerError {}
 // Lowering: HIR -> MIR
 // ---------------------------------------------------------------------------
 
-/// Lowers a HIR program into MIR.
+/// Lowers a HIR program ([`HirProgram`]) into MIR ([`MirProgram`]).
+///
+/// The lowering pass walks the HIR tree and emits linear [`Instruction`]s
+/// into [`BasicBlock`]s.  Control flow (if-expressions) produces diamond
+/// CFG subgraphs with dedicated join blocks.  Bindings and parameters are
+/// mapped to [`TempId`]s via a local-name table.
+///
+/// No optimization is performed during lowering; the result is a direct
+/// translation of the HIR structure.
+///
+/// # Limitations
+///
+/// - Indirect calls are rejected ([`LowerError::IndirectCall`]).
+/// - All names must resolve to a local binding or parameter.
 #[derive(Debug)]
 pub struct MirLower<'tcx> {
-    /// Counter for allocating fresh `TempIds`.
+    /// Counter for allocating fresh [`TempId`]s (dense from zero).
     next_temp: u32,
-    /// Map from binding/param names to their `TempId`.
+    /// Map from binding/param names to their [`TempId`].
     locals: HashMap<Spur, TempId>,
-    /// Generates unique `ProcId` keys for bindings that don't have their
+    /// Generates unique [`ProcId`] keys for bindings that don't have their
     /// own `ProcId` from the type checker.
     binding_ids: slotmap::SlotMap<ProcId, ()>,
-    /// Phantom to hold the lifetime.
+    /// Phantom to hold the lifetime parameter.
     _phantom: std::marker::PhantomData<&'tcx ()>,
 }
 
@@ -171,7 +271,7 @@ impl Default for MirLower<'_> {
 }
 
 impl<'tcx> MirLower<'tcx> {
-    /// Create a new lowering context.
+    /// Create a new lowering context with an empty temp counter and local table.
     #[must_use]
     pub fn new() -> Self {
         MirLower {
@@ -182,16 +282,20 @@ impl<'tcx> MirLower<'tcx> {
         }
     }
 
-    /// Allocate a fresh temporary id.
+    /// Allocate a fresh [`TempId`] from the global counter.
+    ///
+    /// Ids are assigned densely starting from zero.  No id is ever reused.
     fn alloc_temp(&mut self) -> TempId {
         let id = self.next_temp;
         self.next_temp += 1;
         TempId(id)
     }
 
-    /// Ensure a value is in a temporary: if already a Temp, return its id;
-    /// if a Const, emit a Copy instruction into the given block and return
-    /// the new temp id.
+    /// Ensure a value is available as a [`TempId`].
+    ///
+    /// If the value is already `Value::Temp`, its id is returned directly.
+    /// If it is `Value::Const`, a `Copy(Const)` instruction is emitted into
+    /// the given block and a fresh temp is allocated for it.
     fn ensure_temp(&mut self, val: Value<'tcx>, cfg: &mut Cfg<'tcx>, block: BlockId) -> TempId {
         match val {
             Value::Temp(t, _) => t,
@@ -206,10 +310,16 @@ impl<'tcx> MirLower<'tcx> {
         }
     }
 
-    /// Lower the entire HIR program to MIR.
+    /// Lower the entire HIR program ([`HirProgram`]) into a [`MirProgram`].
+    ///
+    /// Processes procedures from `proc_table`, bindings from `binding_table`,
+    /// and startup blocks.  Each item becomes a separate [`Cfg`] stored in
+    /// the result's `procs` map.
     ///
     /// # Errors
-    /// Returns `LowerError` if any item fails to lower.
+    ///
+    /// Returns [`LowerError`] if any item fails to lower (e.g. unresolved name
+    /// or indirect call).
     pub fn lower(&mut self, hir: &HirProgram<'tcx>) -> Result<MirProgram<'tcx>, LowerError> {
         let mut procs = HashMap::new();
         let mut proc_names = HashMap::new();
@@ -222,9 +332,13 @@ impl<'tcx> MirLower<'tcx> {
             procs.insert(proc_id, cfg);
         }
 
-        // Lower startup blocks.
+        // Lower startup blocks and intrinsics.
         for item in &hir.startup_items {
-            let HirItem::Startup(body) = item;
+            let HirItem::Startup(body) = item else {
+                // Intrinsic items are handled by the codegen backend
+                // directly — no MIR lowering needed here.
+                continue;
+            };
             let cfg = self.lower_startup_block(body)?;
             startup = Some(cfg);
         }
@@ -246,7 +360,10 @@ impl<'tcx> MirLower<'tcx> {
         })
     }
 
-    /// Lower a `ProcData` (from the proc table) into a CFG.
+    /// Lower a [`ProcData`](crate::semantic::ir::ProcData) (from the proc table) into a [`Cfg`].
+    ///
+    /// Registers parameters in the local map (their temps conceptually arrive
+    /// via the calling convention), then lowers the body block.
     fn lower_proc_data(
         &mut self,
         data: &crate::semantic::ir::ProcData<'tcx>,
@@ -280,7 +397,11 @@ impl<'tcx> MirLower<'tcx> {
         Ok(cfg)
     }
 
-    /// Lower a `BindingData` (from the binding table) into a CFG.
+    /// Lower a [`BindingData`](crate::semantic::ir::BindingData) (from the binding table) into a [`Cfg`].
+    ///
+    /// Evaluates the binding expression, copies the result into a temp,
+    /// and registers it in the local name map so that later references
+    /// to the binding name resolve to this temp.
     fn lower_binding_data(
         &mut self,
         data: &crate::semantic::ir::BindingData<'tcx>,
@@ -309,7 +430,7 @@ impl<'tcx> MirLower<'tcx> {
         Ok(cfg)
     }
 
-    /// Lower a startup block body into a CFG.
+    /// Lower a startup block body (`startup { ... }`) into a [`Cfg`].
     fn lower_startup_block(
         &mut self,
         body: &HirBlock<'tcx>,
@@ -332,10 +453,15 @@ impl<'tcx> MirLower<'tcx> {
         Ok(cfg)
     }
 
-    /// Lower a block of statements into the current basic block.
+    /// Lower a [`HirBlock`] of statements into the current basic block.
+    ///
+    /// Each statement is lowered in order.  Expression statements contribute
+    /// their result value; bindings create a new temp and register it.
+    /// Nested blocks are lowered recursively.
     ///
     /// Returns the value of the last expression if the block ends with an
-    /// expression statement, or `None` if the block is empty.
+    /// expression statement, or `None` if the block is empty or ends with
+    /// a binding.
     fn lower_block(
         &mut self,
         block: &HirBlock<'tcx>,
@@ -366,13 +492,15 @@ impl<'tcx> MirLower<'tcx> {
         Ok(last_val)
     }
 
-    /// Lower an expression into MIR instructions appended to `current_block`.
+    /// Lower a [`HirExpr`] into MIR instructions, appending them to the
+    /// current basic block.
     ///
     /// If the expression introduces control flow (e.g., an if-expression),
-    /// `current_block` is updated to the join block so subsequent code
-    /// continues in the right place.
+    /// `current_block` is updated to the join block so the caller continues
+    /// emitting at the correct merge point.
     ///
-    /// Returns the `Value` representing the expression result.
+    /// Returns the [`Value`] representing the expression result (either a
+    /// constant or a reference to a newly allocated temp).
     fn lower_expr(
         &mut self,
         expr: &HirExpr<'tcx>,
@@ -504,7 +632,7 @@ impl<'tcx> MirLower<'tcx> {
         }
     }
 
-    /// Lower an if-expression into a diamond CFG.
+    /// Lower an if-expression into a diamond-shaped CFG subgraph.
     ///
     /// Structure:
     /// ```text
@@ -523,8 +651,10 @@ impl<'tcx> MirLower<'tcx> {
     ///   (result_temp holds the final value)
     /// ```
     ///
-    /// After lowering, `current_block` is updated to point to the join block
-    /// so the caller continues emitting instructions there.
+    /// A shared result temp is allocated before lowering the branches
+    /// (avoiding phi nodes, per design decision D-08).  After lowering,
+    /// `current_block` is updated to the join block so the caller continues
+    /// emitting at the merge point.
     fn lower_if(
         &mut self,
         cond: &HirExpr<'tcx>,
@@ -594,18 +724,34 @@ impl<'tcx> MirLower<'tcx> {
     }
 }
 
-/// Verifies that a MIR CFG is well-typed.
+/// Verifies that a MIR [`Cfg`] is well-formed and well-typed.
 ///
-/// Checks:
-/// - All `TempId` references point to valid temps
-/// - `MakeComposite` arg types match (structural check)
-/// - Binary op operands match types (per op kind)
-/// - Unary op operand matches expected type
-/// - Branch condition is Bool
-/// - Call args have known types
-/// - Return type is not Unknown
+/// The verifier is a debugging and testing aid, not a full type checker.
+/// It reports a list of error strings describing every invariant violation
+/// found.  An empty list means the CFG passed all checks.
+///
+/// # Checks performed
+///
+/// - All [`TempId`]s referenced as operands are defined by some instruction.
+/// - [`Op::MakeComposite`] args do not have `Unknown` type.
+/// - [`Op::Binary`] lhs and rhs types match (per the operation's constraints).
+/// - [`Op::Unary::Neg`] operand is `Int` or `Float`.
+/// - [`Op::Unary::Not`] operand is `Bool`.
+/// - [`Terminator::Branch`] condition temp has type `Bool`.
+/// - [`Terminator::Return`] with a non-unit return type is not `Unknown`.
+/// - [`Op::Call`] args do not have `Unknown` type.
+///
+/// # Limitations
+///
+/// - Comparison binary ops (`Eq`, `Lt`, etc.) produce `Bool`, but without
+///   access to the type arena their result type cannot be expressed; the
+///   verifier skips the branch-condition type check when the op is a
+///   comparison.
+/// - `Call`, `MethodCall`, and `Field` result types are opaque without the
+///   full type-checker context.
 #[derive(Debug)]
 pub struct MirVerify<'tcx> {
+    /// The expected return type of the procedure (used to check for `Unknown`).
     ret_ty: Option<Ty<'tcx>>,
 }
 
@@ -616,16 +762,21 @@ impl Default for MirVerify<'_> {
 }
 
 impl<'tcx> MirVerify<'tcx> {
+    /// Create a verifier with no expected return type.
     #[must_use]
     pub fn new() -> Self {
         MirVerify { ret_ty: None }
     }
 
+    /// Create a verifier that checks `Return` terminators against a known
+    /// return type (specifically: rejects `Unknown` return types).
     #[must_use]
     pub fn for_proc(ret_ty: Option<Ty<'tcx>>) -> Self {
         MirVerify { ret_ty }
     }
 
+    /// Extract the type from a [`Value`], returning `None` for constants
+    /// (whose types are not stored in the value itself).
     fn value_type(val: &Value<'tcx>) -> Option<Ty<'tcx>> {
         match val {
             Value::Temp(_, ty) => Some(*ty),
@@ -633,13 +784,13 @@ impl<'tcx> MirVerify<'tcx> {
         }
     }
 
-    /// Returns the result type of an operation, if it can be determined from MIR alone.
+    /// Determine the result type of an [`Op`], if it can be derived from MIR alone.
     ///
-    /// For [`Op::Binary`] comparison operators (`Eq`, `Ne`, `Lt`, `Gt`, `Le`, `Ge`)
-    /// the result type is always `Bool`, but we cannot construct a `Bool` type
-    /// reference without access to the type arena, so we return `None`.
-    /// Arithmetic/logical binary ops (`Add`, `Sub`, `And`, `Or`) preserve the
-    /// operand type and it is returned correctly.
+    /// Comparison binary ops (`Eq`, `Ne`, `Lt`, `Gt`, `Le`, `Ge`) always produce
+    /// `Bool`, but we cannot construct a [`Ty`] reference without the type arena,
+    /// so we return `None` for those.  Arithmetic/logical binary ops (`Add`,
+    /// `Sub`, `And`, `Or`) preserve the operand type.  `Call`, `MethodCall`,
+    /// and `Field` result types are opaque without the type-checker context.
     fn op_result_type(op: &Op<'tcx>) -> Option<Ty<'tcx>> {
         match op {
             Op::Copy(val) => Self::value_type(val),
@@ -667,6 +818,10 @@ impl<'tcx> MirVerify<'tcx> {
         }
     }
 
+    /// Verify that `cfg` is well-formed and well-typed.
+    ///
+    /// Returns a list of human-readable error descriptions.  An empty `Vec`
+    /// means the CFG is valid.
     #[must_use]
     pub fn verify(&self, cfg: &Cfg<'tcx>) -> Vec<String> {
         let mut errors = Vec::new();
@@ -764,7 +919,11 @@ impl<'tcx> MirVerify<'tcx> {
         errors
     }
 
-    /// Verifies that a binary operation's operands have compatible types.
+    /// Check that a [`BinaryOp`]'s operands have compatible types.
+    ///
+    /// - `And` / `Or` require `Bool`.
+    /// - `Add` / `Sub` require `Int` or `Float`.
+    /// - `Eq` / `Ne` / `Lt` / `Gt` / `Le` / `Ge` require `Int`, `Float`, or `Bool`.
     fn verify_binary_op(
         block_id: BlockId,
         dst: TempId,
@@ -802,6 +961,9 @@ impl<'tcx> MirVerify<'tcx> {
         }
     }
 
+    /// Collect all [`TempId`]s used by `op` and check they appear in `defined`.
+    ///
+    /// Appends an error to `errors` for every temp used but not defined.
     fn check_temp_defined(
         op: &Op<'tcx>,
         defined: &HashSet<TempId>,
@@ -866,28 +1028,64 @@ impl<'tcx> MirVerify<'tcx> {
 // Optimization passes — thin wrappers that delegate to the passes sub-module
 // ---------------------------------------------------------------------------
 
-/// Fold constant expressions within a basic block.
-/// Returns true if any instruction was modified.
+/// Fold constant expressions within every block of a [`Cfg`].
+///
+/// Returns `true` if any instruction was modified.
+///
+/// Delegates to [`passes::fold::fold_constants`].
 pub fn fold_constants(cfg: &mut Cfg<'_>) -> bool {
     passes::fold::fold_constants(cfg)
 }
 
-/// Replace references to temps that hold constant values with the constant directly.
+/// Replace references to temps that hold known constant values with
+/// the constant directly.
+///
+/// This pass must run after [`fold_constants`] to propagate the newly
+/// folded constants into subsequent instructions.  Returns `true` if
+/// any replacement was made.
+///
+/// Delegates to [`passes::fold::propagate_constants`].
 pub fn propagate_constants(cfg: &mut Cfg<'_>) -> bool {
     passes::fold::propagate_constants(cfg)
 }
 
-/// Fold `MakeComposite` instructions where all arguments are constant.
+/// Fold [`Op::MakeComposite`] instructions where all arguments are constants
+/// into a single [`Op::Copy`] of [`Literal::Unit`].
+///
+/// This is a placeholder — a proper constant composite representation will
+/// be added when codegen requires it (C-01).  Returns `true` if any
+/// instruction was modified.
+///
+/// Delegates to [`passes::fold::fold_make_composite`].
 pub fn fold_make_composite(cfg: &mut Cfg<'_>) -> bool {
     passes::fold::fold_make_composite(cfg)
 }
 
-/// Remove instructions whose result is unused and have no side effects.
+/// Remove instructions whose result is unused and that have no side effects.
+///
+/// An instruction is "used" if its `dst` [`TempId`] appears as an operand
+/// in any subsequent instruction or terminator.  The last instruction in a
+/// block ending in [`Terminator::Return`] is always considered used.
+/// [`Op::Call`] and [`Op::MethodCall`] are always preserved (side effects).
+///
+/// Returns `true` if any instruction was removed.
+///
+/// Delegates to [`passes::dce::dce`].
 pub fn dce(cfg: &mut Cfg<'_>) -> bool {
     passes::dce::dce(cfg)
 }
 
-/// Run all optimization passes on a CFG until no further changes.
+/// Run all intra-procedural optimization passes on a [`Cfg`] to fixpoint.
+///
+/// The pass pipeline is:
+///
+/// 1. [`fold_constants`] — fold binary/unary ops on constants
+/// 2. [`propagate_constants`] — replace temp refs with folded constants
+/// 3. [`fold_make_composite`] — fold all-constant `MakeComposite` ops
+/// 4. [`dce`] — remove dead instructions
+///
+/// The loop continues until no pass reports a change, with a safety limit
+/// of 100 iterations to prevent infinite loops from buggy passes.
 pub fn optimize(cfg: &mut Cfg<'_>) {
     let mut iterations = 0;
     loop {
@@ -907,7 +1105,13 @@ pub fn optimize(cfg: &mut Cfg<'_>) {
     }
 }
 
-/// Run optimization on the entire MIR program.
+/// Run all optimization passes (intra- and inter-procedural) on an entire
+/// [`MirProgram`].
+///
+/// Returns a list of non-fatal errors (e.g., recursion limit warnings from
+/// cyclic call graphs).
+///
+/// Delegates to [`passes::optimize_program`].
 pub fn optimize_program(mir: &mut MirProgram<'_>) -> Vec<super::passes::OptimizeError> {
     super::passes::optimize_program(mir)
 }
@@ -920,7 +1124,10 @@ mod tests {
     use std::collections::{HashMap, HashSet};
     use std::path::Path;
 
-    /// Find a `ProcId` by procedure name (for test assertions).
+    /// Find a [`ProcId`] by procedure name.
+    ///
+    /// # Panics
+    /// Panics if no procedure with the given name exists in `mir`.
     fn find_proc(mir: &MirProgram<'static>, name: &str) -> ProcId {
         *mir.proc_names
             .iter()
@@ -929,7 +1136,11 @@ mod tests {
             .expect(&format!("proc '{name}' not found"))
     }
 
-    /// Parse, resolve, type-check, then lower to MIR.
+    /// Parse a source string, run name resolution and type-checking,
+    /// then lower to MIR.
+    ///
+    /// # Panics
+    /// Panics on any parse, resolution, type-check, or lowering error.
     fn lower_to_mir(source: &str) -> MirProgram<'static> {
         let arena = Bump::new();
         let tokens: Vec<_> = crate::lexer::lex(source).map(|(t, _)| t).collect();

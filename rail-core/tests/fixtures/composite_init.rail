@@ -1,0 +1,6 @@
+// composite_init.rail — composite instantiation
+let b1 = Blinker { pin_no: 22 }
+
+startup {
+    delay(100)
+}

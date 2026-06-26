@@ -1,0 +1,9 @@
+// proc_call.rail — calling procedures
+proc helper() {
+    delay(500)
+}
+
+startup {
+    helper()
+    delay(100)
+}

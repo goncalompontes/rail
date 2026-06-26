@@ -1,0 +1,8 @@
+#include "EXRAIL.h"
+
+SEQUENCE(init) {
+  RED(1)
+  AMBER(1)
+  GREEN(1)
+  DONE
+}

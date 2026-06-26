@@ -1,0 +1,6 @@
+// unary_ops.rail — unary operators
+startup {
+    let x = -42
+    let y = not true
+    delay(100)
+}

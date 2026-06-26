@@ -69,11 +69,13 @@ pub enum ResolvedDef {
 /// cached data about a single loaded module (.rail file).
 #[derive(Debug)]
 pub struct ModuleData<'bump> {
+    /// the fully parsed AST of the module.
     pub program: &'bump Program<'bump>,
     /// set of `pub` names that other modules can import.
     pub exports: HashSet<Spur>,
-    /// same as `exports` but also carries the resolvedef for each name,
-    /// so importing modules can copy the def directly into their ribs.
+    /// same as `exports` but also carries the `ResolvedDef` for each name,
+    /// so importing modules can copy the def directly into their ribs
+    /// without needing to re-resolve.
     pub export_defs: HashMap<Spur, ResolvedDef>,
 }
 
@@ -381,8 +383,14 @@ impl<'bump> Resolver<'bump> {
     fn alloc_typed_defs(&mut self, item: &'bump ProgramItem<'bump>) {
         match item {
             ProgramItem::Proc(p) => {
-                let proc_id = self.alloc_proc_id();
-                self.typed_defs.insert(p.id, DefKind::Proc(proc_id));
+                if let Some(intrinsic_name) = p.intrinsic_name() {
+                    // Intrinsic procs are not regular procedures — they get
+                    // a DefKind::Intrinsic so later passes can special-case them.
+                    self.typed_defs.insert(p.id, DefKind::Intrinsic(intrinsic_name));
+                } else {
+                    let proc_id = self.alloc_proc_id();
+                    self.typed_defs.insert(p.id, DefKind::Proc(proc_id));
+                }
             }
             ProgramItem::Binding(b) => {
                 let binding_id = self.alloc_binding_id();

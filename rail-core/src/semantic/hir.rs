@@ -17,7 +17,7 @@ use crate::semantic::type_check::Ty;
 /// blocks in [`startup_items`](HirProgram::startup_items).
 /// Types are stored inline on each expression node rather than in a
 /// separate type table.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct HirProgram<'tcx> {
     /// Procedure definitions (keyed by [`ProcId`](crate::semantic::ir::ProcId)).
     pub proc_table: ProcTable<'tcx>,
@@ -32,6 +32,20 @@ pub struct HirProgram<'tcx> {
 pub enum HirItem<'tcx> {
     /// A startup block (`startup { ... }`).
     Startup(HirBlock<'tcx>),
+    /// A proc annotated with `#[intrinsic("cmd")]`.
+    ///
+    /// Intrinsic procs map to built-in EXRAIL operations (pin ON/OFF, delay,
+    /// sensor reads). The codegen backend handles these directly instead of
+    /// emitting a normal procedure call.
+    Intrinsic {
+        /// The proc name (e.g. `pin_on`).
+        name: Spur,
+        /// The EXRAIL command name from the intrinsic attribute
+        /// (e.g. `"ON"` for `#[intrinsic("ON")]`).
+        cmd: Spur,
+        /// Parameter names in declaration order (for validation).
+        params: Vec<Spur>,
+    },
 }
 
 #[derive(Debug)]

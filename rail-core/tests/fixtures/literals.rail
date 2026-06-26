@@ -1,0 +1,7 @@
+// literals.rail — literal types
+startup {
+    let a = 123
+    let b = true
+    let c = not false
+    delay(100)
+}

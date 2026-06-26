@@ -186,7 +186,7 @@ flowchart TD
 
 ---
 
-### Phase 13 — Diagnostics (Thread Spans) ⏳
+### Phase 13 — Session Refactor + CLI + Fixture Tests ✅ done
 
 **Goal:** Thread source spans through every compiler stage error, improve error messages with multi-span ariadne Reports, error codes, and suggestion hints.
 
@@ -229,7 +229,7 @@ flowchart TD
 
 ---
 
-### Phase 12 — EXRAIL Codegen Backend ⏳
+### Phase 12 — EXRAIL Codegen Backend ✅ done
 
 **Goal:** Lower compiled MIR to valid EXRAIL for DCC-EX CommandStation. The core output phase of the compiler.
 

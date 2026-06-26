@@ -40,33 +40,46 @@ pub struct LocalId(pub u32);
 
 /// What a resolved name-reference refers to.
 ///
-/// Carried by [`HirExprKind::Path`] after name resolution.
+/// Carried by [`HirExprKind::Path`] after name resolution. Each variant carries
+/// the typed ID (`ProcId`, `BindingId`, or `DefId`) that the type checker and
+/// later passes use to look up the definition's full data.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DefKind {
-    /// A procedure definition.
+    /// A procedure definition, identified by a [`ProcId`].
     Proc(ProcId),
-    /// A binding / `let` definition.
+    /// A binding / `let` definition, identified by a [`BindingId`].
     Binding(BindingId),
-    /// A composite type definition.
+    /// A composite type definition, identified by a [`DefId`].
     Composite(DefId),
-    /// A field of a composite type.
+    /// A field of a composite type, identified by a [`DefId`].
     Field(DefId),
-    /// A built-in type (Int, Bool, etc.).
+    /// A proc marked with `#[intrinsic("command_name")]`.
+    ///
+    /// Intrinsic procs map to built-in EXRAIL operations (pin ON/OFF, delay,
+    /// sensor reads). The [`Spur`] is the interned command name string.
+    Intrinsic(Spur),
+    /// A built-in type (Int, Bool, Float, String) — no user-visible
+    /// definition, so no ID is carried.
     Builtin,
 }
 
 // ── Procedure table ─────────────────────────────────────
 
 /// Metadata for a single procedure definition.
+///
+/// Stored in [`ProcTable`] and keyed by [`ProcId`]. Contains everything needed
+/// for call-site type checking (parameter types and return type) and for
+/// code generation (the HIR body).
 #[derive(Debug)]
 pub struct ProcData<'tcx> {
     /// The procedure's name (for display and error messages).
     pub name: Spur,
-    /// Parameters in declaration order: (name, type).
+    /// Parameters in declaration order: `(parameter_name, declared_type)`.
     pub params: Vec<(Spur, Ty<'tcx>)>,
-    /// Optional return type annotation.
+    /// Optional return type annotation. `None` when the proc has no `-> Type`
+    /// in its signature, meaning the body should produce [`Unit`](TyKind::Unit).
     pub ret_ty: Option<Ty<'tcx>>,
-    /// The procedure body.
+    /// The procedure body as a HIR block.
     pub body: HirBlock<'tcx>,
 }
 
@@ -77,7 +90,8 @@ pub struct ProcData<'tcx> {
 pub struct ProcTable<'tcx> {
     /// Slotmap of procedure data keyed by [`ProcId`].
     pub procs: slotmap::SlotMap<ProcId, ProcData<'tcx>>,
-    /// Reverse mapping from procedure name to its [`ProcId`].
+    /// Reverse mapping from procedure name (interned [`Spur`]) to its [`ProcId`].
+    /// Used for name-based lookups during HIR construction.
     pub by_name: HashMap<Spur, ProcId>,
 }
 
@@ -141,11 +155,14 @@ pub struct BindingData<'tcx> {
 }
 
 /// A table of all binding definitions in the compilation unit.
+///
+/// Provides O(1) lookup by [`BindingId`] and O(1) name→id resolution.
+/// Bindings are top-level `let` declarations and block-level `let` bindings.
 #[derive(Debug)]
 pub struct BindingTable<'tcx> {
     /// Slotmap of binding data keyed by [`BindingId`].
     pub bindings: slotmap::SlotMap<BindingId, BindingData<'tcx>>,
-    /// Reverse mapping from binding name to its [`BindingId`].
+    /// Reverse mapping from binding name (interned [`Spur`]) to its [`BindingId`].
     pub by_name: HashMap<Spur, BindingId>,
 }
 

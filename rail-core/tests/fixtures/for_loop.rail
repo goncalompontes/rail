@@ -1,0 +1,6 @@
+// for_loop.rail — for loops
+startup {
+    for x in 0..10 {
+        delay(100)
+    }
+}

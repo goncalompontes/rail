@@ -12,4 +12,5 @@ chumsky = { version = "0.13.0", features = ["pratt", "either"] }
 bumpalo = { version = "3.20.3", features = ["collections"] }
 either = "1.16.0"
 slotmap = "1.1.1"
+bitflags = "2"
 

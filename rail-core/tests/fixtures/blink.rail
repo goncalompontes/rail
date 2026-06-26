@@ -1,0 +1,8 @@
+// blink.rail — blink a signal
+pin signal_led = 22
+
+startup {
+    signal_led.on()
+    delay(1000)
+    signal_led.off()
+}

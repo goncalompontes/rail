@@ -1,0 +1,4 @@
+// composite.rail — mixed sequence
+startup {
+    delay(500)
+}

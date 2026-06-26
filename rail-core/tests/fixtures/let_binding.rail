@@ -1,0 +1,6 @@
+// let_binding.rail — let bindings
+startup {
+    let x = 42
+    let const y = 99
+    delay(x)
+}

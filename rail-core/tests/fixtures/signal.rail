@@ -1,0 +1,8 @@
+// signal.rail — signal aspects
+sig = Signal(1, 2, 3)
+
+startup {
+    sig.red()
+    sig.amber()
+    sig.green()
+}
