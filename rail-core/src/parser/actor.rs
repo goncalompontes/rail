@@ -6,7 +6,7 @@ use chumsky::{
 };
 
 use crate::{
-    ast::{ActorDef, ActorState, ActorTransition, Expr},
+    ast::{ActorDef, ActorState, ActorTransition, Expr, InitialState},
     lexer::Token,
 };
 
@@ -72,8 +72,8 @@ where
     let state_header = choice((
         just(Token::Start)
             .ignore_then(just(Token::State))
-            .map(|_| true),
-        just(Token::State).map(|_| false),
+            .map(|_| InitialState::Yes),
+        just(Token::State).map(|_| InitialState::No),
     ))
     .then(ident_parser());
 

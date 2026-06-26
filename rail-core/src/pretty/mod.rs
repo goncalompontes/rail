@@ -90,8 +90,8 @@ mod tests {
     use crate::ast::{
         ActorDef, ActorState, ActorTransition, BinaryOp, BindingDecl, BindingKind, Block,
         CompositeDef, CompositeField, CompositeItem, Expr, ExprKind, FieldInit, FieldValue, Ident,
-        ImportDecl, InitExpr, InitKind, Literal, Param, PathIdent, ProcDef, Program, ProgramItem,
-        Stmt, Type, UnaryOp,
+        ImportDecl, InitExpr, InitKind, InitialState, Literal, Param, PathIdent, ProcDef, Program,
+        ProgramItem, Stmt, Type, UnaryOp, Visibility,
     };
 
     fn s() -> SimpleSpan {
@@ -249,7 +249,7 @@ mod tests {
             &arena,
             &[ProgramItem::Proc(ProcDef::new(
                 &arena,
-                false,
+                Visibility::Private,
                 ident("foo"),
                 &[],
                 None,
@@ -275,7 +275,7 @@ mod tests {
             &arena,
             &[ProgramItem::Proc(ProcDef::new(
                 &arena,
-                false,
+                Visibility::Private,
                 ident("foo"),
                 params,
                 None,
@@ -295,7 +295,7 @@ mod tests {
             &arena,
             &[ProgramItem::Proc(ProcDef::new(
                 &arena,
-                false,
+                Visibility::Private,
                 ident("foo"),
                 &[],
                 Some(Type::new(path_from(&arena, &["Bool"]), nid())),
@@ -315,7 +315,7 @@ mod tests {
             &arena,
             &[ProgramItem::Proc(ProcDef::new(
                 &arena,
-                true,
+                Visibility::Public,
                 ident("foo"),
                 &[],
                 None,
@@ -337,7 +337,7 @@ mod tests {
             &arena,
             &[ProgramItem::Proc(ProcDef::new(
                 &arena,
-                false,
+                Visibility::Private,
                 ident("foo"),
                 &[],
                 None,
@@ -359,7 +359,7 @@ mod tests {
             &arena,
             &[ProgramItem::Proc(ProcDef::new(
                 &arena,
-                false,
+                Visibility::Private,
                 ident("f"),
                 &[],
                 None,
@@ -389,7 +389,7 @@ mod tests {
             &arena,
             &[ProgramItem::Proc(ProcDef::new(
                 &arena,
-                false,
+                Visibility::Private,
                 ident("f"),
                 &[],
                 None,
@@ -418,7 +418,7 @@ mod tests {
             &arena,
             &[ProgramItem::Proc(ProcDef::new(
                 &arena,
-                false,
+                Visibility::Private,
                 ident("f"),
                 &[],
                 None,
@@ -449,7 +449,7 @@ mod tests {
             &arena,
             &[ProgramItem::Proc(ProcDef::new(
                 &arena,
-                false,
+                Visibility::Private,
                 ident("f"),
                 &[],
                 None,
@@ -478,7 +478,7 @@ mod tests {
             &arena,
             &[ProgramItem::Proc(ProcDef::new(
                 &arena,
-                false,
+                Visibility::Private,
                 ident("f"),
                 &[],
                 None,
@@ -507,7 +507,7 @@ mod tests {
             &arena,
             &[ProgramItem::Proc(ProcDef::new(
                 &arena,
-                false,
+                Visibility::Private,
                 ident("f"),
                 &[],
                 None,
@@ -539,7 +539,7 @@ mod tests {
             &arena,
             &[ProgramItem::Proc(ProcDef::new(
                 &arena,
-                false,
+                Visibility::Private,
                 ident("f"),
                 &[],
                 None,
@@ -562,7 +562,7 @@ mod tests {
             &arena,
             &[ProgramItem::Proc(ProcDef::new(
                 &arena,
-                false,
+                Visibility::Private,
                 ident("f"),
                 &[],
                 None,
@@ -585,7 +585,7 @@ mod tests {
             &arena,
             &[ProgramItem::Proc(ProcDef::new(
                 &arena,
-                false,
+                Visibility::Private,
                 ident("f"),
                 &[],
                 None,
@@ -618,7 +618,7 @@ mod tests {
             &arena,
             &[ProgramItem::Proc(ProcDef::new(
                 &arena,
-                false,
+                Visibility::Private,
                 ident("f"),
                 &[],
                 None,
@@ -643,7 +643,7 @@ mod tests {
     #[test]
     fn start_state() {
         let arena = Bump::new();
-        let state = ActorState::new(true, ident("Idle"), &[], s(), nid());
+        let state = ActorState::new(InitialState::Yes, ident("Idle"), &[], s(), nid());
         let comp = CompositeDef::new(
             &arena,
             ident("Foo"),
@@ -669,7 +669,7 @@ mod tests {
         );
         let trans = ActorTransition::new(ident("Warning"), Some(cond), None, s());
         let state = ActorState::new(
-            true,
+            InitialState::Yes,
             ident("Idle"),
             arena.alloc_slice_fill_iter([trans]),
             s(),
@@ -705,7 +705,7 @@ mod tests {
         let action = es(&arena, ExprKind::Block(block(&arena, &[])));
         let trans = ActorTransition::new(ident("Warning"), Some(cond), Some(action), s());
         let state = ActorState::new(
-            true,
+            InitialState::Yes,
             ident("Idle"),
             arena.alloc_slice_fill_iter([trans]),
             s(),
@@ -732,7 +732,7 @@ mod tests {
         let arena = Bump::new();
         let trans = ActorTransition::new(ident("Warning"), None, None, s());
         let state = ActorState::new(
-            true,
+            InitialState::Yes,
             ident("Idle"),
             arena.alloc_slice_fill_iter([trans]),
             s(),
@@ -769,7 +769,7 @@ mod tests {
             arena.alloc_slice_fill_iter([field]),
             arena.alloc_slice_fill_iter([CompositeItem::Proc(ProcDef::new(
                 &arena,
-                false,
+                Visibility::Private,
                 ident("open"),
                 &[],
                 None,
@@ -794,7 +794,7 @@ mod tests {
             &[
                 ProgramItem::Proc(ProcDef::new(
                     &arena,
-                    false,
+                    Visibility::Private,
                     ident("foo"),
                     &[],
                     None,
@@ -825,7 +825,7 @@ mod tests {
             &arena,
             &[ProgramItem::Proc(ProcDef::new(
                 &arena,
-                false,
+                Visibility::Private,
                 ident("f"),
                 &[],
                 None,
@@ -847,7 +847,7 @@ mod tests {
             &arena,
             &[ProgramItem::Proc(ProcDef::new(
                 &arena,
-                false,
+                Visibility::Private,
                 ident("f"),
                 &[],
                 None,
@@ -869,7 +869,7 @@ mod tests {
             &arena,
             &[ProgramItem::Proc(ProcDef::new(
                 &arena,
-                false,
+                Visibility::Private,
                 ident("f"),
                 &[],
                 None,

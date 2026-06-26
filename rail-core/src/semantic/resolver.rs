@@ -17,6 +17,7 @@ use slotmap::SlotMap;
 use crate::ast::{
     ActorDef, BindingDecl, BindingKind, Block, CompositeDef, CompositeItem, Expr, ExprKind,
     FieldValue, Ident, ImportDecl, InitKind, PathIdent, ProcDef, Program, ProgramItem, Stmt, Type,
+    Visibility,
 };
 use crate::{
     interner,
@@ -215,7 +216,7 @@ impl<'bump> Resolver<'bump> {
         let mut defs = HashMap::new();
         for item in program.items {
             match item {
-                ProgramItem::Proc(p) if p.public => {
+                ProgramItem::Proc(p) if p.public == Visibility::Public => {
                     defs.insert(p.name.name, ResolvedDef::Proc(p.id));
                 }
                 ProgramItem::Composite(c) => {

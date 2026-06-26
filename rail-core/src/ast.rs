@@ -399,13 +399,27 @@ impl<'bump, S> Param<'bump, S> {
     }
 }
 
+/// Whether a procedure definition is public (exported) or private to the module.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Visibility {
+    Private,
+    Public,
+}
+
+/// Whether an actor state is the initial (entry) state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InitialState {
+    No,
+    Yes,
+}
+
 /// a procedure definition: `[pub] proc name(params) [-> RetType] { body }`.
 ///
 /// the `id` field is the `NodeId` for the procedure's *defining* name —
 /// other modules reference this id when they import the proc.
 #[derive(Debug, Clone)]
 pub struct ProcDef<'bump, S = SimpleSpan> {
-    pub public: bool,
+    pub public: Visibility,
     pub name: Ident<S>,
     pub params: &'bump [Param<'bump, S>],
     pub ret_ty: Option<Type<'bump, S>>,
@@ -419,7 +433,7 @@ impl<'bump, S> ProcDef<'bump, S> {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         arena: &'bump Bump,
-        public: bool,
+        public: Visibility,
         name: Ident<S>,
         params: &'bump [Param<'bump, S>],
         ret_ty: Option<Type<'bump, S>>,
@@ -514,7 +528,7 @@ impl<'bump, S> ActorDef<'bump, S> {
 /// (separate from both types and values) during name resolution.
 #[derive(Debug, Clone)]
 pub struct ActorState<'bump, S = SimpleSpan> {
-    pub initial: bool,
+    pub initial: InitialState,
     pub name: Ident<S>,
     pub transitions: &'bump [ActorTransition<'bump, S>],
     pub span: S,
@@ -524,7 +538,7 @@ pub struct ActorState<'bump, S = SimpleSpan> {
 impl<'bump, S> ActorState<'bump, S> {
     /// Creates a new actor state with the given name, transitions, and span.
     pub fn new(
-        initial: bool,
+        initial: InitialState,
         name: Ident<S>,
         transitions: &'bump [ActorTransition<'bump, S>],
         span: S,

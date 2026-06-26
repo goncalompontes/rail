@@ -1,7 +1,7 @@
 use chumsky::{Parser, input::ValueInput, primitive::just, span::SimpleSpan};
 
 use crate::{
-    ast::{Expr, Param, ProcDef},
+    ast::{Expr, Param, ProcDef, Visibility},
     lexer::Token,
 };
 
@@ -43,7 +43,9 @@ where
     'src: 'tok,
     'bump: 'tok,
 {
-    let opt_pub = just(Token::Pub).or_not().map(|p| p.is_some());
+    let opt_pub = just(Token::Pub)
+        .or_not()
+        .map(|p| if p.is_some() { Visibility::Public } else { Visibility::Private });
 
     let params = parenthesized(param_list_parser());
 

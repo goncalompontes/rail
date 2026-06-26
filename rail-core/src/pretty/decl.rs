@@ -3,8 +3,8 @@ use core::fmt;
 use super::{DisplayWith, PrettyCtx};
 use crate::ast::{
     ActorDef, ActorState, ActorTransition, BindingDecl, BindingKind, CompositeDef, CompositeField,
-    CompositeItem, FieldInit, FieldValue, ImportDecl, InitExpr, InitKind, Param, ProcDef, Program,
-    ProgramItem,
+    CompositeItem, FieldInit, FieldValue, ImportDecl, InitExpr, InitKind, InitialState, Param,
+    ProcDef, Program, ProgramItem, Visibility,
 };
 use crate::interner::resolve;
 
@@ -48,7 +48,7 @@ impl<S> DisplayWith for ProcDef<'_, S> {
     type Ctx = PrettyCtx;
 
     fn fmt_with(&self, f: &mut fmt::Formatter<'_>, ctx: &mut PrettyCtx) -> fmt::Result {
-        if self.public {
+        if self.public == Visibility::Public {
             f.write_str("pub ")?;
         }
         f.write_str("proc ")?;
@@ -144,7 +144,7 @@ impl<S> DisplayWith for ActorState<'_, S> {
     type Ctx = PrettyCtx;
 
     fn fmt_with(&self, f: &mut fmt::Formatter<'_>, ctx: &mut PrettyCtx) -> fmt::Result {
-        if self.initial {
+        if self.initial == InitialState::Yes {
             f.write_str("start ")?;
         }
         f.write_str("state ")?;
