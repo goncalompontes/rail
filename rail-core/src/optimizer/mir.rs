@@ -60,7 +60,7 @@ impl<'tcx> MirLower<'tcx> {
     fn alloc_temp(&mut self) -> TempId {
         let id = self.next_temp;
         self.next_temp += 1;
-        TempId(id)
+        TempId::from_u32(id)
     }
 
     /// Ensure a value is in a temporary: if already a Temp, return its id;
@@ -1161,16 +1161,16 @@ mod tests {
         let entry = blocks.insert(BasicBlock {
             instructions: vec![
                 Instruction {
-                    dst: TempId(0),
+                    dst: TempId::from_u32(0),
                     op: Op::Copy(Value::Const(Literal::Int(42))),
                 },
                 // Binary using TempId(999) which is never defined
                 Instruction {
-                    dst: TempId(1),
+                    dst: TempId::from_u32(1),
                     op: Op::Binary {
                         op: BinaryOp::Add,
-                        lhs: Value::Temp(TempId(999), int_ty),
-                        rhs: Value::Temp(TempId(0), int_ty),
+                        lhs: Value::Temp(TempId::from_u32(999), int_ty),
+                        rhs: Value::Temp(TempId::from_u32(0), int_ty),
                     },
                 },
             ],
@@ -1202,20 +1202,20 @@ mod tests {
         let entry = blocks.insert(BasicBlock {
             instructions: vec![
                 Instruction {
-                    dst: TempId(0),
+                    dst: TempId::from_u32(0),
                     op: Op::Copy(Value::Const(Literal::Int(42))),
                 },
                 Instruction {
-                    dst: TempId(1),
+                    dst: TempId::from_u32(1),
                     op: Op::Copy(Value::Const(Literal::Bool(true))),
                 },
                 // Type mismatch: lhs is Int, rhs is Bool
                 Instruction {
-                    dst: TempId(2),
+                    dst: TempId::from_u32(2),
                     op: Op::Binary {
                         op: BinaryOp::Add,
-                        lhs: Value::Temp(TempId(0), int_ty),
-                        rhs: Value::Temp(TempId(1), bool_ty),
+                        lhs: Value::Temp(TempId::from_u32(0), int_ty),
+                        rhs: Value::Temp(TempId::from_u32(1), bool_ty),
                     },
                 },
             ],
@@ -1249,15 +1249,15 @@ mod tests {
         let entry = blocks.insert(BasicBlock {
             instructions: vec![
                 Instruction {
-                    dst: TempId(0),
+                    dst: TempId::from_u32(0),
                     op: Op::Copy(Value::Const(Literal::Bool(true))),
                 },
                 // Neg requires Int/Float, but operand is Bool
                 Instruction {
-                    dst: TempId(1),
+                    dst: TempId::from_u32(1),
                     op: Op::Unary {
                         op: UnaryOp::Neg,
-                        operand: Value::Temp(TempId(0), bool_ty),
+                        operand: Value::Temp(TempId::from_u32(0), bool_ty),
                     },
                 },
             ],
@@ -1294,14 +1294,14 @@ mod tests {
         let entry = blocks.insert(BasicBlock {
             instructions: vec![
                 Instruction {
-                    dst: TempId(0),
+                    dst: TempId::from_u32(0),
                     op: Op::Copy(Value::Const(Literal::Int(42))),
                 },
                 Instruction {
-                    dst: TempId(1),
+                    dst: TempId::from_u32(1),
                     op: Op::Call {
                         callee: foo_id,
-                        args: vec![Value::Temp(TempId(0), unknown_ty)],
+                        args: vec![Value::Temp(TempId::from_u32(0), unknown_ty)],
                     },
                 },
             ],
@@ -1336,14 +1336,14 @@ mod tests {
         let entry = blocks.insert(BasicBlock {
             instructions: vec![
                 Instruction {
-                    dst: TempId(0),
+                    dst: TempId::from_u32(0),
                     op: Op::Copy(Value::Const(Literal::Int(42))),
                 },
                 Instruction {
-                    dst: TempId(1),
+                    dst: TempId::from_u32(1),
                     op: Op::MakeComposite {
                         ty: int_ty,
-                        args: vec![Value::Temp(TempId(0), unknown_ty)],
+                        args: vec![Value::Temp(TempId::from_u32(0), unknown_ty)],
                     },
                 },
             ],

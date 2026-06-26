@@ -223,7 +223,7 @@ mod tests {
 
         let mut cfg = make_cfg(
             vec![Instruction {
-                dst: TempId(0),
+                dst: TempId::from_u32(0),
                 op: Op::Call {
                     callee: f_id,
                     args: vec![],
@@ -248,7 +248,7 @@ mod tests {
 
         let mut cfg = make_cfg(
             vec![Instruction {
-                dst: TempId(0),
+                dst: TempId::from_u32(0),
                 op: Op::Call {
                     callee: unknown_id,
                     args: vec![],
@@ -275,14 +275,14 @@ mod tests {
         let mut cfg = make_cfg(
             vec![
                 Instruction {
-                    dst: TempId(0),
+                    dst: TempId::from_u32(0),
                     op: Op::Call {
                         callee: const_proc_id,
                         args: vec![],
                     },
                 },
                 Instruction {
-                    dst: TempId(1),
+                    dst: TempId::from_u32(1),
                     op: Op::Call {
                         callee: non_const_proc_id,
                         args: vec![],

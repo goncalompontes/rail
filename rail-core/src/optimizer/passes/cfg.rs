@@ -153,11 +153,11 @@ mod tests {
         });
         let entry = blocks.insert(BasicBlock {
             instructions: vec![Instruction {
-                dst: TempId(0),
+                dst: TempId::from_u32(0),
                 op: Op::Copy(Value::Const(Literal::Bool(true))),
             }],
             terminator: Terminator::Branch {
-                cond: TempId(0),
+                cond: TempId::from_u32(0),
                 then_block,
                 else_block,
             },
@@ -188,11 +188,11 @@ mod tests {
         });
         let entry = blocks.insert(BasicBlock {
             instructions: vec![Instruction {
-                dst: TempId(0),
+                dst: TempId::from_u32(0),
                 op: Op::Copy(Value::Const(Literal::Bool(false))),
             }],
             terminator: Terminator::Branch {
-                cond: TempId(0),
+                cond: TempId::from_u32(0),
                 then_block,
                 else_block,
             },
@@ -224,7 +224,7 @@ mod tests {
         let entry = blocks.insert(BasicBlock {
             instructions: vec![],
             terminator: Terminator::Branch {
-                cond: TempId(99), // not defined by any instruction
+                cond: TempId::from_u32(99), // not defined by any instruction
                 then_block,
                 else_block,
             },
@@ -249,7 +249,7 @@ mod tests {
         let mut blocks: SlotMap<BlockId, BasicBlock<'static>> = SlotMap::with_key();
         let def_block = blocks.insert(BasicBlock {
             instructions: vec![Instruction {
-                dst: TempId(0),
+                dst: TempId::from_u32(0),
                 op: Op::Copy(Value::Const(Literal::Bool(true))),
             }],
             terminator: Terminator::Return(None),
@@ -265,7 +265,7 @@ mod tests {
         let branch_block = blocks.insert(BasicBlock {
             instructions: vec![],
             terminator: Terminator::Branch {
-                cond: TempId(0),
+                cond: TempId::from_u32(0),
                 then_block,
                 else_block,
             },
@@ -291,7 +291,7 @@ mod tests {
         let mut blocks: SlotMap<BlockId, BasicBlock<'static>> = SlotMap::with_key();
         let target = blocks.insert(BasicBlock {
             instructions: vec![Instruction {
-                dst: TempId(0),
+                dst: TempId::from_u32(0),
                 op: Op::Copy(Value::Const(Literal::Int(42))),
             }],
             terminator: Terminator::Return(None),
@@ -360,7 +360,7 @@ mod tests {
         });
         let b = blocks.insert(BasicBlock {
             instructions: vec![Instruction {
-                dst: TempId(0),
+                dst: TempId::from_u32(0),
                 op: Op::Copy(Value::Const(Literal::Int(7))),
             }],
             terminator: Terminator::Jump(c),

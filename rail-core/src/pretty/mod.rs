@@ -103,7 +103,7 @@ mod tests {
     }
 
     fn nid() -> crate::parser::NodeId {
-        crate::parser::NodeId(0)
+        crate::parser::NodeId::from_u32(0)
     }
 
     fn ident(name: &str) -> Ident<SimpleSpan> {

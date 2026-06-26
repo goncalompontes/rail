@@ -316,7 +316,7 @@ mod tests {
     fn test_fold_int_add() {
         let mut cfg = single_block_cfg(
             vec![Instruction {
-                dst: TempId(0),
+                dst: TempId::from_u32(0),
                 op: Op::Binary {
                     op: BinaryOp::Add,
                     lhs: Value::Const(Literal::Int(1)),
@@ -337,7 +337,7 @@ mod tests {
     fn test_fold_int_sub() {
         let mut cfg = single_block_cfg(
             vec![Instruction {
-                dst: TempId(0),
+                dst: TempId::from_u32(0),
                 op: Op::Binary {
                     op: BinaryOp::Sub,
                     lhs: Value::Const(Literal::Int(10)),
@@ -358,7 +358,7 @@ mod tests {
     fn test_fold_int_eq_true() {
         let mut cfg = single_block_cfg(
             vec![Instruction {
-                dst: TempId(0),
+                dst: TempId::from_u32(0),
                 op: Op::Binary {
                     op: BinaryOp::Eq,
                     lhs: Value::Const(Literal::Int(42)),
@@ -379,7 +379,7 @@ mod tests {
     fn test_fold_int_eq_false() {
         let mut cfg = single_block_cfg(
             vec![Instruction {
-                dst: TempId(0),
+                dst: TempId::from_u32(0),
                 op: Op::Binary {
                     op: BinaryOp::Eq,
                     lhs: Value::Const(Literal::Int(1)),
@@ -400,7 +400,7 @@ mod tests {
     fn test_fold_int_ne() {
         let mut cfg = single_block_cfg(
             vec![Instruction {
-                dst: TempId(0),
+                dst: TempId::from_u32(0),
                 op: Op::Binary {
                     op: BinaryOp::Ne,
                     lhs: Value::Const(Literal::Int(1)),
@@ -421,7 +421,7 @@ mod tests {
     fn test_fold_int_lt() {
         let mut cfg = single_block_cfg(
             vec![Instruction {
-                dst: TempId(0),
+                dst: TempId::from_u32(0),
                 op: Op::Binary {
                     op: BinaryOp::Lt,
                     lhs: Value::Const(Literal::Int(1)),
@@ -442,7 +442,7 @@ mod tests {
     fn test_fold_int_gt() {
         let mut cfg = single_block_cfg(
             vec![Instruction {
-                dst: TempId(0),
+                dst: TempId::from_u32(0),
                 op: Op::Binary {
                     op: BinaryOp::Gt,
                     lhs: Value::Const(Literal::Int(2)),
@@ -464,7 +464,7 @@ mod tests {
         let mut cfg = single_block_cfg(
             vec![
                 Instruction {
-                    dst: TempId(0),
+                    dst: TempId::from_u32(0),
                     op: Op::Binary {
                         op: BinaryOp::Le,
                         lhs: Value::Const(Literal::Int(2)),
@@ -472,7 +472,7 @@ mod tests {
                     },
                 },
                 Instruction {
-                    dst: TempId(1),
+                    dst: TempId::from_u32(1),
                     op: Op::Binary {
                         op: BinaryOp::Ge,
                         lhs: Value::Const(Literal::Int(2)),
@@ -501,7 +501,7 @@ mod tests {
     fn test_fold_bool_and() {
         let mut cfg = single_block_cfg(
             vec![Instruction {
-                dst: TempId(0),
+                dst: TempId::from_u32(0),
                 op: Op::Binary {
                     op: BinaryOp::And,
                     lhs: Value::Const(Literal::Bool(true)),
@@ -522,7 +522,7 @@ mod tests {
     fn test_fold_bool_or() {
         let mut cfg = single_block_cfg(
             vec![Instruction {
-                dst: TempId(0),
+                dst: TempId::from_u32(0),
                 op: Op::Binary {
                     op: BinaryOp::Or,
                     lhs: Value::Const(Literal::Bool(true)),
@@ -543,7 +543,7 @@ mod tests {
     fn test_fold_bool_eq() {
         let mut cfg = single_block_cfg(
             vec![Instruction {
-                dst: TempId(0),
+                dst: TempId::from_u32(0),
                 op: Op::Binary {
                     op: BinaryOp::Eq,
                     lhs: Value::Const(Literal::Bool(true)),
@@ -564,7 +564,7 @@ mod tests {
     fn test_fold_bool_ne() {
         let mut cfg = single_block_cfg(
             vec![Instruction {
-                dst: TempId(0),
+                dst: TempId::from_u32(0),
                 op: Op::Binary {
                     op: BinaryOp::Ne,
                     lhs: Value::Const(Literal::Bool(true)),
@@ -587,7 +587,7 @@ mod tests {
     fn test_fold_float_add() {
         let mut cfg = single_block_cfg(
             vec![Instruction {
-                dst: TempId(0),
+                dst: TempId::from_u32(0),
                 op: Op::Binary {
                     op: BinaryOp::Add,
                     lhs: Value::Const(Literal::Float(1.5)),
@@ -608,7 +608,7 @@ mod tests {
     fn test_fold_float_sub() {
         let mut cfg = single_block_cfg(
             vec![Instruction {
-                dst: TempId(0),
+                dst: TempId::from_u32(0),
                 op: Op::Binary {
                     op: BinaryOp::Sub,
                     lhs: Value::Const(Literal::Float(5.0)),
@@ -629,7 +629,7 @@ mod tests {
     fn test_fold_float_eq() {
         let mut cfg = single_block_cfg(
             vec![Instruction {
-                dst: TempId(0),
+                dst: TempId::from_u32(0),
                 op: Op::Binary {
                     op: BinaryOp::Eq,
                     lhs: Value::Const(Literal::Float(1.0)),
@@ -650,7 +650,7 @@ mod tests {
     fn test_fold_float_ne() {
         let mut cfg = single_block_cfg(
             vec![Instruction {
-                dst: TempId(0),
+                dst: TempId::from_u32(0),
                 op: Op::Binary {
                     op: BinaryOp::Ne,
                     lhs: Value::Const(Literal::Float(1.0)),
@@ -671,7 +671,7 @@ mod tests {
     fn test_fold_float_lt() {
         let mut cfg = single_block_cfg(
             vec![Instruction {
-                dst: TempId(0),
+                dst: TempId::from_u32(0),
                 op: Op::Binary {
                     op: BinaryOp::Lt,
                     lhs: Value::Const(Literal::Float(1.0)),
@@ -692,7 +692,7 @@ mod tests {
     fn test_fold_float_gt() {
         let mut cfg = single_block_cfg(
             vec![Instruction {
-                dst: TempId(0),
+                dst: TempId::from_u32(0),
                 op: Op::Binary {
                     op: BinaryOp::Gt,
                     lhs: Value::Const(Literal::Float(2.0)),
@@ -714,7 +714,7 @@ mod tests {
         let mut cfg = single_block_cfg(
             vec![
                 Instruction {
-                    dst: TempId(0),
+                    dst: TempId::from_u32(0),
                     op: Op::Binary {
                         op: BinaryOp::Le,
                         lhs: Value::Const(Literal::Float(2.0)),
@@ -722,7 +722,7 @@ mod tests {
                     },
                 },
                 Instruction {
-                    dst: TempId(1),
+                    dst: TempId::from_u32(1),
                     op: Op::Binary {
                         op: BinaryOp::Ge,
                         lhs: Value::Const(Literal::Float(2.0)),
@@ -751,7 +751,7 @@ mod tests {
     fn test_fold_neg_int() {
         let mut cfg = single_block_cfg(
             vec![Instruction {
-                dst: TempId(0),
+                dst: TempId::from_u32(0),
                 op: Op::Unary {
                     op: UnaryOp::Neg,
                     operand: Value::Const(Literal::Int(42)),
@@ -771,7 +771,7 @@ mod tests {
     fn test_fold_neg_float() {
         let mut cfg = single_block_cfg(
             vec![Instruction {
-                dst: TempId(0),
+                dst: TempId::from_u32(0),
                 op: Op::Unary {
                     op: UnaryOp::Neg,
                     operand: Value::Const(Literal::Float(2.5)),
@@ -791,7 +791,7 @@ mod tests {
     fn test_fold_not_bool() {
         let mut cfg = single_block_cfg(
             vec![Instruction {
-                dst: TempId(0),
+                dst: TempId::from_u32(0),
                 op: Op::Unary {
                     op: UnaryOp::Not,
                     operand: Value::Const(Literal::Bool(true)),
@@ -814,7 +814,7 @@ mod tests {
         // i64::MAX + 1 should NOT fold (checked_add returns None)
         let mut cfg = single_block_cfg(
             vec![Instruction {
-                dst: TempId(0),
+                dst: TempId::from_u32(0),
                 op: Op::Binary {
                     op: BinaryOp::Add,
                     lhs: Value::Const(Literal::Int(i64::MAX)),
@@ -837,7 +837,7 @@ mod tests {
         // i64::MIN - 1 should NOT fold (checked_sub returns None)
         let mut cfg = single_block_cfg(
             vec![Instruction {
-                dst: TempId(0),
+                dst: TempId::from_u32(0),
                 op: Op::Binary {
                     op: BinaryOp::Sub,
                     lhs: Value::Const(Literal::Int(i64::MIN)),
@@ -859,7 +859,7 @@ mod tests {
         // i64::MIN should NOT fold (checked_neg returns None)
         let mut cfg = single_block_cfg(
             vec![Instruction {
-                dst: TempId(0),
+                dst: TempId::from_u32(0),
                 op: Op::Unary {
                     op: UnaryOp::Neg,
                     operand: Value::Const(Literal::Int(i64::MIN)),
@@ -892,14 +892,14 @@ mod tests {
         let entry = blocks.insert(BasicBlock {
             instructions: vec![
                 Instruction {
-                    dst: TempId(0),
+                    dst: TempId::from_u32(0),
                     op: Op::Copy(Value::Const(Literal::Int(5))),
                 },
                 Instruction {
-                    dst: TempId(1),
+                    dst: TempId::from_u32(1),
                     op: Op::Binary {
                         op: BinaryOp::Add,
-                        lhs: Value::Temp(TempId(0), int_ty),
+                        lhs: Value::Temp(TempId::from_u32(0), int_ty),
                         rhs: Value::Const(Literal::Int(3)),
                     },
                 },
@@ -928,14 +928,14 @@ mod tests {
         let entry = blocks.insert(BasicBlock {
             instructions: vec![
                 Instruction {
-                    dst: TempId(0),
+                    dst: TempId::from_u32(0),
                     op: Op::Copy(Value::Const(Literal::Int(42))),
                 },
                 Instruction {
-                    dst: TempId(1),
+                    dst: TempId::from_u32(1),
                     op: Op::Binary {
                         op: BinaryOp::Add,
-                        lhs: Value::Temp(TempId(0), int_ty),
+                        lhs: Value::Temp(TempId::from_u32(0), int_ty),
                         rhs: Value::Const(Literal::Int(1)),
                     },
                 },
@@ -963,12 +963,12 @@ mod tests {
         let entry = blocks.insert(BasicBlock {
             instructions: vec![
                 Instruction {
-                    dst: TempId(0),
+                    dst: TempId::from_u32(0),
                     op: Op::Copy(Value::Const(Literal::Int(42))),
                 },
                 // Second instruction does not use TempId(0)
                 Instruction {
-                    dst: TempId(1),
+                    dst: TempId::from_u32(1),
                     op: Op::Copy(Value::Const(Literal::Int(99))),
                 },
             ],
@@ -993,7 +993,7 @@ mod tests {
         let entry = blocks.insert(BasicBlock {
             instructions: vec![
                 Instruction {
-                    dst: TempId(0),
+                    dst: TempId::from_u32(0),
                     op: Op::Binary {
                         op: BinaryOp::Add,
                         lhs: Value::Const(Literal::Int(1)),
@@ -1001,8 +1001,8 @@ mod tests {
                     },
                 },
                 Instruction {
-                    dst: TempId(1),
-                    op: Op::Copy(Value::Temp(TempId(0), int_ty)),
+                    dst: TempId::from_u32(1),
+                    op: Op::Copy(Value::Temp(TempId::from_u32(0), int_ty)),
                 },
             ],
             terminator: Terminator::Return(None),
@@ -1026,7 +1026,7 @@ mod tests {
         let mut blocks: SlotMap<BlockId, BasicBlock<'static>> = SlotMap::with_key();
         let entry = blocks.insert(BasicBlock {
             instructions: vec![Instruction {
-                dst: TempId(0),
+                dst: TempId::from_u32(0),
                 op: Op::MakeComposite {
                     ty: arena.alloc(TyKind::Int),
                     args: vec![Value::Const(Literal::Int(1)), Value::Const(Literal::Int(2))],
@@ -1056,15 +1056,15 @@ mod tests {
         let entry = blocks.insert(BasicBlock {
             instructions: vec![
                 Instruction {
-                    dst: TempId(0),
+                    dst: TempId::from_u32(0),
                     op: Op::Copy(Value::Const(Literal::Int(1))),
                 },
                 Instruction {
-                    dst: TempId(1),
+                    dst: TempId::from_u32(1),
                     op: Op::MakeComposite {
                         ty: arena.alloc(TyKind::Int),
                         args: vec![
-                            Value::Temp(TempId(0), int_ty),
+                            Value::Temp(TempId::from_u32(0), int_ty),
                             Value::Const(Literal::Int(2)),
                         ],
                     },
@@ -1089,7 +1089,7 @@ mod tests {
         let mut blocks: SlotMap<BlockId, BasicBlock<'static>> = SlotMap::with_key();
         let b1 = blocks.insert(BasicBlock {
             instructions: vec![Instruction {
-                dst: TempId(0),
+                dst: TempId::from_u32(0),
                 op: Op::Binary {
                     op: BinaryOp::Add,
                     lhs: Value::Const(Literal::Int(1)),
@@ -1100,7 +1100,7 @@ mod tests {
         });
         let b2 = blocks.insert(BasicBlock {
             instructions: vec![Instruction {
-                dst: TempId(1),
+                dst: TempId::from_u32(1),
                 op: Op::Binary {
                     op: BinaryOp::Sub,
                     lhs: Value::Const(Literal::Int(10)),
@@ -1131,7 +1131,7 @@ mod tests {
         let mut cfg = single_block_cfg(
             vec![
                 Instruction {
-                    dst: TempId(0),
+                    dst: TempId::from_u32(0),
                     op: Op::Binary {
                         op: BinaryOp::Add,
                         lhs: Value::Const(Literal::Int(1)),
@@ -1139,7 +1139,7 @@ mod tests {
                     },
                 },
                 Instruction {
-                    dst: TempId(1),
+                    dst: TempId::from_u32(1),
                     op: Op::Binary {
                         op: BinaryOp::Eq,
                         lhs: Value::Const(Literal::Int(3)),
@@ -1147,7 +1147,7 @@ mod tests {
                     },
                 },
                 Instruction {
-                    dst: TempId(2),
+                    dst: TempId::from_u32(2),
                     op: Op::Unary {
                         op: UnaryOp::Not,
                         operand: Value::Const(Literal::Bool(true)),

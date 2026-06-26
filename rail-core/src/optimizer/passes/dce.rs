@@ -135,11 +135,11 @@ mod tests {
         let mut cfg = make_cfg(
             vec![
                 Instruction {
-                    dst: TempId(0),
+                    dst: TempId::from_u32(0),
                     op: Op::Copy(Value::Const(Literal::Int(42))),
                 },
                 Instruction {
-                    dst: TempId(1),
+                    dst: TempId::from_u32(1),
                     op: Op::Copy(Value::Const(Literal::Int(99))),
                 },
             ],
@@ -159,11 +159,11 @@ mod tests {
         let mut cfg = make_cfg(
             vec![
                 Instruction {
-                    dst: TempId(0),
+                    dst: TempId::from_u32(0),
                     op: Op::Copy(Value::Const(Literal::Int(5))),
                 },
                 Instruction {
-                    dst: TempId(1),
+                    dst: TempId::from_u32(1),
                     op: Op::Copy(Value::Const(Literal::Int(10))),
                 },
                 // Sum uses TempId(0) and TempId(1) via Copy — but DCE only tracks
@@ -192,14 +192,14 @@ mod tests {
         let mut cfg = make_cfg(
             vec![
                 Instruction {
-                    dst: TempId(0),
+                    dst: TempId::from_u32(0),
                     op: Op::Call {
                         callee: side_effect_id,
                         args: vec![],
                     },
                 },
                 Instruction {
-                    dst: TempId(1),
+                    dst: TempId::from_u32(1),
                     op: Op::Copy(Value::Const(Literal::Int(99))),
                 },
             ],
@@ -226,7 +226,7 @@ mod tests {
         let mut blocks: SlotMap<BlockId, BasicBlock<'static>> = SlotMap::with_key();
         let entry = blocks.insert(BasicBlock {
             instructions: vec![Instruction {
-                dst: TempId(0),
+                dst: TempId::from_u32(0),
                 op: Op::Copy(Value::Const(Literal::Int(42))),
             }],
             terminator: Terminator::Return(Some(Value::Const(Literal::Int(0)))),
@@ -254,14 +254,14 @@ mod tests {
         let mut blocks: SlotMap<BlockId, BasicBlock<'static>> = SlotMap::with_key();
         let b1 = blocks.insert(BasicBlock {
             instructions: vec![Instruction {
-                dst: TempId(0),
+                dst: TempId::from_u32(0),
                 op: Op::Copy(Value::Const(Literal::Int(42))),
             }],
             terminator: Terminator::Return(None),
         });
         let _b2 = blocks.insert(BasicBlock {
             instructions: vec![Instruction {
-                dst: TempId(1),
+                dst: TempId::from_u32(1),
                 op: Op::Copy(Value::Const(Literal::Int(99))),
             }],
             terminator: Terminator::Return(None),
@@ -295,7 +295,7 @@ mod tests {
             main_id,
             make_cfg(
                 vec![Instruction {
-                    dst: TempId(0),
+                    dst: TempId::from_u32(0),
                     op: Op::Call {
                         callee: helper_id,
                         args: vec![],
@@ -370,7 +370,7 @@ mod tests {
             proc_names: HashMap::new(),
             startup: Some(make_cfg(
                 vec![Instruction {
-                    dst: TempId(0),
+                    dst: TempId::from_u32(0),
                     op: Op::Call {
                         callee: helper_id,
                         args: vec![],
@@ -410,7 +410,7 @@ mod tests {
         let mut blocks: SlotMap<BlockId, BasicBlock<'static>> = SlotMap::with_key();
         let then_block = blocks.insert(BasicBlock {
             instructions: vec![Instruction {
-                dst: TempId(1),
+                dst: TempId::from_u32(1),
                 op: Op::Copy(Value::Const(Literal::Int(99))),
             }],
             terminator: Terminator::Return(None),
@@ -421,11 +421,11 @@ mod tests {
         });
         let entry = blocks.insert(BasicBlock {
             instructions: vec![Instruction {
-                dst: TempId(0),
+                dst: TempId::from_u32(0),
                 op: Op::Copy(Value::Const(Literal::Bool(true))),
             }],
             terminator: Terminator::Branch {
-                cond: TempId(0),
+                cond: TempId::from_u32(0),
                 then_block,
                 else_block,
             },

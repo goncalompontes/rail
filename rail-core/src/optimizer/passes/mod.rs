@@ -307,7 +307,7 @@ mod tests {
         // main calls helper
         let main_cfg = make_cfg(
             vec![Instruction {
-                dst: TempId(0),
+                dst: TempId::from_u32(0),
                 op: Op::Call {
                     callee: helper_id,
                     args: vec![],
@@ -390,7 +390,7 @@ mod tests {
         // a -> b -> c
         let a_cfg = make_cfg(
             vec![Instruction {
-                dst: TempId(0),
+                dst: TempId::from_u32(0),
                 op: Op::Call {
                     callee: b_id,
                     args: vec![],
@@ -400,7 +400,7 @@ mod tests {
         );
         let b_cfg = make_cfg(
             vec![Instruction {
-                dst: TempId(0),
+                dst: TempId::from_u32(0),
                 op: Op::Call {
                     callee: c_id,
                     args: vec![],
@@ -627,7 +627,7 @@ mod tests {
         let entry = blocks.insert(BasicBlock {
             instructions: vec![
                 Instruction {
-                    dst: TempId(0),
+                    dst: TempId::from_u32(0),
                     op: Op::Binary {
                         op: BinaryOp::Add,
                         lhs: Value::Const(Literal::Int(1)),
@@ -635,7 +635,7 @@ mod tests {
                     },
                 },
                 Instruction {
-                    dst: TempId(1),
+                    dst: TempId::from_u32(1),
                     op: Op::Copy(Value::Const(Literal::Int(99))),
                 },
             ],
@@ -678,7 +678,7 @@ mod tests {
         let mut blocks: SlotMap<BlockId, BasicBlock<'static>> = SlotMap::with_key();
         let b1 = blocks.insert(BasicBlock {
             instructions: vec![Instruction {
-                dst: TempId(0),
+                dst: TempId::from_u32(0),
                 op: Op::Binary {
                     op: BinaryOp::Add,
                     lhs: Value::Const(Literal::Int(10)),
@@ -689,7 +689,7 @@ mod tests {
         });
         let b2 = blocks.insert(BasicBlock {
             instructions: vec![Instruction {
-                dst: TempId(0),
+                dst: TempId::from_u32(0),
                 op: Op::Binary {
                     op: BinaryOp::Sub,
                     lhs: Value::Const(Literal::Int(100)),
@@ -735,7 +735,7 @@ mod tests {
             main_id,
             make_cfg(
                 vec![Instruction {
-                    dst: TempId(0),
+                    dst: TempId::from_u32(0),
                     op: Op::Binary {
                         op: BinaryOp::Add,
                         lhs: Value::Const(Literal::Int(3)),
