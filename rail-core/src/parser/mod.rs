@@ -78,7 +78,7 @@ impl NodeId {
 /// uses [`Cell<u32>`] because parsing is single-threaded and `Cell` is
 /// both `Clone` (needed by chumsky's `Inspector::Checkpoint`) and cheaper
 /// than an `AtomicU32`.
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 pub struct NodeIdGen {
     next: Cell<u32>,
 }
@@ -109,6 +109,7 @@ impl NodeIdGen {
 /// because it implements [`Inspector`] with a unit `Checkpoint`, chumsky knows
 /// how to save/rewind state during backtracking — we just don't actually need
 /// to do anything special on rewind since id generation is monotonic anyway.
+#[derive(Debug)]
 pub struct ParseState<'bump> {
     pub arena: &'bump Bump,
     id_gen: NodeIdGen,

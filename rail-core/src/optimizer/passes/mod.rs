@@ -14,7 +14,7 @@ use crate::semantic::ir::ProcId;
 use std::collections::{HashMap, HashSet, VecDeque};
 
 /// A call graph for inter-procedural analysis.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct CallGraph {
     /// Map from proc id to set of callee ids.
     pub calls: HashMap<ProcId, HashSet<ProcId>>,
@@ -126,7 +126,7 @@ impl CallGraph {
 }
 
 /// Errors that can occur during optimization.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub enum OptimizeError {
     /// Recursion limit reached — procs involved in cycles.
     RecursionLimit(Vec<ProcId>),

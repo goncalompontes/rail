@@ -36,7 +36,7 @@ impl TempId {
 }
 
 /// A value that an instruction can operate on.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Value<'tcx> {
     /// A compile-time constant.
     Const(Literal),
@@ -45,7 +45,7 @@ pub enum Value<'tcx> {
 }
 
 /// A MIR operation.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Op<'tcx> {
     /// `dst = lhs op rhs`
     Binary {
@@ -80,14 +80,14 @@ pub enum Op<'tcx> {
 }
 
 /// A single MIR instruction: computes `op` and stores the result in `dst`.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Instruction<'tcx> {
     pub dst: TempId,
     pub op: Op<'tcx>,
 }
 
 /// How a basic block terminates.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Terminator<'tcx> {
     /// Return from the procedure, optionally carrying the return value.
     Return(Option<Value<'tcx>>),
@@ -107,7 +107,7 @@ new_key_type! {
 }
 
 /// A single basic block: a linear sequence of instructions followed by a terminator.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct BasicBlock<'tcx> {
     pub instructions: Vec<Instruction<'tcx>>,
     pub terminator: Terminator<'tcx>,
@@ -179,7 +179,7 @@ impl Op<'_> {
 }
 
 /// Errors that can occur during MIR lowering.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub enum LowerError {
     /// A name reference could not be resolved to a local binding.
     UnresolvedName(Spur),

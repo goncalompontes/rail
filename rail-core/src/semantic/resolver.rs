@@ -38,6 +38,7 @@ use super::scope::Rib;
 /// * `modules` — cache of imported modules (keyed by relative path).
 /// * `resolutions` — output map from `NodeId` of a use-site to its definition.
 /// * `errors` — resolution errors collected during the walk.
+#[derive(Debug)]
 pub struct Resolver<'bump> {
     type_ribs: Vec<Rib>,
     value_ribs: Vec<Rib>,

@@ -41,7 +41,7 @@ pub struct LocalId(pub u32);
 /// What a resolved name-reference refers to.
 ///
 /// Carried by [`HirExprKind::Path`] after name resolution.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum DefKind {
     /// A procedure definition.
     Proc(ProcId),
@@ -58,7 +58,7 @@ pub enum DefKind {
 // ── Procedure table ─────────────────────────────────────
 
 /// Metadata for a single procedure definition.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct ProcData<'tcx> {
     /// The procedure's name (for display and error messages).
     pub name: Spur,
@@ -73,7 +73,7 @@ pub struct ProcData<'tcx> {
 /// A table of all procedure definitions in the compilation unit.
 ///
 /// Provides O(1) lookup by [`ProcId`] and O(1) name→id resolution.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct ProcTable<'tcx> {
     /// Slotmap of procedure data keyed by [`ProcId`].
     pub procs: slotmap::SlotMap<ProcId, ProcData<'tcx>>,
@@ -130,7 +130,7 @@ impl<'tcx> ProcTable<'tcx> {
 // ── Binding table ───────────────────────────────────────
 
 /// Metadata for a single binding definition.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct BindingData<'tcx> {
     /// The bound name.
     pub name: Spur,
@@ -141,7 +141,7 @@ pub struct BindingData<'tcx> {
 }
 
 /// A table of all binding definitions in the compilation unit.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct BindingTable<'tcx> {
     /// Slotmap of binding data keyed by [`BindingId`].
     pub bindings: slotmap::SlotMap<BindingId, BindingData<'tcx>>,

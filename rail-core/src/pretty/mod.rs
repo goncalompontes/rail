@@ -16,15 +16,10 @@ pub trait DisplayWith {
     fn fmt_with(&self, f: &mut fmt::Formatter<'_>, ctx: &mut Self::Ctx) -> fmt::Result;
 }
 
+#[derive(Debug, Default)]
 pub struct PrettyCtx {
     indent: usize,
     indent_size: usize,
-}
-
-impl Default for PrettyCtx {
-    fn default() -> Self {
-        Self::new()
-    }
 }
 
 impl PrettyCtx {
@@ -74,6 +69,7 @@ impl PrettyCtx {
     }
 }
 
+#[derive(Debug)]
 pub struct Ast<'a, 'bump>(pub &'a Program<'bump, SimpleSpan>);
 
 impl fmt::Display for Ast<'_, '_> {

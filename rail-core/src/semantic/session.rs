@@ -34,6 +34,7 @@ use super::type_check::{TypeChecker, TypeError};
 /// * `typed_defs` — maps each `NodeId` (definitions and use-sites) to its
 ///   typed [`DefKind`] (`ProcId`, `BindingId`, etc.).
 /// * `hir` — the produced HIR program (if type checking succeeded).
+#[derive(Debug)]
 pub struct CompileOutput<'bump, 'tcx> {
     pub program: &'bump Program<'bump>,
     pub modules: HashMap<PathBuf, ModuleData<'bump>>,

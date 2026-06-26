@@ -17,7 +17,7 @@ use crate::semantic::type_check::Ty;
 /// blocks in [`startup_items`](HirProgram::startup_items).
 /// Types are stored inline on each expression node rather than in a
 /// separate type table.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct HirProgram<'tcx> {
     /// Procedure definitions (keyed by [`ProcId`](crate::semantic::ir::ProcId)).
     pub proc_table: ProcTable<'tcx>,
@@ -28,19 +28,19 @@ pub struct HirProgram<'tcx> {
 }
 
 /// A top-level HIR item.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub enum HirItem<'tcx> {
     /// A startup block (`startup { ... }`).
     Startup(HirBlock<'tcx>),
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 /// A braced block of HIR statements.
 pub struct HirBlock<'tcx> {
     pub stmts: Vec<HirStmt<'tcx>>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 /// A statement inside a block.
 pub enum HirStmt<'tcx> {
     /// An expression used as a statement (its value is discarded).
@@ -57,14 +57,14 @@ pub enum HirStmt<'tcx> {
 }
 
 /// A single HIR expression with its type embedded directly.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct HirExpr<'tcx> {
     pub kind: HirExprKind<'tcx>,
     pub ty: Ty<'tcx>,
 }
 
 /// The kind of a HIR expression.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub enum HirExprKind<'tcx> {
     /// A literal value.
     Lit(Literal),

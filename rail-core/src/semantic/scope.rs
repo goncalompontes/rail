@@ -16,7 +16,7 @@ use super::resolution_error::ResolvedDef;
 ///
 /// each entry maps an interned name to the `ResolvedDef` it refers to.
 /// `Rib` is crate-private; only `Resolver` pushes and pops it.
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 pub(crate) struct Rib {
     pub(super) bindings: HashMap<Spur, ResolvedDef>,
 }
