@@ -11,11 +11,12 @@ use crate::{
 };
 
 use super::expr::ident_parser;
+use super::util::braced;
 use super::{BoxedParser, Extra, MapExtra};
 
 // ── Transition ──────────────────────────────────────────────
 
-fn single_uncond_parser<'tok, 'src, 'bump, I, P>(
+fn single_unconditional_parser<'tok, 'src, 'bump, I, P>(
     expr_parser: P,
 ) -> BoxedParser<'tok, 'src, 'bump, I, ActorTransition<'bump>>
 where
@@ -35,7 +36,7 @@ where
         .boxed()
 }
 
-fn conditional_trans_parser<'tok, 'src, 'bump, I, P>(
+fn conditional_transition_parser<'tok, 'src, 'bump, I, P>(
     expr_parser: P,
 ) -> BoxedParser<'tok, 'src, 'bump, I, ActorTransition<'bump>>
 where
@@ -76,9 +77,9 @@ where
     ))
     .then(ident_parser());
 
-    let single_uncond = single_uncond_parser(expr_parser.clone()).map(|t| vec![t]);
+    let single_uncond = single_unconditional_parser(expr_parser.clone()).map(|t| vec![t]);
 
-    let multi_cond = conditional_trans_parser(expr_parser)
+    let multi_cond = conditional_transition_parser(expr_parser)
         .repeated()
         .at_least(2)
         .collect::<Vec<_>>();
@@ -108,10 +109,11 @@ where
     'src: 'tok,
     'bump: 'tok,
 {
-    let state_entries = state_entry_parser(expr_parser)
-        .repeated()
-        .collect::<Vec<_>>()
-        .delimited_by(just(Token::LeftBrace), just(Token::RightBrace));
+    let state_entries = braced(
+        state_entry_parser(expr_parser)
+            .repeated()
+            .collect::<Vec<_>>(),
+    );
 
     just(Token::Actor)
         .ignore_then(state_entries)

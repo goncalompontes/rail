@@ -34,11 +34,19 @@
     clippy::cast_precision_loss,    // necessary for int→float conversions
 )]
 
+/// AST type definitions (arena-allocated).
 pub mod ast;
+/// Global string interner backed by [`lasso`].
 pub mod interner;
+/// Tokenizer and lexer.
 pub mod lexer;
+/// MIR types, lowering, and optimization passes.
 pub mod optimizer;
+/// Chumsky-based parser combinators.
 pub mod parser;
+/// AST pretty printer.
 pub mod pretty;
+/// Name resolution, type checking, HIR.
 pub mod semantic;
+/// Unit tests and test utilities.
 pub mod unit;

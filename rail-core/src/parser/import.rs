@@ -1,9 +1,10 @@
-use chumsky::{IterParser, Parser, input::ValueInput, primitive::just, span::SimpleSpan};
+use chumsky::{Parser, input::ValueInput, primitive::just, span::SimpleSpan};
 
 use crate::{ast::ImportDecl, lexer::Token};
 
 use super::expr::ident_parser;
 use super::types::path_ident_parser;
+use super::util::comma_list;
 use super::{BoxedParser, Extra, MapExtra};
 
 // ── Import ────────────────────────────────────────────────
@@ -17,12 +18,7 @@ where
 {
     let selected = just(Token::PathSep)
         .ignore_then(just(Token::LeftBrace))
-        .ignore_then(
-            ident_parser()
-                .map(|ident| ident.name)
-                .separated_by(just(Token::Comma))
-                .collect::<Vec<_>>(),
-        )
+        .ignore_then(comma_list(ident_parser().map(|ident| ident.name)))
         .then_ignore(just(Token::RightBrace))
         .map_with(
             |names, e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {

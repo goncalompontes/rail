@@ -1,5 +1,5 @@
 use chumsky::{
-    IterParser, Parser,
+    Parser,
     input::ValueInput,
     primitive::{choice, just},
     span::SimpleSpan,
@@ -12,6 +12,7 @@ use crate::{
 
 use super::expr::ident_parser;
 use super::types::type_parser;
+use super::util::{braced, comma_list, parenthesized};
 use super::{BoxedParser, Extra, MapExtra};
 
 // ── Field Init (for `new Type { field: value }`) ─────────
@@ -29,12 +30,7 @@ where
 
     let init_value = just(Token::New)
         .ignore_then(type_parser())
-        .then(
-            expr_parser
-                .separated_by(just(Token::Comma))
-                .collect::<Vec<_>>()
-                .delimited_by(just(Token::LeftParen), just(Token::RightParen)),
-        )
+        .then(parenthesized(comma_list(expr_parser)))
         .map_with(
             |(ty, args), e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
                 let arena = e.state().arena;
@@ -74,17 +70,9 @@ where
     let init_value = just(Token::New)
         .ignore_then(type_parser())
         .then(
-            expr_parser
-                .clone()
-                .separated_by(just(Token::Comma))
-                .collect::<Vec<_>>()
-                .delimited_by(just(Token::LeftParen), just(Token::RightParen))
+            parenthesized(comma_list(expr_parser.clone()))
                 .map(Either::Left)
-                .or(field_init_parser(expr_parser.clone())
-                    .separated_by(just(Token::Comma))
-                    .collect::<Vec<_>>()
-                    .delimited_by(just(Token::LeftBrace), just(Token::RightBrace))
-                    .map(Either::Right)),
+                .or(braced(comma_list(field_init_parser(expr_parser.clone()))).map(Either::Right)),
         )
         .map_with(
             |(ty, args), e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {

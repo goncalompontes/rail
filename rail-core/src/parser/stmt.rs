@@ -12,6 +12,7 @@ use crate::{
 };
 
 use super::expr::ident_parser;
+use super::util::braced;
 use super::{BoxedParser, Extra, MapExtra};
 
 // ── Block parser (expr-dependent, uses recursive for nested blocks) ─
@@ -41,15 +42,12 @@ where
                 },
             );
 
-        let nested_block = just(Token::LeftBrace)
-            .ignore_then(stmt.clone().repeated().collect::<Vec<_>>())
-            .then_ignore(just(Token::RightBrace))
-            .map_with(
-                |stmts, e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
-                    let arena = e.state().arena;
-                    Stmt::Block(Block::new(arena, arena.alloc_slice_clone(&stmts)))
-                },
-            );
+        let nested_block = braced(stmt.clone().repeated().collect::<Vec<_>>()).map_with(
+            |stmts, e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
+                let arena = e.state().arena;
+                Stmt::Block(Block::new(arena, arena.alloc_slice_clone(&stmts)))
+            },
+        );
 
         let expr_stmt = expr_parser
             .clone()
@@ -60,9 +58,7 @@ where
     })
     .boxed();
 
-    just(Token::LeftBrace)
-        .ignore_then(stmt_parser.repeated().collect::<Vec<_>>())
-        .then_ignore(just(Token::RightBrace))
+    braced(stmt_parser.repeated().collect::<Vec<_>>())
         .map_with(
             |stmts, e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
                 let arena = e.state().arena;

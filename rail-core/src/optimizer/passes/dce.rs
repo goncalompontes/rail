@@ -5,6 +5,7 @@
 use std::collections::HashSet;
 
 use crate::optimizer::mir::{Cfg, MirProgram, Op, TempId, Terminator, Value};
+use crate::optimizer::passes::visit::walk_op_operands;
 use crate::semantic::ir::ProcId;
 
 /// Remove instructions whose result is unused and have no side effects.
@@ -44,32 +45,11 @@ pub fn dce(cfg: &mut Cfg<'_>) -> bool {
 }
 
 fn collect_op_temps(op: &Op<'_>, temps: &mut HashSet<TempId>) {
-    match op {
-        Op::Binary { lhs, rhs, .. } => {
-            collect_value_temps(lhs, temps);
-            collect_value_temps(rhs, temps);
+    walk_op_operands(op, &mut |val| {
+        if let Value::Temp(id, _) = val {
+            temps.insert(*id);
         }
-        Op::Unary { operand, .. } => collect_value_temps(operand, temps),
-        Op::Copy(val) => collect_value_temps(val, temps),
-        Op::Call { args, .. } | Op::MakeComposite { args, .. } => {
-            for arg in args {
-                collect_value_temps(arg, temps);
-            }
-        }
-        Op::MethodCall { receiver, args, .. } => {
-            collect_value_temps(receiver, temps);
-            for arg in args {
-                collect_value_temps(arg, temps);
-            }
-        }
-        Op::Field { receiver, .. } => collect_value_temps(receiver, temps),
-    }
-}
-
-fn collect_value_temps(val: &Value<'_>, temps: &mut HashSet<TempId>) {
-    if let Value::Temp(id, _) = val {
-        temps.insert(*id);
-    }
+    });
 }
 
 /// Remove unreachable procs (not reachable from any entry point).
@@ -124,7 +104,7 @@ mod tests {
     use slotmap::SlotMap;
     use std::collections::HashMap;
 
-    /// Helper: create a fresh SlotMap for generating test ProcIds.
+    /// Helper: create a fresh `SlotMap` for generating test `ProcIds`.
     fn make_ids() -> slotmap::SlotMap<ProcId, ()> {
         slotmap::SlotMap::with_key()
     }
@@ -324,17 +304,16 @@ mod tests {
                 Terminator::Return(None),
             ),
         );
-        mir.proc_names.insert(main_id, crate::interner::intern("main"));
-        mir.procs.insert(
-            helper_id,
-            make_cfg(vec![], Terminator::Return(None)),
-        );
-        mir.proc_names.insert(helper_id, crate::interner::intern("helper"));
-        mir.procs.insert(
-            unused_id,
-            make_cfg(vec![], Terminator::Return(None)),
-        );
-        mir.proc_names.insert(unused_id, crate::interner::intern("unused"));
+        mir.proc_names
+            .insert(main_id, crate::interner::intern("main"));
+        mir.procs
+            .insert(helper_id, make_cfg(vec![], Terminator::Return(None)));
+        mir.proc_names
+            .insert(helper_id, crate::interner::intern("helper"));
+        mir.procs
+            .insert(unused_id, make_cfg(vec![], Terminator::Return(None)));
+        mir.proc_names
+            .insert(unused_id, crate::interner::intern("unused"));
 
         let call_graph = crate::optimizer::passes::CallGraph::build(&mir);
         assert!(dce_program(&mut mir, &call_graph));
@@ -355,11 +334,10 @@ mod tests {
         let main_id = ids.insert(());
 
         // "main" does not call anything, but should still be preserved
-        mir.procs.insert(
-            main_id,
-            make_cfg(vec![], Terminator::Return(None)),
-        );
-        mir.proc_names.insert(main_id, crate::interner::intern("main"));
+        mir.procs
+            .insert(main_id, make_cfg(vec![], Terminator::Return(None)));
+        mir.proc_names
+            .insert(main_id, crate::interner::intern("main"));
 
         let call_graph = crate::optimizer::passes::CallGraph::build(&mir);
         assert!(!dce_program(&mut mir, &call_graph));
@@ -404,21 +382,18 @@ mod tests {
 
         // "helper" is only called by startup (not in call graph procs),
         // but dce_program should scan startup blocks and treat it as an entry point.
-        mir.procs.insert(
-            main_id,
-            make_cfg(vec![], Terminator::Return(None)),
-        );
-        mir.proc_names.insert(main_id, crate::interner::intern("main"));
-        mir.procs.insert(
-            helper_id,
-            make_cfg(vec![], Terminator::Return(None)),
-        );
-        mir.proc_names.insert(helper_id, crate::interner::intern("helper"));
-        mir.procs.insert(
-            unused_id,
-            make_cfg(vec![], Terminator::Return(None)),
-        );
-        mir.proc_names.insert(unused_id, crate::interner::intern("unused"));
+        mir.procs
+            .insert(main_id, make_cfg(vec![], Terminator::Return(None)));
+        mir.proc_names
+            .insert(main_id, crate::interner::intern("main"));
+        mir.procs
+            .insert(helper_id, make_cfg(vec![], Terminator::Return(None)));
+        mir.proc_names
+            .insert(helper_id, crate::interner::intern("helper"));
+        mir.procs
+            .insert(unused_id, make_cfg(vec![], Terminator::Return(None)));
+        mir.proc_names
+            .insert(unused_id, crate::interner::intern("unused"));
 
         let call_graph = crate::optimizer::passes::CallGraph::build(&mir);
         assert!(dce_program(&mut mir, &call_graph));

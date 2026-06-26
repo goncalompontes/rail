@@ -9,6 +9,8 @@
 ## Phase 6b — Constant folding and optimization passes               ✅ done
 ## Phase 7 — Architecture audit and design improvements             ✅ done
 ## Phase 8 — Typed unique IDs after name resolution                 ✅ done
-## Phase 9 — EXRAIL codegen backend               🔜 next
-## Phase 10 — State machine registration           ⏳ planned
-## Phase 11 — railc CLI binary                     ⏳ planned
+## Phase 9 — GitHub repository setup files                          ✅ done
+## Phase 10 — Intrinsic annotation machinery       ✅ done
+## Phase 11 — MVP Stdlib + Pin type + Prelude      ✅ done
+## Phase 12 — TOML config + auto pin allocator     ✅ done
+## Phase 13 — Full codebase refactor               🔜 current

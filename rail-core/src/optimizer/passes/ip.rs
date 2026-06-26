@@ -83,7 +83,7 @@ mod tests {
         }
     }
 
-    /// Helper: create a fresh SlotMap for generating test ProcIds.
+    /// Helper: create a fresh `SlotMap` for generating test `ProcIds`.
     fn make_ids() -> slotmap::SlotMap<ProcId, ()> {
         slotmap::SlotMap::with_key()
     }
@@ -112,10 +112,7 @@ mod tests {
         let results = fold_constants_ip(&mir, &order);
 
         assert_eq!(results.len(), 1);
-        assert!(matches!(
-            results.get(&f_id),
-            Some(Some(Literal::Int(42)))
-        ));
+        assert!(matches!(results.get(&f_id), Some(Some(Literal::Int(42)))));
     }
 
     #[test]
@@ -154,10 +151,8 @@ mod tests {
             startup: None,
         };
         // Entry block returns None (no return value)
-        mir.procs.insert(
-            f_id,
-            make_cfg(vec![], Terminator::Return(None)),
-        );
+        mir.procs
+            .insert(f_id, make_cfg(vec![], Terminator::Return(None)));
 
         let order = vec![f_id];
         let results = fold_constants_ip(&mir, &order);
@@ -207,23 +202,15 @@ mod tests {
                 Terminator::Return(Some(Value::Const(Literal::Int(20)))),
             ),
         );
-        mir.procs.insert(
-            c_id,
-            make_cfg(vec![], Terminator::Return(None)),
-        );
+        mir.procs
+            .insert(c_id, make_cfg(vec![], Terminator::Return(None)));
 
         let order = vec![a_id, b_id, c_id];
         let results = fold_constants_ip(&mir, &order);
 
         assert_eq!(results.len(), 3);
-        assert!(matches!(
-            results.get(&a_id),
-            Some(Some(Literal::Int(10)))
-        ));
-        assert!(matches!(
-            results.get(&b_id),
-            Some(Some(Literal::Int(20)))
-        ));
+        assert!(matches!(results.get(&a_id), Some(Some(Literal::Int(10)))));
+        assert!(matches!(results.get(&b_id), Some(Some(Literal::Int(20)))));
         assert!(results.get(&c_id).unwrap().is_none());
     }
 

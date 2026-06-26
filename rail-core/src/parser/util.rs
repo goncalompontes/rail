@@ -1,0 +1,55 @@
+//! Shared combinator helpers for the parser module.
+//!
+//! These extract common patterns (braced blocks, parenthesized groups,
+//! comma-separated lists) so individual parser files stay focused on
+//! grammar-specific logic.
+
+use chumsky::{IterParser, Parser, input::ValueInput, primitive::just, span::SimpleSpan};
+
+use crate::lexer::Token;
+
+use super::{BoxedParser, Extra};
+
+/// Wrap a parser inside `{ ... }`.
+pub(super) fn braced<'tok, 'src, 'bump, I, O, P>(inner: P) -> BoxedParser<'tok, 'src, 'bump, I, O>
+where
+    P: Parser<'tok, I, O, Extra<'tok, 'src, 'bump>> + Clone + 'tok,
+    I: ValueInput<'tok, Token = Token<'src>, Span = SimpleSpan>,
+    'src: 'tok,
+    'bump: 'tok,
+{
+    inner
+        .delimited_by(just(Token::LeftBrace), just(Token::RightBrace))
+        .boxed()
+}
+
+/// Wrap a parser inside `( ... )`.
+pub(super) fn parenthesized<'tok, 'src, 'bump, I, O, P>(
+    inner: P,
+) -> BoxedParser<'tok, 'src, 'bump, I, O>
+where
+    P: Parser<'tok, I, O, Extra<'tok, 'src, 'bump>> + Clone + 'tok,
+    I: ValueInput<'tok, Token = Token<'src>, Span = SimpleSpan>,
+    'src: 'tok,
+    'bump: 'tok,
+{
+    inner
+        .delimited_by(just(Token::LeftParen), just(Token::RightParen))
+        .boxed()
+}
+
+/// Parse a comma-separated sequence and collect into a `Vec`.
+pub(super) fn comma_list<'tok, 'src, 'bump, I, O: 'tok, P>(
+    parser: P,
+) -> BoxedParser<'tok, 'src, 'bump, I, Vec<O>>
+where
+    P: Parser<'tok, I, O, Extra<'tok, 'src, 'bump>> + Clone + 'tok,
+    I: ValueInput<'tok, Token = Token<'src>, Span = SimpleSpan>,
+    'src: 'tok,
+    'bump: 'tok,
+{
+    parser
+        .separated_by(just(Token::Comma))
+        .collect::<Vec<_>>()
+        .boxed()
+}

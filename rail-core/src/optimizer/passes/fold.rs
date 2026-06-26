@@ -8,6 +8,9 @@ use std::collections::HashMap;
 use crate::ast::{BinaryOp, Literal, UnaryOp};
 use crate::optimizer::mir::{Cfg, Op, TempId, Value};
 
+// Re-export visitor utilities from `visit` for backward compatibility.
+pub use super::visit::*;
+
 /// Fold constant expressions within a basic block.
 /// Returns true if any instruction was modified.
 pub fn fold_constants(cfg: &mut Cfg<'_>) -> bool {
@@ -248,47 +251,16 @@ fn replace_value_temps<'tcx>(
     op: &mut Op<'tcx>,
     const_values: &HashMap<TempId, Value<'tcx>>,
 ) -> bool {
-    let mut changed = false;
-    match op {
-        Op::Binary { lhs, rhs, .. } => {
-            changed |= replace_in_value(lhs, const_values);
-            changed |= replace_in_value(rhs, const_values);
+    walk_op_operands_mut(op, &mut |val| {
+        if let Value::Temp(id, _) = val
+            && let Some(const_val) = const_values.get(id)
+        {
+            *val = const_val.clone();
+            true
+        } else {
+            false
         }
-        Op::Unary { operand, .. } => {
-            changed |= replace_in_value(operand, const_values);
-        }
-        Op::Copy(val) => {
-            changed |= replace_in_value(val, const_values);
-        }
-        Op::Call { args, .. } | Op::MakeComposite { args, .. } => {
-            for arg in args.iter_mut() {
-                changed |= replace_in_value(arg, const_values);
-            }
-        }
-        Op::MethodCall { receiver, args, .. } => {
-            changed |= replace_in_value(receiver, const_values);
-            for arg in args.iter_mut() {
-                changed |= replace_in_value(arg, const_values);
-            }
-        }
-        Op::Field { receiver, .. } => {
-            changed |= replace_in_value(receiver, const_values);
-        }
-    }
-    changed
-}
-
-fn replace_in_value<'tcx>(
-    val: &mut Value<'tcx>,
-    const_values: &HashMap<TempId, Value<'tcx>>,
-) -> bool {
-    if let Value::Temp(id, _) = val
-        && let Some(const_val) = const_values.get(id)
-    {
-        *val = const_val.clone();
-        return true;
-    }
-    false
+    })
 }
 
 /// Fold `MakeComposite` instructions where all arguments are constant.

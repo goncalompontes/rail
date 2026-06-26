@@ -1,13 +1,13 @@
-//! Mid-level Intermediate Representation (MIR).
+//! MIR lowering and verification logic.
 //!
-//! Defines the core MIR types used for compiler optimizations after
-//! HIR lowering and before code generation.
+//! Contains the HIR-to-MIR lowering pass ([`MirLower`]) and the MIR
+//! verification pass ([`MirVerify`]). MIR type definitions live in the
+//! [`super::types`] module and are re-exported from here for convenience.
 
 use std::collections::{HashMap, HashSet};
 
 use lasso::Spur;
 use slotmap::SlotMap;
-use slotmap::new_key_type;
 
 use crate::ast::{BinaryOp, Literal, UnaryOp};
 use crate::semantic::hir::{HirBlock, HirExpr, HirExprKind, HirItem, HirProgram, HirStmt};
@@ -16,135 +16,9 @@ use crate::semantic::type_check::{Ty, TyKind};
 
 use super::passes;
 
-/// A typed identifier for a temporary value in MIR.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct TempId(pub u32);
-
-/// A value that an instruction can operate on.
-#[derive(Debug, Clone)]
-pub enum Value<'tcx> {
-    /// A compile-time constant.
-    Const(Literal),
-    /// A reference to a previously defined temporary with its type.
-    Temp(TempId, Ty<'tcx>),
-}
-
-/// A MIR operation.
-#[derive(Debug, Clone)]
-pub enum Op<'tcx> {
-    /// `dst = lhs op rhs`
-    Binary {
-        op: BinaryOp,
-        lhs: Value<'tcx>,
-        rhs: Value<'tcx>,
-    },
-    /// `dst = op operand`
-    Unary { op: UnaryOp, operand: Value<'tcx> },
-    /// `dst = callee(args...)`
-    Call {
-        callee: ProcId,
-        args: Vec<Value<'tcx>>,
-    },
-    /// `dst = receiver.method(args...)`
-    MethodCall {
-        receiver: Value<'tcx>,
-        method: Spur,
-        args: Vec<Value<'tcx>>,
-    },
-    /// `dst = receiver.field`
-    Field { receiver: Value<'tcx>, name: Spur },
-    /// Copy a value (for paths/bindings).
-    Copy(Value<'tcx>),
-    /// Construct a composite value with positional arguments.
-    MakeComposite {
-        /// The composite type being constructed.
-        ty: Ty<'tcx>,
-        /// Arguments in positional order (must match the composite's field types).
-        args: Vec<Value<'tcx>>,
-    },
-}
-
-/// A single MIR instruction: computes `op` and stores the result in `dst`.
-#[derive(Debug, Clone)]
-pub struct Instruction<'tcx> {
-    pub dst: TempId,
-    pub op: Op<'tcx>,
-}
-
-/// How a basic block terminates.
-#[derive(Debug, Clone)]
-pub enum Terminator<'tcx> {
-    /// Return from the procedure, optionally carrying the return value.
-    Return(Option<Value<'tcx>>),
-    /// Unconditional jump to another block.
-    Jump(BlockId),
-    /// Conditional branch: if cond is true, go to `then_block`, else `else_block`.
-    Branch {
-        cond: TempId,
-        then_block: BlockId,
-        else_block: BlockId,
-    },
-}
-
-new_key_type! {
-    /// Key for identifying a basic block within a CFG.
-    pub struct BlockId;
-}
-
-/// A single basic block: a linear sequence of instructions followed by a terminator.
-#[derive(Debug, Clone)]
-pub struct BasicBlock<'tcx> {
-    pub instructions: Vec<Instruction<'tcx>>,
-    pub terminator: Terminator<'tcx>,
-}
-
-/// Control-flow graph for a single procedure.
-#[derive(Debug, Clone)]
-pub struct Cfg<'tcx> {
-    pub entry_block: BlockId,
-    pub blocks: slotmap::SlotMap<BlockId, BasicBlock<'tcx>>,
-    pub ret_ty: Option<Ty<'tcx>>,
-}
-
-/// The full MIR program: one `Cfg` per procedure, plus an optional startup CFG.
-#[derive(Debug, Clone)]
-pub struct MirProgram<'tcx> {
-    /// Map from typed `ProcId` to its CFG.
-    pub procs: HashMap<ProcId, Cfg<'tcx>>,
-    /// Map from `ProcId` to the procedure name (for display/debug and
-    /// entry-point detection).
-    pub proc_names: HashMap<ProcId, Spur>,
-    /// Optional startup CFG.
-    pub startup: Option<Cfg<'tcx>>,
-}
-
-/// Errors that can occur during MIR lowering.
-#[derive(Debug)]
-pub enum LowerError {
-    /// A name reference could not be resolved to a local binding.
-    UnresolvedName(Spur),
-    /// An indirect call (callee is not a direct path) was encountered.
-    IndirectCall,
-}
-
-impl std::fmt::Display for LowerError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            LowerError::UnresolvedName(name) => {
-                write!(
-                    f,
-                    "unresolved name `{}` in MIR lowering",
-                    crate::interner::resolve(*name)
-                )
-            }
-            LowerError::IndirectCall => {
-                write!(f, "indirect calls not supported in MIR lowering")
-            }
-        }
-    }
-}
-
-impl std::error::Error for LowerError {}
+// Re-export MIR types for backward compatibility with external callers
+// that import types via `crate::optimizer::mir::*`.
+pub use super::types::*;
 
 // ---------------------------------------------------------------------------
 // Lowering: HIR -> MIR
@@ -310,10 +184,7 @@ impl<'tcx> MirLower<'tcx> {
     }
 
     /// Lower a startup block body into a CFG.
-    fn lower_startup_block(
-        &mut self,
-        body: &HirBlock<'tcx>,
-    ) -> Result<Cfg<'tcx>, LowerError> {
+    fn lower_startup_block(&mut self, body: &HirBlock<'tcx>) -> Result<Cfg<'tcx>, LowerError> {
         let mut blocks: SlotMap<BlockId, BasicBlock<'tcx>> = SlotMap::with_key();
         let entry_block = blocks.insert(BasicBlock {
             instructions: vec![],
@@ -713,7 +584,7 @@ impl<'tcx> MirVerify<'tcx> {
                             if let Value::Temp(_, ty) = arg
                                 && matches!(*ty, TyKind::Unknown)
                             {
-                                errors.push(format!("block {:?}, instr dst={:?}: MakeComposite arg {} has Unknown type", block_id, instr.dst, i));
+                                errors.push(format!("block {block_id:?}, instr dst={:?}: MakeComposite arg {i} has Unknown type", instr.dst));
                             }
                         }
                     }
@@ -722,9 +593,9 @@ impl<'tcx> MirVerify<'tcx> {
                         let rhs_ty = Self::value_type(rhs);
                         if let (Some(lt), Some(rt)) = (lhs_ty, rhs_ty) {
                             if *lt != *rt {
-                                errors.push(format!("block {:?}, instr dst={:?}: Binary {:?} lhs type {:?} != rhs type {:?}", block_id, instr.dst, op, lt, rt));
+                                errors.push(format!("block {block_id:?}, instr dst={:?}: Binary {op:?} lhs type {lt:?} != rhs type {rt:?}", instr.dst));
                             }
-                            self.verify_binary_op(block_id, instr.dst, op, lt, &mut errors);
+                            Self::verify_binary_op(block_id, instr.dst, *op, lt, &mut errors);
                         }
                     }
                     Op::Unary { op, operand } => {
@@ -733,12 +604,12 @@ impl<'tcx> MirVerify<'tcx> {
                             match op {
                                 UnaryOp::Neg => {
                                     if !matches!(*ty, TyKind::Int | TyKind::Float) {
-                                        errors.push(format!("block {:?}, instr dst={:?}: Unary Neg requires Int or Float, got {:?}", block_id, instr.dst, ty));
+                                        errors.push(format!("block {block_id:?}, instr dst={:?}: Unary Neg requires Int or Float, got {ty:?}", instr.dst));
                                     }
                                 }
                                 UnaryOp::Not => {
                                     if !matches!(*ty, TyKind::Bool) {
-                                        errors.push(format!("block {:?}, instr dst={:?}: Unary Not requires Bool, got {:?}", block_id, instr.dst, ty));
+                                        errors.push(format!("block {block_id:?}, instr dst={:?}: Unary Not requires Bool, got {ty:?}", instr.dst));
                                     }
                                 }
                             }
@@ -750,8 +621,8 @@ impl<'tcx> MirVerify<'tcx> {
                                 && matches!(*ty, TyKind::Unknown)
                             {
                                 errors.push(format!(
-                                    "block {:?}, instr dst={:?}: Call arg {} has Unknown type",
-                                    block_id, instr.dst, i
+                                    "block {block_id:?}, instr dst={:?}: Call arg {i} has Unknown type",
+                                    instr.dst,
                                 ));
                             }
                         }
@@ -766,10 +637,9 @@ impl<'tcx> MirVerify<'tcx> {
 
     /// Verifies that a binary operation's operands have compatible types.
     fn verify_binary_op(
-        &self,
         block_id: BlockId,
         dst: TempId,
-        op: &BinaryOp,
+        op: BinaryOp,
         lt: &TyKind<'_>,
         errors: &mut Vec<String>,
     ) {
@@ -777,16 +647,14 @@ impl<'tcx> MirVerify<'tcx> {
             BinaryOp::And | BinaryOp::Or => {
                 if !matches!(*lt, TyKind::Bool) {
                     errors.push(format!(
-                        "block {:?}, instr dst={:?}: Binary {:?} requires Bool, got {:?}",
-                        block_id, dst, op, lt
+                        "block {block_id:?}, instr dst={dst:?}: Binary {op:?} requires Bool, got {lt:?}",
                     ));
                 }
             }
             BinaryOp::Add | BinaryOp::Sub => {
                 if !matches!(*lt, TyKind::Int | TyKind::Float) {
                     errors.push(format!(
-                        "block {:?}, instr dst={:?}: Binary {:?} requires Int or Float, got {:?}",
-                        block_id, dst, op, lt
+                        "block {block_id:?}, instr dst={dst:?}: Binary {op:?} requires Int or Float, got {lt:?}",
                     ));
                 }
             }
@@ -798,8 +666,7 @@ impl<'tcx> MirVerify<'tcx> {
             | BinaryOp::Ge => {
                 if !matches!(*lt, TyKind::Int | TyKind::Float | TyKind::Bool) {
                     errors.push(format!(
-                        "block {:?}, instr dst={:?}: Binary {:?} requires Int/Float/Bool, got {:?}",
-                        block_id, dst, op, lt
+                        "block {block_id:?}, instr dst={dst:?}: Binary {op:?} requires Int/Float/Bool, got {lt:?}",
                     ));
                 }
             }
@@ -926,11 +793,10 @@ mod tests {
 
     /// Find a `ProcId` by procedure name (for test assertions).
     fn find_proc(mir: &MirProgram<'static>, name: &str) -> ProcId {
-        *mir.proc_names
+        mir.proc_names
             .iter()
             .find(|(_, n)| crate::interner::resolve(**n) == name)
-            .map(|(id, _)| id)
-            .expect(&format!("proc '{name}' not found"))
+            .map_or_else(|| panic!("proc '{name}' not found"), |(id, _)| *id)
     }
 
     /// Parse, resolve, type-check, then lower to MIR.
@@ -1261,13 +1127,10 @@ mod tests {
     #[test]
     fn test_verify_no_unreachable_blocks() {
         let mir = lower_to_mir("proc f() -> Int { 42; }");
-        for (_id, cfg) in &mir.procs {
+        for cfg in mir.procs.values() {
             let verify = MirVerify::new();
             let errors = verify.verify(cfg);
-            assert!(
-                errors.is_empty(),
-                "proc verification failed: {errors:?}"
-            );
+            assert!(errors.is_empty(), "proc verification failed: {errors:?}");
         }
     }
 

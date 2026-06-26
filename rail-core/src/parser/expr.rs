@@ -17,6 +17,7 @@ use crate::{
 };
 
 use super::stmt::block_parser;
+use super::util::parenthesized;
 use super::{BoxedParser, Extra, MapExtra};
 use bumpalo::collections::Vec as BumpVec; // +alias
 
@@ -119,15 +120,12 @@ where
     'src: 'tok,
     'bump: 'tok,
 {
-    let group = just(Token::LeftParen)
-        .ignore_then(expr_parser.clone())
-        .then_ignore(just(Token::RightParen))
-        .map_with(
-            |inner, e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
-                let id = e.state().next_id();
-                ExprKind::paren(e.state().arena, e.span(), inner, id)
-            },
-        );
+    let group = parenthesized(expr_parser.clone()).map_with(
+        |inner, e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
+            let id = e.state().next_id();
+            ExprKind::paren(e.state().arena, e.span(), inner, id)
+        },
+    );
 
     let block = block_parser(expr_parser).map_with(|b, e| {
         let id = e.state().next_id();
@@ -170,7 +168,7 @@ where
 
     let method = just(Token::Dot)
         .ignore_then(ident.clone())
-        .then(
+        .then(parenthesized(
             empty()
                 .map_with(
                     |(), e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
@@ -184,27 +182,27 @@ where
                         v
                     },
                 )
-                .map(bumpalo::collections::Vec::into_bump_slice)
-                .delimited_by(just(Token::LeftParen), just(Token::RightParen)),
-        )
+                .map(bumpalo::collections::Vec::into_bump_slice),
+        ))
         .map(|(name, args)| Op::Right(Either::Left((name.name, args))));
 
-    let call = empty()
-        .map_with(
-            |(), e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
-                BumpVec::<Expr<'bump>>::new_in(e.state().arena)
-            },
-        )
-        .foldl_with(
-            expr_parser.clone().separated_by(just(Token::Comma)),
-            |mut v, arg, _| {
-                v.push(arg);
-                v
-            },
-        )
-        .map(bumpalo::collections::Vec::into_bump_slice)
-        .delimited_by(just(Token::LeftParen), just(Token::RightParen))
-        .map(|args| Op::Right(Either::Right(args)));
+    let call = parenthesized(
+        empty()
+            .map_with(
+                |(), e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
+                    BumpVec::<Expr<'bump>>::new_in(e.state().arena)
+                },
+            )
+            .foldl_with(
+                expr_parser.clone().separated_by(just(Token::Comma)),
+                |mut v, arg, _| {
+                    v.push(arg);
+                    v
+                },
+            )
+            .map(bumpalo::collections::Vec::into_bump_slice),
+    )
+    .map(|args| Op::Right(Either::Right(args)));
 
     atom.foldl_with(
         choice((field, method, call)).repeated(),

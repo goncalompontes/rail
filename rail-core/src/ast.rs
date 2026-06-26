@@ -33,6 +33,7 @@ pub struct Ident<S = SimpleSpan> {
 }
 
 impl<S> Ident<S> {
+    /// Creates a new identifier with the given interned name, source span, and node id.
     pub fn new(name: Spur, span: S, id: NodeId) -> Self {
         Ident { name, span, id }
     }
@@ -51,8 +52,6 @@ pub struct Expr<'bump, S = SimpleSpan> {
     pub span: S,
     pub id: NodeId,
 }
-
-impl<S> Expr<'_, S> {}
 
 /// compile-time literal values.
 ///
@@ -146,10 +145,12 @@ impl<'bump, S: Copy> ExprKind<'bump, S> {
 
     // -- one constructor per variant, all accepting a NodeId -------------
 
+    /// Creates a literal expression node.
     pub fn literal(arena: &'bump Bump, span: S, lit: Literal, id: NodeId) -> Expr<'bump, S> {
         Self::alloc(arena, ExprKind::Lit(lit), span, id)
     }
 
+    /// Creates a path expression node.
     pub fn path(
         arena: &'bump Bump,
         span: S,
@@ -159,6 +160,7 @@ impl<'bump, S: Copy> ExprKind<'bump, S> {
         Self::alloc(arena, ExprKind::Path(path), span, id)
     }
 
+    /// Creates a block expression node.
     pub fn block_expr(
         arena: &'bump Bump,
         span: S,
@@ -168,6 +170,7 @@ impl<'bump, S: Copy> ExprKind<'bump, S> {
         Self::alloc(arena, ExprKind::Block(block), span, id)
     }
 
+    /// Creates a unary operation expression node.
     pub fn unary(
         arena: &'bump Bump,
         span: S,
@@ -178,6 +181,7 @@ impl<'bump, S: Copy> ExprKind<'bump, S> {
         Self::alloc(arena, ExprKind::Unary { op, expr }, span, id)
     }
 
+    /// Creates a binary operation expression node.
     pub fn binary(
         arena: &'bump Bump,
         span: S,
@@ -189,6 +193,7 @@ impl<'bump, S: Copy> ExprKind<'bump, S> {
         Self::alloc(arena, ExprKind::Binary { lhs, rhs, op }, span, id)
     }
 
+    /// Creates an if-expression node.
     pub fn if_expr(
         arena: &'bump Bump,
         span: S,
@@ -200,10 +205,12 @@ impl<'bump, S: Copy> ExprKind<'bump, S> {
         Self::alloc(arena, ExprKind::If { cond, then, else_ }, span, id)
     }
 
+    /// Creates a parenthesized expression node.
     pub fn paren(arena: &'bump Bump, span: S, inner: Expr<'bump, S>, id: NodeId) -> Expr<'bump, S> {
         Self::alloc(arena, ExprKind::Paren(inner), span, id)
     }
 
+    /// Creates a field access expression node.
     pub fn field(
         arena: &'bump Bump,
         span: S,
@@ -214,6 +221,7 @@ impl<'bump, S: Copy> ExprKind<'bump, S> {
         Self::alloc(arena, ExprKind::Field { receiver, name }, span, id)
     }
 
+    /// Creates a function call expression node.
     pub fn call(
         arena: &'bump Bump,
         span: S,
@@ -224,6 +232,7 @@ impl<'bump, S: Copy> ExprKind<'bump, S> {
         Self::alloc(arena, ExprKind::Call { callee, args }, span, id)
     }
 
+    /// Creates a method call expression node.
     pub fn method_call(
         arena: &'bump Bump,
         span: S,
@@ -269,6 +278,7 @@ impl<S> PathIdent<'_, S> {
 }
 
 impl<'bump, S> PathIdent<'bump, S> {
+    /// Creates a new path identifier from segments, span, and node id.
     pub fn new(segments: &'bump [Ident<S>], span: S, id: NodeId) -> Self {
         PathIdent { segments, span, id }
     }
@@ -307,6 +317,7 @@ pub struct Block<'bump, S = SimpleSpan> {
 }
 
 impl<'bump, S> Block<'bump, S> {
+    /// Allocates a new block with the given statements into the arena.
     pub fn new(arena: &'bump Bump, stmts: &'bump [Stmt<'bump, S>]) -> &'bump Self {
         arena.alloc(Block { stmts })
     }
@@ -364,6 +375,7 @@ pub struct Type<'bump, S = SimpleSpan> {
 }
 
 impl<'bump, S> Type<'bump, S> {
+    /// Creates a new type reference from a path and node id.
     pub fn new(path: PathIdent<'bump, S>, id: NodeId) -> Self {
         Type { path, id }
     }
@@ -381,6 +393,7 @@ pub struct Param<'bump, S = SimpleSpan> {
 }
 
 impl<'bump, S> Param<'bump, S> {
+    /// Creates a new parameter from name, type annotation, and span.
     pub fn new(name: Ident<S>, ty: Type<'bump, S>, span: S) -> Self {
         Param { name, ty, span }
     }
@@ -402,6 +415,7 @@ pub struct ProcDef<'bump, S = SimpleSpan> {
 }
 
 impl<'bump, S> ProcDef<'bump, S> {
+    /// Allocates a new procedure definition into the arena.
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         arena: &'bump Bump,
@@ -436,6 +450,7 @@ pub struct CompositeDef<'bump, S = SimpleSpan> {
 }
 
 impl<'bump, S> CompositeDef<'bump, S> {
+    /// Allocates a new composite type definition into the arena.
     pub fn new(
         arena: &'bump Bump,
         name: Ident<S>,
@@ -466,6 +481,7 @@ pub struct CompositeField<'bump, S = SimpleSpan> {
 }
 
 impl<'bump, S> CompositeField<'bump, S> {
+    /// Creates a new composite field from name, type, and span.
     pub fn new(name: Ident<S>, ty: Type<'bump, S>, span: S) -> Self {
         CompositeField { name, ty, span }
     }
@@ -486,6 +502,7 @@ pub struct ActorDef<'bump, S = SimpleSpan> {
 }
 
 impl<'bump, S> ActorDef<'bump, S> {
+    /// Allocates a new actor (state machine) definition into the arena.
     pub fn new(arena: &'bump Bump, states: &'bump [ActorState<'bump, S>], span: S) -> &'bump Self {
         arena.alloc(ActorDef { states, span })
     }
@@ -505,6 +522,7 @@ pub struct ActorState<'bump, S = SimpleSpan> {
 }
 
 impl<'bump, S> ActorState<'bump, S> {
+    /// Creates a new actor state with the given name, transitions, and span.
     pub fn new(
         initial: bool,
         name: Ident<S>,
@@ -538,6 +556,7 @@ pub struct ActorTransition<'bump, S = SimpleSpan> {
 }
 
 impl<'bump, S> ActorTransition<'bump, S> {
+    /// Creates a new transition rule with target state, optional condition, and optional action.
     pub fn new(
         target: Ident<S>,
         condition: Option<Expr<'bump, S>>,
@@ -563,6 +582,7 @@ pub struct BindingDecl<'bump, S = SimpleSpan> {
 }
 
 impl<'bump, S> BindingDecl<'bump, S> {
+    /// Allocates a new binding declaration into the arena.
     pub fn new(
         arena: &'bump Bump,
         name: Ident<S>,
@@ -597,6 +617,7 @@ pub struct InitExpr<'bump, S = SimpleSpan> {
 }
 
 impl<'bump, S> InitExpr<'bump, S> {
+    /// Creates a new init expression from type, kind, and span.
     pub fn new(ty: Type<'bump, S>, kind: InitKind<'bump, S>, span: S) -> Self {
         InitExpr { ty, kind, span }
     }
@@ -620,6 +641,7 @@ pub struct FieldInit<'bump, S = SimpleSpan> {
 }
 
 impl<'bump, S> FieldInit<'bump, S> {
+    /// Creates a new field initializer from name, value, and span.
     pub fn new(name: Ident<S>, value: FieldValue<'bump, S>, span: S) -> Self {
         FieldInit { name, value, span }
     }
@@ -654,6 +676,7 @@ pub struct Program<'bump, S = SimpleSpan> {
 }
 
 impl<'bump, S> Program<'bump, S> {
+    /// Allocates a new program node with the given top-level items into the arena.
     pub fn new(arena: &'bump Bump, items: &'bump [ProgramItem<'bump, S>]) -> &'bump Self {
         arena.alloc(Program { items })
     }

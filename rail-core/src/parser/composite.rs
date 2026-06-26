@@ -14,6 +14,7 @@ use super::actor::actor_def_parser;
 use super::expr::ident_parser;
 use super::proc::proc_def_parser;
 use super::types::type_parser;
+use super::util::braced;
 use super::{BoxedParser, Extra, MapExtra};
 
 // ── Composite Field ──────────────────────────────────────
@@ -58,12 +59,9 @@ where
 
     just(Token::Composite)
         .ignore_then(ident_parser())
-        .then(
-            choice((field, member))
-                .repeated()
-                .collect::<Vec<_>>()
-                .delimited_by(just(Token::LeftBrace), just(Token::RightBrace)),
-        )
+        .then(braced(
+            choice((field, member)).repeated().collect::<Vec<_>>(),
+        ))
         .map_with(
             |(name, items), e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
                 let arena = e.state().arena;

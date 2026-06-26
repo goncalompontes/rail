@@ -119,7 +119,7 @@ pub enum Token<'src> {
     #[regex("[a-zA-Z_][a-zA-Z0-9_]*", |lex| lex.slice())]
     Ident(&'src str),
 
-    // Unrecognized input
+    // Unrecognized input — produced by [`logos`] when no pattern matches.
     Error,
 }
 
@@ -137,6 +137,10 @@ pub fn lex_to_vec(source: &str) -> Vec<(Token<'_>, SimpleSpan)> {
     lex(source).collect()
 }
 
+/// Creates a chumsky-compatible [`ValueInput`] token stream from source text.
+///
+/// This is the primary input for the parser. Internally it wraps [`lex`] in a
+/// chumsky [`Stream`] mapped to the full source range.
 #[must_use]
 pub fn token_stream(
     source: &str,
@@ -144,6 +148,7 @@ pub fn token_stream(
     Stream::from_iter(lex(source)).map((0..source.len()).into(), |(t, s): (_, _)| (t, s))
 }
 
+/// Human-readable display for tokens, used in error messages.
 impl fmt::Display for Token<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {

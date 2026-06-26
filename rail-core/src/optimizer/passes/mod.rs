@@ -7,6 +7,7 @@ pub mod cfg;
 pub mod dce;
 pub mod fold;
 pub mod ip;
+pub mod visit;
 
 pub use dce::*;
 pub use fold::*;
@@ -283,7 +284,7 @@ mod tests {
         }
     }
 
-    /// Helper: create a fresh SlotMap for generating test ProcIds.
+    /// Helper: create a fresh `SlotMap` for generating test `ProcIds`.
     fn make_ids() -> slotmap::SlotMap<ProcId, ()> {
         slotmap::SlotMap::with_key()
     }
@@ -328,41 +329,16 @@ mod tests {
         assert!(cg.calls.contains_key(&standalone_id));
 
         // main calls helper
-        assert!(
-            cg.calls
-                .get(&main_id)
-                .unwrap()
-                .contains(&helper_id)
-        );
+        assert!(cg.calls.get(&main_id).unwrap().contains(&helper_id));
         // helper calls nothing
-        assert!(
-            cg.calls
-                .get(&helper_id)
-                .unwrap()
-                .is_empty()
-        );
+        assert!(cg.calls.get(&helper_id).unwrap().is_empty());
         // standalone calls nothing
-        assert!(
-            cg.calls
-                .get(&standalone_id)
-                .unwrap()
-                .is_empty()
-        );
+        assert!(cg.calls.get(&standalone_id).unwrap().is_empty());
 
         // helper is called by main
-        assert!(
-            cg.called_by
-                .get(&helper_id)
-                .unwrap()
-                .contains(&main_id)
-        );
+        assert!(cg.called_by.get(&helper_id).unwrap().contains(&main_id));
         // main is not called by anyone
-        assert!(
-            cg.called_by
-                .get(&main_id)
-                .unwrap()
-                .is_empty()
-        );
+        assert!(cg.called_by.get(&main_id).unwrap().is_empty());
     }
 
     #[test]
@@ -387,29 +363,15 @@ mod tests {
             proc_names: HashMap::new(),
             startup: None,
         };
-        mir.procs.insert(
-            a_id,
-            make_cfg(vec![], Terminator::Return(None)),
-        );
-        mir.procs.insert(
-            b_id,
-            make_cfg(vec![], Terminator::Return(None)),
-        );
+        mir.procs
+            .insert(a_id, make_cfg(vec![], Terminator::Return(None)));
+        mir.procs
+            .insert(b_id, make_cfg(vec![], Terminator::Return(None)));
 
         let cg = CallGraph::build(&mir);
         assert_eq!(cg.calls.len(), 2);
-        assert!(
-            cg.calls
-                .get(&a_id)
-                .unwrap()
-                .is_empty()
-        );
-        assert!(
-            cg.calls
-                .get(&b_id)
-                .unwrap()
-                .is_empty()
-        );
+        assert!(cg.calls.get(&a_id).unwrap().is_empty());
+        assert!(cg.calls.get(&b_id).unwrap().is_empty());
     }
 
     #[test]
@@ -454,24 +416,9 @@ mod tests {
 
         let cg = CallGraph::build(&mir);
 
-        assert!(
-            cg.calls
-                .get(&a_id)
-                .unwrap()
-                .contains(&b_id)
-        );
-        assert!(
-            cg.calls
-                .get(&b_id)
-                .unwrap()
-                .contains(&c_id)
-        );
-        assert!(
-            cg.calls
-                .get(&c_id)
-                .unwrap()
-                .is_empty()
-        );
+        assert!(cg.calls.get(&a_id).unwrap().contains(&b_id));
+        assert!(cg.calls.get(&b_id).unwrap().contains(&c_id));
+        assert!(cg.calls.get(&c_id).unwrap().is_empty());
     }
 
     // ── Topological sort ─────────────────────────────────────────
@@ -798,7 +745,8 @@ mod tests {
                 Terminator::Return(None),
             ),
         );
-        mir.proc_names.insert(main_id, crate::interner::intern("main"));
+        mir.proc_names
+            .insert(main_id, crate::interner::intern("main"));
 
         let errors = optimize_program(&mut mir);
         assert!(errors.is_empty(), "expected no optimization errors");

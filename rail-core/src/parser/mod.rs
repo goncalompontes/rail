@@ -37,6 +37,8 @@ pub type BoxedParser<'tok, 'src, 'bump, I, O> =
     chumsky::Boxed<'tok, 'tok, I, O, Extra<'tok, 'src, 'bump>>;
 
 // sub-modules, one per grammar production:
+pub(super) mod util;
+
 pub mod expr;
 pub mod stmt;
 
