@@ -224,7 +224,7 @@ impl<'tcx> MirLower<'tcx> {
                 HirStmt::Block(nested) => {
                     last_val = self.lower_block(nested, cfg, current_block)?;
                 }
-                HirStmt::Binding { name, value } => {
+                HirStmt::Binding { name, value, .. } => {
                     let val = self.lower_expr(value, cfg, current_block)?;
                     let dst = self.alloc_temp();
                     cfg.blocks[*current_block].instructions.push(Instruction {
@@ -260,7 +260,7 @@ impl<'tcx> MirLower<'tcx> {
                     .locals
                     .get(name)
                     .copied()
-                    .ok_or(LowerError::UnresolvedName(*name))?;
+                    .ok_or(LowerError { kind: LowerErrorKind::UnresolvedName(*name), span: Some(expr.span) })?;
                 let dst = self.alloc_temp();
                 cfg.blocks[*current_block].instructions.push(Instruction {
                     dst,
@@ -309,7 +309,7 @@ impl<'tcx> MirLower<'tcx> {
             HirExprKind::Call { callee, args } => {
                 let callee_id = match &callee.kind {
                     HirExprKind::Path(DefKind::Proc(proc_id), _) => *proc_id,
-                    _ => return Err(LowerError::IndirectCall),
+                    _ => return Err(LowerError { kind: LowerErrorKind::IndirectCall, span: Some(callee.span) }),
                 };
                 let arg_vals: Vec<Value<'tcx>> = args
                     .iter()

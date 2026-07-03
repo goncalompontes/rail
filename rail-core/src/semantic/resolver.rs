@@ -159,6 +159,10 @@ impl<'bump> Resolver<'bump> {
                 _ => continue,
             };
 
+            let import_span = match import {
+                ImportDecl::Wildcard { span, .. } => *span,
+                ImportDecl::Selected { path, .. } => path.span,
+            };
             let rel_path = import.to_file_path().with_extension("rail");
             let full_path = source_dir.join(&rel_path);
 
@@ -166,6 +170,7 @@ impl<'bump> Resolver<'bump> {
             if loading.contains(&rel_path) {
                 self.errors.push(ResolutionError {
                     kind: ResolutionErrorKind::CircularImport(rel_path),
+                    span: import_span,
                 });
                 continue;
             }
@@ -179,7 +184,13 @@ impl<'bump> Resolver<'bump> {
 
             let imported_program = match parse_file(&full_path, arena) {
                 Ok(p) => p,
-                Err(e) => {
+                Err(mut e) => {
+                    // parse_file doesn't have access to source text,
+                    // so it uses 0..0 for its span. Replace it with
+                    // the actual import span if this is a ModuleNotFound error.
+                    if matches!(e.kind, ResolutionErrorKind::ModuleNotFound(_)) {
+                        e.span = import_span;
+                    }
                     self.errors.push(e);
                     // important: remove from loading even on error, so
                     // sibling imports in the same module don't get false
@@ -355,9 +366,14 @@ impl<'bump> Resolver<'bump> {
     /// otherwise we copy the export defs into the correct namespace rib.
     fn resolve_import(&mut self, import: &'bump ImportDecl<'bump>) {
         let rel_path = import.to_file_path().with_extension("rail");
+        let span = match import {
+            ImportDecl::Wildcard { span, .. } => *span,
+            ImportDecl::Selected { path, .. } => path.span,
+        };
         let Some(module_data) = self.modules.get(&rel_path) else {
             self.errors.push(ResolutionError {
                 kind: ResolutionErrorKind::ModuleNotFound(rel_path),
+                span,
             });
             return;
         };
@@ -378,6 +394,7 @@ impl<'bump> Resolver<'bump> {
                     } else {
                         self.errors.push(ResolutionError {
                             kind: ResolutionErrorKind::PrivateImport(name),
+                            span,
                         });
                     }
                 }
@@ -606,6 +623,7 @@ impl<'bump> Resolver<'bump> {
         } else {
             self.errors.push(ResolutionError {
                 kind: ResolutionErrorKind::UnresolvedName(name),
+                span: path.span,
             });
         }
     }
@@ -620,6 +638,7 @@ impl<'bump> Resolver<'bump> {
         } else {
             self.errors.push(ResolutionError {
                 kind: ResolutionErrorKind::UnresolvedName(name),
+                span: ty.path.span,
             });
         }
     }
@@ -631,6 +650,7 @@ impl<'bump> Resolver<'bump> {
         } else {
             self.errors.push(ResolutionError {
                 kind: ResolutionErrorKind::UnresolvedName(ident.name),
+                span: ident.span,
             });
         }
     }
@@ -642,6 +662,7 @@ impl<'bump> Resolver<'bump> {
         } else {
             self.errors.push(ResolutionError {
                 kind: ResolutionErrorKind::UnresolvedName(ident.name),
+                span: ident.span,
             });
         }
     }
@@ -805,5 +826,32 @@ mod tests {
             "expected ModuleNotFound, got {:?}",
             errors[0].kind
         );
+    }
+
+    #[test]
+    fn test_resolver_errors_carry_spans() {
+        // Unresolved name should carry a non-zero span
+        let (_, errors, _) = resolve_source("proc foo() { bar(); }");
+        assert!(!errors.is_empty(), "expected at least one error");
+        for err in &errors {
+            assert!(
+                err.span.start != 0 || err.span.end != 0,
+                "expected non-zero span, got {}..{}",
+                err.span.start,
+                err.span.end
+            );
+        }
+
+        // Missing import should also carry a non-zero span
+        let (_, errors2, _) = resolve_source("import foo");
+        assert!(!errors2.is_empty(), "expected at least one error from import");
+        for err in &errors2 {
+            assert!(
+                err.span.start != 0 || err.span.end != 0,
+                "expected non-zero span from import error, got {}..{}",
+                err.span.start,
+                err.span.end
+            );
+        }
     }
 }

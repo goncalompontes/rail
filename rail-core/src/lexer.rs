@@ -123,6 +123,28 @@ pub enum Token<'src> {
     Error,
 }
 
+/// Kinds of errors produced during lexing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LexErrorKind {
+    /// A character that does not match any token pattern.
+    InvalidCharacter,
+}
+
+impl fmt::Display for LexErrorKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            LexErrorKind::InvalidCharacter => write!(f, "invalid character"),
+        }
+    }
+}
+
+/// A lex error with its source location.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LexError {
+    pub span: SimpleSpan,
+    pub kind: LexErrorKind,
+}
+
 /// Lex source text into an iterator of spanned tokens.
 /// Unrecognized characters are mapped to `Token::Error` instead of failing.
 pub fn lex(source: &str) -> impl Iterator<Item = (Token<'_>, SimpleSpan)> + '_ {
@@ -135,6 +157,34 @@ pub fn lex(source: &str) -> impl Iterator<Item = (Token<'_>, SimpleSpan)> + '_ {
 #[must_use]
 pub fn lex_to_vec(source: &str) -> Vec<(Token<'_>, SimpleSpan)> {
     lex(source).collect()
+}
+
+/// Lex source text, returning an error if any token is unrecognized.
+///
+/// Unlike [`lex`] which silently maps unrecognized characters to
+/// `Token::Error`, this function returns a `Vec<LexError>` describing
+/// each invalid token and its source location.
+///
+/// # Errors
+///
+/// Returns `Err(Vec<LexError>)` if the source contains any unrecognized
+/// characters. Each `LexError` carries the span and kind of the
+/// unrecognized token.
+pub fn lex_with_errors(source: &str) -> Result<Vec<(Token<'_>, SimpleSpan)>, Vec<LexError>> {
+    let tokens: Vec<(Token<'_>, SimpleSpan)> = lex(source).collect();
+    let errors: Vec<LexError> = tokens
+        .iter()
+        .filter(|(token, _)| matches!(token, Token::Error))
+        .map(|(_, span)| LexError {
+            span: *span,
+            kind: LexErrorKind::InvalidCharacter,
+        })
+        .collect();
+    if errors.is_empty() {
+        Ok(tokens)
+    } else {
+        Err(errors)
+    }
 }
 
 /// Creates a chumsky-compatible [`ValueInput`] token stream from source text.
@@ -409,5 +459,77 @@ mod tests {
         } else {
             panic!("expected Ident token");
         }
+    }
+
+    // --- Phase 14: LexError type tests (RED phase) ---
+
+    #[test]
+    fn test_lex_error_kind_display() {
+        // LexErrorKind::InvalidCharacter should display as something meaningful
+        let kind = LexErrorKind::InvalidCharacter;
+        let display = format!("{kind}");
+        assert!(!display.is_empty(), "Display should produce a non-empty string");
+        assert_ne!(display, "InvalidCharacter", "Display should be human-readable, not just the variant name");
+    }
+
+    #[test]
+    fn test_lex_error_has_span_and_kind() {
+        let err = LexError {
+            span: (0..1).into(),
+            kind: LexErrorKind::InvalidCharacter,
+        };
+        assert_eq!(err.span, (0..1).into());
+        assert_eq!(err.kind, LexErrorKind::InvalidCharacter);
+    }
+
+    #[test]
+    fn test_lex_with_errors_returns_errors_on_bad_input() {
+        let result = lex_with_errors("@");
+        match result {
+            Err(errors) => {
+                assert_eq!(errors.len(), 1, "Should have exactly one error");
+                assert_eq!(errors[0].span, (0..1).into());
+                assert_eq!(errors[0].kind, LexErrorKind::InvalidCharacter);
+            }
+            Ok(_) => panic!("Expected Err for bad input '@', got Ok"),
+        }
+    }
+
+    #[test]
+    fn test_lex_with_errors_returns_ok_on_valid_input() {
+        let result = lex_with_errors("42");
+        match result {
+            Ok(tokens) => {
+                assert_eq!(tokens.len(), 1);
+                assert_eq!(tokens[0], (Token::Int(42), (0..2).into()));
+            }
+            Err(errors) => {
+                panic!("Expected Ok for valid input '42', got Err with {} errors", errors.len());
+            }
+        }
+    }
+
+    #[test]
+    fn test_lex_with_errors_multiple_errors() {
+        let result = lex_with_errors("@#$");
+        match result {
+            Err(errors) => {
+                assert_eq!(errors.len(), 3, "Should have exactly three errors");
+                assert_eq!(errors[0].span, (0..1).into());
+                assert_eq!(errors[0].kind, LexErrorKind::InvalidCharacter);
+                assert_eq!(errors[1].span, (1..2).into());
+                assert_eq!(errors[1].kind, LexErrorKind::InvalidCharacter);
+                assert_eq!(errors[2].span, (2..3).into());
+                assert_eq!(errors[2].kind, LexErrorKind::InvalidCharacter);
+            }
+            Ok(_) => panic!("Expected Err for bad input '@#$', got Ok"),
+        }
+    }
+
+    #[test]
+    fn test_lex_backward_compatible() {
+        // lex() should still work and return Token::Error for bad input
+        let tokens: Vec<_> = lex("@").collect();
+        assert_eq!(tokens, vec![(Token::Error, (0..1).into())]);
     }
 }

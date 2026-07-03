@@ -44,17 +44,30 @@ pub struct CompileOutput<'bump, 'tcx> {
 }
 
 /// a compilation error — typed per-phase.
+///
+/// Each variant carries a `Vec` of all errors from that phase, so clients
+/// can report every diagnostic to the user in a single pass.
 #[derive(Debug)]
 pub enum CompileError<'bump> {
-    Resolution(ResolutionError),
-    TypeCheck(TypeError<'bump>),
+    Resolution(Vec<ResolutionError>),
+    TypeCheck(Vec<TypeError<'bump>>),
 }
 
 impl fmt::Display for CompileError<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            CompileError::Resolution(e) => write!(f, "{e}"),
-            CompileError::TypeCheck(e) => write!(f, "{e}"),
+            CompileError::Resolution(errors) => {
+                for e in errors {
+                    writeln!(f, "{e}")?;
+                }
+                Ok(())
+            }
+            CompileError::TypeCheck(errors) => {
+                for e in errors {
+                    writeln!(f, "{e}")?;
+                }
+                Ok(())
+            }
         }
     }
 }
@@ -89,10 +102,6 @@ impl Session {
     ///
     /// # Errors
     /// Returns `CompileError` if parsing or resolution fails.
-    ///
-    /// # Panics
-    /// Panics if the error list is non-empty but contains no entries
-    /// (should never happen in practice).
     pub fn compile<'bump>(
         &mut self,
         source_dir: &Path,
@@ -101,15 +110,15 @@ impl Session {
         let main_path = source_dir.join("main.rail");
 
         // reuse the same parse_file helper that the resolver uses for imports.
-        let program =
-            resolution::parse_file(&main_path, arena).map_err(CompileError::Resolution)?;
+        let program = resolution::parse_file(&main_path, arena)
+            .map_err(|e| CompileError::Resolution(vec![e]))?;
 
         let mut resolver = Resolver::new();
         let (resolutions, mut modules, errors, typed_defs) =
             resolver.resolve(program, source_dir, arena);
 
         if !errors.is_empty() {
-            return Err(CompileError::Resolution(errors.into_iter().next().unwrap()));
+            return Err(CompileError::Resolution(errors));
         }
 
         // Insert main program into modules so the type checker can
@@ -127,9 +136,7 @@ impl Session {
         let type_checker = TypeChecker::new(&resolutions, &modules, arena, &typed_defs);
         let (type_errors, hir) = type_checker.check_program(program);
         if !type_errors.is_empty() {
-            return Err(CompileError::TypeCheck(
-                type_errors.into_iter().next().unwrap(),
-            ));
+            return Err(CompileError::TypeCheck(type_errors));
         }
 
         Ok(CompileOutput {

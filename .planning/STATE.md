@@ -109,7 +109,25 @@
 - **steps_pending:** []
 - **last_action:** "Phase 13 verified — all checks passed: 253 tests, build clean, clippy clean, 0 CVEs"
 
+## Phase 14
+- **status:** planned
+- **feature:** "Improve diagnostic quality — thread spans and context through all compiler stages"
+- **plan_file:** .planning/phases/phase-14/PLAN.md
+- **plan_confirmed:** true
+- **last_updated:** 2026-06-26T20:10:00Z
+- **last_action:** "Plan confirmed — 9 waves, 4 decisions traced"
+- **next_action:** "Run /fd-execute to begin Wave 1: Lexer error type"
+
 ## Session History
+- 2026-07-03T00:05:00.599Z — All 9 waves complete — diagnostic quality improved across all compiler stages
+- 2026-07-02T23:37:08.746Z — Waves 5+6 complete: HIR span fields added, MIR lowering spans added
+- 2026-07-02T23:11:13.766Z — Wave 4 complete: Fixed all 17 zero-span sites in checker.rs
+- 2026-07-02T23:06:11.994Z — Wave 3 complete: Resolution Spans with span on ResolutionError
+- 2026-07-02T22:51:58.421Z — Wave 2 complete: Parser Error Boundary with span passthrough
+- 2026-07-02T22:39:28.901Z — Wave 1 complete: Lexer Error Type with LexError, LexErrorKind, lex_with_errors()
+- 2026-06-26T20:10:00Z — Plan confirmed — 9 waves, 4 decisions (D-01 through D-04)
+- 2026-06-26T20:10:00Z — Discussion complete — 4 decisions captured (D-01 through D-04)
+- 2026-06-26T20:10:00Z — Feature defined: Improve diagnostic quality (Phase 14)
 - 2026-06-26T20:10:00Z — Phase 13 verified — 253 tests pass, build clean, clippy clean, 0 CVEs
 - 2026-06-26T20:10:00Z — Checkpoint saved — STATE.md and ROADMAP.md cleaned up. Working tree clean at d6f44cc.
 - 2026-06-26T19:54:00Z — Checkpoint saved — session reverted to HEAD (d6f44cc). 252 tests pass. Phase 13 refactor aborted after stash conflicts.
@@ -202,3 +220,8 @@ design_override: true
 design_override_reason: "Documentation checkpoint only — not a UI task"
 plan_confirmed: true
 confirmed_at: 2026-06-26T20:10:00Z
+plan_file: /home/pontes/rail/.planning/phases/phase-14/PLAN.md
+status: complete
+last_action: "All 9 waves complete — diagnostic quality improved across all compiler stages"
+steps_complete: [1, 2, 3, 4, 5, 6, 7, 8, 9]
+steps_pending: []

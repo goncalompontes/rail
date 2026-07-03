@@ -36,6 +36,8 @@
 
 /// AST type definitions (arena-allocated).
 pub mod ast;
+/// Lightweight diagnostic types that bridge compiler errors and CLI rendering.
+pub mod diagnostic;
 /// Global string interner backed by [`lasso`].
 pub mod interner;
 /// Tokenizer and lexer.

@@ -16,7 +16,7 @@ use super::type_builder::Ty;
 // ── Error types ─────────────────────────────────────────────
 
 /// A single type error found during type checking.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct TypeError<'tcx> {
     pub kind: TypeErrorKind<'tcx>,
     pub span: SimpleSpan,
@@ -125,7 +125,7 @@ impl fmt::Display for TypeError<'_> {
 impl std::error::Error for TypeError<'_> {}
 
 /// The specific kind of type error.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub enum TypeErrorKind<'tcx> {
     /// Expected one type but found another.
     TypeMismatch { expected: Ty<'tcx>, found: Ty<'tcx> },

@@ -1,178 +1,272 @@
-# Plan: Full codebase refactor
+# Plan: NodeId / TempId newtype encapsulation (Phase 13a)
 
-**Phase:** 13
-**Created:** 2026-06-26T20:10:00Z
-**Status:** confirmed
+**Phase:** 13 (sub-phase a)
+**Created:** 2026-06-26T20:54:00Z
+**Status:** planned
+**Parent:** Phase 13 — Full codebase refactor
 
-## Decision Trace
+## Overview
 
-| D-ID | Topic | Plan Coverage |
-|------|-------|---------------|
-| D-01 | Scope | Waves 1-9 apply all 7 priority areas per module |
-| D-02 | Priority Order | 9 waves ordered highest-complexity-first |
-| D-03 | Acceptance Criteria | 7 gates applied after each wave |
-| D-04 | Out of Scope | Boundaries documented in Constraints section |
-| D-05 | Risks | Mitigations embedded in task execution order |
+Encapsulate the inner `u32` field of `NodeId` and `TempId` to comply with Rust API Guidelines C-NEWTYPE and C-STRUCT-PRIVATE. Both types are currently `pub struct Foo(pub u32)` — the `pub` inner field means any code can construct arbitrary values, defeating the type-safety purpose of the newtype. This change makes the inner field private and provides controlled constructors/accessors.
 
-## Execution Strategy
+## API Guidelines References
 
-- Module-by-module: each wave completes all 7 priority areas for one module before moving on
-- Incremental: compile and test after each function extraction step
-- Commit after each verified wave
-- Highest-complexity-first: type_check.rs first (biggest win, highest risk)
+| Code | Guideline | Check |
+|------|-----------|-------|
+| C-NEWTYPE | Newtypes provide static distinctions (`struct NodeId(u32)` vs raw `u32`) | Already partially met — fields are `pub` though |
+| C-STRUCT-PRIVATE | Structs have private fields, use getters/setters | **This is the fix** — make fields private |
+| C-CUSTOM-TYPE | Args use custom types not bare primitives | Already met — NodeId/TempId used in signatures |
+| C-CTOR | Constructors are static inherent methods (`new()`, `from_*()`) | Add `from_u32()` |
+| C-DEBUG | All public types implement `Debug` | Already met on both types |
+| C-CONV | Ad-hoc conversions use `as_` prefix for cheap access | Add `as_u32()` accessor |
 
-## Waves
+## Constraint (inherited from Phase 13 D-04)
 
-### Wave 1: semantic/type_check.rs (1968 lines)
+> No behavior changes — this is pure encapsulation. Internal construction via `NodeIdGen::next()` and `MirLower::alloc_temp()` should continue to produce values identically. Test assertions on specific numeric values should continue to compile once rewritten to use `from_u32()`.
 
-**Target:** type_check.rs → split into submodules under semantic/
-**Trace:** D-01 (decomposition), D-02 (highest complexity first)
+## Files Changed
 
-1.1 Audit: Identify cohesive function groups (TypeChecker struct, unification, TyKind construction, tests)
-1.2 Extract TypeChecker struct + methods → `semantic/checker.rs` — verify: cargo build && cargo test
-1.3 Extract unification logic → `semantic/unify.rs` — verify: cargo build && cargo test
-1.4 Extract TyKind/type construction → `semantic/type_builder.rs` — verify: cargo build && cargo test
-1.5 Apply naming improvements in extracted files — verify: cargo build
-1.6 Apply code deduplication — extract repeated patterns — verify: cargo build && cargo test
-1.7 Centralize TypeCheckError variants if scattered — verify: cargo build
-1.8 Public API audit + rustdoc on new pub items — verify: cargo build && cargo test
-1.9 Verify wave acceptance criteria (all 7 gates) — verify: cargo build && cargo test && cargo clippy
-1.10 Commit: `refactor(semantic): split type_check.rs into checker, unify, type_builder submodules`
+| File | Change |
+|------|--------|
+| `rail-core/src/parser/mod.rs` | NodeId definition: `pub u32` → `u32`; add `from_u32()` + `as_u32()` |
+| `rail-core/src/optimizer/types.rs` | TempId definition: `pub u32` → `u32`; add `from_u32()` + `as_u32()` |
+| `rail-core/src/optimizer/mir.rs` | `TempId(id)` → `TempId::from_u32(id)` in `alloc_temp()`; all test `TempId(N)` → `TempId::from_u32(N)` |
+| `rail-core/src/optimizer/passes/mod.rs` | Test `TempId(N)` → `TempId::from_u32(N)` |
+| `rail-core/src/optimizer/passes/dce.rs` | Test `TempId(N)` → `TempId::from_u32(N)` |
+| `rail-core/src/optimizer/passes/fold.rs` | Test `TempId(N)` → `TempId::from_u32(N)` |
+| `rail-core/src/optimizer/passes/ip.rs` | Test `TempId(N)` → `TempId::from_u32(N)` |
+| `rail-core/src/optimizer/passes/cfg.rs` | Test `TempId(N)` → `TempId::from_u32(N)` |
+| `rail-core/src/pretty/mod.rs` | `crate::parser::NodeId(0)` → `NodeId::from_u32(0)` in test helper `nid()` |
 
-### Wave 2: semantic/resolution.rs (957 lines)
+---
 
-**Target:** resolution.rs → split into submodules under semantic/
-**Trace:** D-02 (adjacent to type_check — do immediately after)
+## Wave 1 — Encapsulate NodeId
 
-2.1 Audit: Identify cohesive groups (scopes, import resolution, module loading, tests)
-2.2 Extract rib stack / scope management → `semantic/scope.rs` — verify: cargo build && cargo test
-2.3 Extract import resolution → `semantic/import_resolver.rs` — verify: cargo build && cargo test
-2.4 Extract module loading → `semantic/module_loader.rs` — verify: cargo build && cargo test
-2.5 Rename ambiguous identifiers — verify: cargo build
-2.6 Consolidate duplicated scope traversal patterns — verify: cargo build && cargo test
-2.7 Centralize ResolutionError variants — verify: cargo build
-2.8 Public API audit + rustdoc — verify: cargo build && cargo test
-2.9 Verify wave acceptance criteria (7 gates) — verify: cargo build && cargo test && cargo clippy
-2.10 Commit: `refactor(semantic): split resolution.rs into scope, import_resolver, module_loader`
+### Step 1.1 — Add NodeId methods + make field private
 
-### Wave 3: optimizer/mir.rs (1535 lines)
+**File:** `rail-core/src/parser/mod.rs:59-60`
 
-**Target:** separate MIR types from lowering logic
-**Trace:** D-02 (self-contained module)
+Change:
+```rust
+pub struct NodeId(pub u32);
+```
+to:
+```rust
+pub struct NodeId(u32);
+```
 
-3.1 Audit: Separate MIR type defs (Cfg, BasicBlock, Instruction, Terminator, Value, TempId) from lowering
-3.2 Extract MIR type definitions → `optimizer/types.rs` — verify: cargo build && cargo test
-3.3 Rename remaining mir.rs to focus on lowering — verify: cargo build
-3.4 Apply naming cleanup in MIR types and lowering — verify: cargo build
-3.5 Consolidate duplicate instruction construction patterns — verify: cargo build && cargo test
-3.6 Error type consolidation — verify: cargo build
-3.7 Public API audit + rustdoc — verify: cargo build && cargo test
-3.8 Verify wave acceptance criteria (7 gates) — verify: cargo build && cargo test && cargo clippy
-3.9 Commit: `refactor(optimizer): split MIR types from lowering into types.rs`
+Add after the struct definition:
+```rust
+impl NodeId {
+    /// Create a `NodeId` from a raw `u32` value.
+    ///
+    /// In production code, prefer [`NodeIdGen::next`] to ensure uniqueness.
+    /// This constructor exists for test code and controlled migration paths.
+    #[must_use]
+    pub const fn from_u32(v: u32) -> Self {
+        Self(v)
+    }
 
-### Wave 4: optimizer/passes/ (fold.rs 1203 + 4 other files)
+    /// Return the underlying `u32` value.
+    #[must_use]
+    pub const fn as_u32(self) -> u32 {
+        self.0
+    }
+}
+```
 
-**Target:** fold.rs, mod.rs, cfg.rs, dce.rs, ip.rs
-**Trace:** D-05 (dead code check)
+**Verify:** `cargo build -p rail-core` — should fail, because `NodeIdGen::next()` constructs `NodeId(id)` directly.
 
-4.1 Check fold.rs for dead code — run clippy dead_code lint (flag for user, do NOT remove silently)
-4.2 Audit fold.rs: separate fold/visit trait infra from operations
-4.3 Extract visit traits → `optimizer/visit.rs` — verify: cargo build && cargo test
-4.4 Apply naming and deduplication across passes/ — verify: cargo build && cargo test
-4.5 Consolidate common pass iteration patterns — verify: cargo build && cargo test
-4.6 Public API audit + rustdoc — verify: cargo build && cargo test
-4.7 Verify wave acceptance criteria (7 gates) — verify: cargo build && cargo test && cargo clippy
-4.8 Commit: `refactor(optimizer): split passes/ — extract visit traits, clean up fold.rs`
+### Step 1.2 — Fix `NodeIdGen::next()` to use `from_u32`
 
-### Wave 5: pretty.rs (1360 lines)
+**File:** `rail-core/src/parser/mod.rs:88`
 
-**Target:** pretty.rs → split into pretty/ module
-**Trace:** D-02 (low risk, pure formatting)
+Change:
+```rust
+NodeId(id)
+```
+to:
+```rust
+NodeId::from_u32(id)
+```
 
-5.1 Audit: split by AST node category (expressions, statements, procedures, composites, imports)
-5.2 Extract expression formatting → `pretty/expr.rs` — verify: cargo build && cargo test
-5.3 Extract statement formatting → `pretty/stmt.rs` — verify: cargo build && cargo test
-5.4 Extract procedure/composite formatting → `pretty/decl.rs` — verify: cargo build && cargo test
-5.5 Keep program dispatch + shared helpers → `pretty/mod.rs` — verify: cargo build && cargo test
-5.6 Apply naming + deduplication — verify: cargo build && cargo test
-5.7 Public API audit + rustdoc — verify: cargo build && cargo test
-5.8 Verify wave acceptance criteria (7 gates) — verify: cargo build && cargo test && cargo clippy
-5.9 Commit: `refactor: split pretty.rs into pretty/ module by AST category`
+**Verify:** `cargo build -p rail-core` — should pass.
 
-### Wave 6: parser/ (10 files, ~1582 lines)
+### Step 1.3 — Fix test helper `nid()` in pretty/mod.rs
 
-**Target:** parser/mod.rs, actor.rs, binding.rs, composite.rs, expr.rs, import.rs, proc.rs, program.rs, startup.rs, stmt.rs, types.rs
-**Trace:** D-02 (already well-structured)
+**File:** `rail-core/src/pretty/mod.rs:105-107`
 
-6.1 Apply naming review across parser/ files — verify: cargo build
-6.2 Deduplicate common combinator patterns → parser/util.rs — verify: cargo build && cargo test
-6.3 Consolidate free-standing parser functions — verify: cargo build && cargo test
-6.4 Public API audit + rustdoc — verify: cargo build && cargo test
-6.5 Verify wave acceptance criteria (7 gates) — verify: cargo build && cargo test && cargo clippy
-6.6 Commit: `refactor(parser): naming cleanup, deduplicate combinator patterns, add util.rs`
+Change:
+```rust
+fn nid() -> crate::parser::NodeId {
+    crate::parser::NodeId(0)
+}
+```
+to:
+```rust
+fn nid() -> crate::parser::NodeId {
+    crate::parser::NodeId::from_u32(0)
+}
+```
 
-### Wave 7: ast.rs (660 lines)
+**Verify:** `cargo build -p rail-core && cargo test -p rail-core` — all tests pass.
 
-**Target:** ast.rs
-**Trace:** D-02 (foundational but stable)
+### Step 1.4 — Full verification
 
-7.1 Review AST type definitions for naming clarity — verify: cargo build
-7.2 Extract Display/Debug impls if >100 lines — otherwise skip — verify: cargo build && cargo test
-7.3 Consolidate duplicated type annotation patterns — verify: cargo build && cargo test
-7.4 Public API audit + rustdoc — verify: cargo build && cargo test
-7.5 Verify wave acceptance criteria (7 gates) — verify: cargo build && cargo test && cargo clippy
-7.6 Commit: `refactor(ast): naming cleanup, optional Debug/Display extraction`
+```bash
+cargo build && cargo test && cargo clippy -- -D warnings
+```
 
-### Wave 8: lexer.rs (408 lines)
+---
 
-**Target:** lexer.rs
-**Trace:** D-02 (relatively clean)
+## Wave 2 — Encapsulate TempId
 
-8.1 Apply naming improvements to Token variants and lexer functions — verify: cargo build
-8.2 Consolidate related token pattern helpers — verify: cargo build && cargo test
-8.3 Public API audit + rustdoc — verify: cargo build && cargo test
-8.4 Verify wave acceptance criteria (7 gates) — verify: cargo build && cargo test && cargo clippy
-8.5 Commit: `refactor(lexer): naming cleanup, pattern consolidation`
+### Step 2.1 — Add TempId methods + make field private
 
-### Wave 9: interner.rs + lib.rs + unit.rs (small files)
+**File:** `rail-core/src/optimizer/types.rs:17-18`
 
-**Target:** interner.rs (12 lines), lib.rs, unit.rs (8 lines)
-**Trace:** D-02 (quick wins)
+Change:
+```rust
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct TempId(pub u32);
+```
+to:
+```rust
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct TempId(u32);
+```
 
-9.1 Review lib.rs module declarations — add doc comments — verify: cargo build
-9.2 Review interner.rs naming — verify: cargo build && cargo test
-9.3 Public API audit + rustdoc for all 3 files — verify: cargo build && cargo test
-9.4 Verify wave acceptance criteria (7 gates) — full cargo test && cargo clippy
-9.5 Commit: `refactor: final cleanup — lib.rs docs, interner naming, unit tidy`
+Add after the struct definition (before `Value`):
+```rust
+impl TempId {
+    /// Create a `TempId` from a raw `u32` value.
+    ///
+    /// In production code, prefer [`super::mir::MirLower::alloc_temp`] or
+    /// equivalent to ensure uniqueness. This constructor exists for test
+    /// code and controlled migration paths.
+    #[must_use]
+    pub const fn from_u32(v: u32) -> Self {
+        Self(v)
+    }
 
-## Constraints (from D-04)
+    /// Return the underlying `u32` value.
+    #[must_use]
+    pub const fn as_u32(self) -> u32 {
+        self.0
+    }
+}
+```
 
-- No behavior changes
-- No architecture redesign of pipeline stages
-- No new features
-- No dependency changes in Cargo.toml
-- No module renaming in lib.rs (internal submodule rearrangement OK)
-- No test restructuring (inline tests stay inline; move WITH extracted functions)
-- No railc CLI changes
-- Perf improvements accepted as bonus side effect
+**Verify:** `cargo build -p rail-core` — should fail due to direct `TempId(id)` constructions.
 
-## Risk Mitigations (from D-05)
+### Step 2.2 — Fix production code in mir.rs
+
+**File:** `rail-core/src/optimizer/mir.rs:63`
+
+Change:
+```rust
+TempId(id)
+```
+to:
+```rust
+TempId::from_u32(id)
+```
+
+**Verify:** `cargo build -p rail-core` — should reduce failures but still fail in test code.
+
+### Step 2.3 — Fix TempId constructions in test code
+
+Apply `TempId(N)` → `TempId::from_u32(N)` replacement in these files:
+
+| File | Count | Lines (approx) |
+|------|-------|----------------|
+| `rail-core/src/optimizer/mir.rs` | ~21 sites | 1164-1346 |
+| `rail-core/src/optimizer/passes/mod.rs` | ~8 sites | 310, 393, 403, 630, 638, 681, 692, 738 |
+| `rail-core/src/optimizer/passes/dce.rs` | ~14 sites | 138, 142, 162, 166, 195, 202, 229, 257, 264, 298, 373, 413, 424, 428 |
+| `rail-core/src/optimizer/passes/fold.rs` | ~46 sites | 319-1150 (scattered in test blocks) |
+| `rail-core/src/optimizer/passes/ip.rs` | ~4 sites | 226, 251, 278, 285 |
+| `rail-core/src/optimizer/passes/cfg.rs` | ~7 sites | 156, 160, 191, 195, 227, 252, 268, 294, 363 |
+
+**Approach:** Use `replaceAll` where `TempId(0)` occurs; also handle `TempId(1)`, `TempId(2)`, `TempId(99)`, `TempId(999)` separately.
+
+Note: `Value::Temp(TempId(0), ...)` patterns (11 sites across mir.rs and fold.rs) must also be updated — they are nested constructions inside `Value::Temp()`.
+
+Note: Comments containing `TempId(N)` references (e.g. `// TempId(0) is defined but never used`) should be left as-is since they are prose references to the concept, not code.
+
+**Verify after each file:**
+```bash
+cargo build -p rail-core 2>&1 | head -30
+```
+This shows remaining errors. Continue until no build errors remain.
+
+### Step 2.4 — Full verification
+
+```bash
+cargo build && cargo test && cargo clippy -- -D warnings
+```
+
+---
+
+## Wave 3 — Final Verification & Commit
+
+### Step 3.1 — Verify all gates
+
+```bash
+cargo build               # zero warnings
+cargo test                # all 252+ tests passing
+cargo clippy --all-targets -- -D warnings  # zero warnings
+cargo build --release     # zero warnings
+```
+
+### Step 3.2 — Final review
+
+- Confirm no `pub u32` remains on either `NodeId` or `TempId`
+- Confirm no direct `NodeId(x)` or `TempId(x)` construction remains in non-comment code:
+  ```bash
+  grep -rn 'NodeId([0-9]' rail-core/src/ | grep -v '//.*NodeId'
+  grep -rn 'TempId([0-9]' rail-core/src/ | grep -v '//.*TempId'
+  ```
+- Confirm `as_u32()` is not needed by any existing code (it was added defensively for future use)
+
+### Step 3.3 — Commit
+
+```
+refactor: encapsulate NodeId and TempId as opaque newtypes
+
+Makes the inner u32 field private on both types (C-STRUCT-PRIVATE),
+adding `from_u32()` constructors and `as_u32()` accessors. All
+direct tuple constructions in production and test code are migrated
+to the new constructors.
+
+Closes C-NEWTYPE compliance for NodeId and TempId.
+```
+
+---
+
+## Test Plan
+
+Only existing tests need to pass — no new functionality is added, so no new tests are needed.
+
+| Verification | Command |
+|-------------|---------|
+| Build | `cargo build` |
+| Tests | `cargo test` |
+| Lint | `cargo clippy --all-targets -- -D warnings` |
+| Release | `cargo build --release` |
+| No direct constructions | `grep -rnE '\b(NodeId|TempId)\([0-9]' rail-core/src/ \| grep -v '//'` |
+
+## Rollback
+
+This is a pure refactor with zero behavior change. If issues arise:
+1. `git checkout -- rail-core/src/parser/mod.rs rail-core/src/optimizer/types.rs rail-core/src/optimizer/mir.rs rail-core/src/optimizer/passes/*.rs rail-core/src/pretty/mod.rs`
+2. Revert: `git revert HEAD`
+
+The change is entirely within `rail-core/` so no external consumers are affected.
+
+## Risk Mitigations
 
 | Risk | Mitigation |
 |------|-----------|
-| type_check.rs splitting breaks compile | Extract one group at a time, compile after each extraction |
-| Inline tests break when functions move | Move test blocks alongside extracted functions |
-| Naming changes cause cascade failures | Rename first, compile across entire crate, then restructure |
-| Merge conflicts from interrupted work | Commit after each verified wave |
-| Dead code in fold.rs | Run clippy dead_code lint, flag for user decision |
-
-## Verification (7 gates from D-03)
-
-After each wave, verify:
-1. `cargo build` — zero warnings
-2. `cargo test` — all 252+ tests passing
-3. `cargo clippy --all-targets -- -D warnings` — zero warnings
-4. `cargo build --release` — zero warnings
-5. No file exceeds 800 lines (target 200-400)
-6. No new pub items added (helpers stay pub(crate) or private)
-7. Rustdoc on all new pub items
+| Missed TempId construction in deep test code | Verify with grep after each file; final grep confirms zero |
+| Comment text containing `TempId(N)` accidentally modified | Target only exact `TempId(N)` pattern outside strings/comments; use `replaceAll` carefully per unique digit value |
+| NodeId/TempId used as field access `.0` somewhere | No `.0` access found in codebase search — verified during exploration |

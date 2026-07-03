@@ -11,8 +11,10 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 use bumpalo::Bump;
-use chumsky::span::{SimpleSpan, Span};
+
 use lasso::Spur;
+
+use chumsky::span::{SimpleSpan, Span};
 
 use crate::{
     ast::{
@@ -264,7 +266,7 @@ impl<'bump, 'tcx> TypeChecker<'bump, 'tcx> {
                             expected,
                             found: body_ty,
                         },
-                        span: SimpleSpan::new((), 0..0),
+                        span: proc.name.span,
                     });
                 }
             }
@@ -275,7 +277,7 @@ impl<'bump, 'tcx> TypeChecker<'bump, 'tcx> {
                             proc_name: proc.name.name,
                             found: body_ty,
                         },
-                        span: SimpleSpan::new((), 0..0),
+                        span: proc.name.span,
                     });
                 }
             }
@@ -340,7 +342,7 @@ impl<'bump, 'tcx> TypeChecker<'bump, 'tcx> {
         if self.resolutions.get(&name_id).is_none() {
             self.errors.push(TypeError {
                 kind: TypeErrorKind::UnknownTypeName { name },
-                span: SimpleSpan::new((), 0..0),
+                span: ty.path.span,
             });
         }
 
@@ -365,7 +367,7 @@ impl<'bump, 'tcx> TypeChecker<'bump, 'tcx> {
             last_ty = ty;
             stmts.push(hir_stmt);
         }
-        (last_ty, HirBlock { stmts })
+        (last_ty, HirBlock { stmts, span: SimpleSpan::new((), 0..0) })
     }
 
     /// Check a single statement, returning its type and HIR.
@@ -383,7 +385,7 @@ impl<'bump, 'tcx> TypeChecker<'bump, 'tcx> {
                 let (ty, hir_block) = self.infer_block(inner_block, decl_types);
                 (ty, HirStmt::Block(hir_block))
             }
-            Stmt::Binding { name, value, .. } => {
+            Stmt::Binding { name, value, span } => {
                 let val_hir = self.infer_expr(value, decl_types);
                 // Record so subsequent statements can reference this binding.
                 decl_types.insert(name.id, val_hir.ty);
@@ -392,6 +394,7 @@ impl<'bump, 'tcx> TypeChecker<'bump, 'tcx> {
                     HirStmt::Binding {
                         name: name.name,
                         value: val_hir,
+                        span: *span,
                     },
                 )
             }
@@ -421,6 +424,7 @@ impl<'bump, 'tcx> TypeChecker<'bump, 'tcx> {
                 HirExpr {
                     kind: HirExprKind::Lit(lit.clone()),
                     ty,
+                    span: expr.span,
                 }
             }
             ExprKind::Path(path) => {
@@ -429,6 +433,7 @@ impl<'bump, 'tcx> TypeChecker<'bump, 'tcx> {
                 HirExpr {
                     kind: HirExprKind::Path(def_kind.unwrap_or(DefKind::Builtin), name),
                     ty,
+                    span: expr.span,
                 }
             }
             ExprKind::Block(block) => {
@@ -437,6 +442,7 @@ impl<'bump, 'tcx> TypeChecker<'bump, 'tcx> {
                 HirExpr {
                     kind: HirExprKind::Block(hir_block),
                     ty,
+                    span: expr.span,
                 }
             }
             ExprKind::Binary { lhs, rhs, op } => {
@@ -452,7 +458,7 @@ impl<'bump, 'tcx> TypeChecker<'bump, 'tcx> {
                                     lhs: lhs_expr.ty,
                                     rhs: rhs_expr.ty,
                                 },
-                                span: SimpleSpan::new((), 0..0),
+                                span: expr.span,
                             });
                         }
                         self.bool_ty
@@ -468,7 +474,7 @@ impl<'bump, 'tcx> TypeChecker<'bump, 'tcx> {
                                     lhs: lhs_expr.ty,
                                     rhs: rhs_expr.ty,
                                 },
-                                span: SimpleSpan::new((), 0..0),
+                                span: expr.span,
                             });
                         }
                         self.bool_ty
@@ -484,7 +490,7 @@ impl<'bump, 'tcx> TypeChecker<'bump, 'tcx> {
                                     lhs: lhs_expr.ty,
                                     rhs: rhs_expr.ty,
                                 },
-                                span: SimpleSpan::new((), 0..0),
+                                span: expr.span,
                             });
                         }
                         lhs_expr.ty
@@ -498,7 +504,7 @@ impl<'bump, 'tcx> TypeChecker<'bump, 'tcx> {
                                     lhs: lhs_expr.ty,
                                     rhs: rhs_expr.ty,
                                 },
-                                span: SimpleSpan::new((), 0..0),
+                                span: expr.span,
                             });
                         }
                         self.bool_ty
@@ -512,6 +518,7 @@ impl<'bump, 'tcx> TypeChecker<'bump, 'tcx> {
                         rhs: Box::new(rhs_expr),
                     },
                     ty: expr_ty,
+                    span: expr.span,
                 }
             }
             ExprKind::Unary { op, expr: inner } => {
@@ -525,7 +532,7 @@ impl<'bump, 'tcx> TypeChecker<'bump, 'tcx> {
                                     op: *op,
                                     found: operand.ty,
                                 },
-                                span: SimpleSpan::new((), 0..0),
+                                span: expr.span,
                             });
                         }
                         self.bool_ty
@@ -537,7 +544,7 @@ impl<'bump, 'tcx> TypeChecker<'bump, 'tcx> {
                                     op: *op,
                                     found: operand.ty,
                                 },
-                                span: SimpleSpan::new((), 0..0),
+                                span: expr.span,
                             });
                         }
                         operand.ty
@@ -550,6 +557,7 @@ impl<'bump, 'tcx> TypeChecker<'bump, 'tcx> {
                         operand: Box::new(operand),
                     },
                     ty: expr_ty,
+                    span: expr.span,
                 }
             }
             ExprKind::If { cond, then, else_ } => {
@@ -559,7 +567,7 @@ impl<'bump, 'tcx> TypeChecker<'bump, 'tcx> {
                         kind: TypeErrorKind::IfCondNotBool {
                             found: cond_expr.ty,
                         },
-                        span: SimpleSpan::new((), 0..0),
+                        span: expr.span,
                     });
                 }
 
@@ -574,7 +582,7 @@ impl<'bump, 'tcx> TypeChecker<'bump, 'tcx> {
                                     then_ty: then_expr.ty,
                                     else_ty: else_hir.ty,
                                 },
-                                span: SimpleSpan::new((), 0..0),
+                                span: expr.span,
                             });
                         }
                         (then_expr.ty, Some(Box::new(else_hir)))
@@ -589,6 +597,7 @@ impl<'bump, 'tcx> TypeChecker<'bump, 'tcx> {
                         else_: else_expr,
                     },
                     ty,
+                    span: expr.span,
                 }
             }
             ExprKind::Call { callee, args } => {
@@ -609,7 +618,7 @@ impl<'bump, 'tcx> TypeChecker<'bump, 'tcx> {
                                     expected,
                                     found,
                                 },
-                                span: SimpleSpan::new((), 0..0),
+                                span: expr.span,
                             });
                         }
 
@@ -624,7 +633,7 @@ impl<'bump, 'tcx> TypeChecker<'bump, 'tcx> {
                                             expected: expected_ty,
                                             found: arg_expr.ty,
                                         },
-                                        span: SimpleSpan::new((), 0..0),
+                                        span: arg.span,
                                     });
                                 }
                                 arg_exprs.push(arg_expr);
@@ -644,6 +653,7 @@ impl<'bump, 'tcx> TypeChecker<'bump, 'tcx> {
                                 args: arg_exprs,
                             },
                             ty,
+                            span: expr.span,
                         };
                     }
                 }
@@ -653,7 +663,7 @@ impl<'bump, 'tcx> TypeChecker<'bump, 'tcx> {
                         kind: TypeErrorKind::NotCallable {
                             found: callee_expr.ty,
                         },
-                        span: SimpleSpan::new((), 0..0),
+                        span: expr.span,
                     });
                 }
 
@@ -667,6 +677,7 @@ impl<'bump, 'tcx> TypeChecker<'bump, 'tcx> {
                         args: arg_exprs,
                     },
                     ty: self.unknown_ty,
+                    span: expr.span,
                 }
             }
             ExprKind::MethodCall {
@@ -686,6 +697,7 @@ impl<'bump, 'tcx> TypeChecker<'bump, 'tcx> {
                         args: arg_exprs,
                     },
                     ty: self.unknown_ty,
+                    span: expr.span,
                 }
             }
             ExprKind::Field { receiver, name } => {
@@ -707,7 +719,7 @@ impl<'bump, 'tcx> TypeChecker<'bump, 'tcx> {
                             found: receiver_expr.ty,
                             field_name: *name,
                         },
-                        span: SimpleSpan::new((), 0..0),
+                        span: expr.span,
                     });
                 }
 
@@ -717,6 +729,7 @@ impl<'bump, 'tcx> TypeChecker<'bump, 'tcx> {
                         name: *name,
                     },
                     ty: self.unknown_ty,
+                    span: expr.span,
                 }
             }
             ExprKind::Paren(inner) => {
@@ -725,6 +738,7 @@ impl<'bump, 'tcx> TypeChecker<'bump, 'tcx> {
                 HirExpr {
                     kind: HirExprKind::Paren(Box::new(inner_expr)),
                     ty,
+                    span: expr.span,
                 }
             }
         }
@@ -748,7 +762,7 @@ impl<'bump, 'tcx> TypeChecker<'bump, 'tcx> {
                     expected,
                     found: hir_expr.ty,
                 },
-                span: SimpleSpan::new((), 0..0),
+                span: expr.span,
             });
             Err(())
         }
@@ -778,7 +792,7 @@ impl<'bump, 'tcx> TypeChecker<'bump, 'tcx> {
                 ResolvedDef::Builtin => {
                     self.errors.push(TypeError {
                         kind: TypeErrorKind::NameNotAnExpression { def: *def },
-                        span: SimpleSpan::new((), 0..0),
+                        span: path.span,
                     });
                     self.unknown_ty
                 }
@@ -893,6 +907,7 @@ impl<'bump, 'tcx> TypeChecker<'bump, 'tcx> {
                 HirExpr {
                     kind: HirExprKind::MakeComposite { ty, args: hir_args },
                     ty,
+                    span: init.span,
                 }
             }
             InitKind::Named(init_fields) => {
@@ -948,6 +963,7 @@ impl<'bump, 'tcx> TypeChecker<'bump, 'tcx> {
                                         HirExpr {
                                             kind: HirExprKind::Path(field_def_kind, ident.name),
                                             ty: val_ty,
+                                            span: ident.span,
                                         }
                                     }
                                     FieldValue::Inline(inner_init) => {
@@ -965,6 +981,7 @@ impl<'bump, 'tcx> TypeChecker<'bump, 'tcx> {
                                 HirExpr {
                                     kind: HirExprKind::Path(DefKind::Builtin, field_name),
                                     ty: self.unknown_ty,
+                                    span: SimpleSpan::new((), 0..0),
                                 }
                             }
                         })
@@ -976,6 +993,7 @@ impl<'bump, 'tcx> TypeChecker<'bump, 'tcx> {
                 HirExpr {
                     kind: HirExprKind::MakeComposite { ty, args: hir_args },
                     ty,
+                    span: init.span,
                 }
             }
         }

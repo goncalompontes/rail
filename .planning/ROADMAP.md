@@ -13,4 +13,5 @@
 ## Phase 10 — Intrinsic annotation machinery       ✅ done
 ## Phase 11 — MVP Stdlib + Pin type + Prelude      ✅ done
 ## Phase 12 — TOML config + auto pin allocator     ✅ done
-## Phase 13 — Full codebase refactor               🔜 current
+## Phase 13 — Full codebase refactor               ✅ done
+## Phase 14 — Improve diagnostic quality           ✅ done

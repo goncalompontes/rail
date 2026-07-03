@@ -4,6 +4,7 @@
 //! statement, and block is lowered into an owned recursive representation
 //! with types embedded directly rather than stored in a side table.
 
+use chumsky::span::SimpleSpan;
 use lasso::Spur;
 
 use crate::ast::{BinaryOp, Literal, UnaryOp};
@@ -38,6 +39,7 @@ pub enum HirItem<'tcx> {
 /// A braced block of HIR statements.
 pub struct HirBlock<'tcx> {
     pub stmts: Vec<HirStmt<'tcx>>,
+    pub span: SimpleSpan,
 }
 
 #[derive(Debug, Clone)]
@@ -53,6 +55,8 @@ pub enum HirStmt<'tcx> {
         name: Spur,
         /// The initializer expression.
         value: HirExpr<'tcx>,
+        /// Source span of the binding.
+        span: SimpleSpan,
     },
 }
 
@@ -61,6 +65,7 @@ pub enum HirStmt<'tcx> {
 pub struct HirExpr<'tcx> {
     pub kind: HirExprKind<'tcx>,
     pub ty: Ty<'tcx>,
+    pub span: SimpleSpan,
 }
 
 /// The kind of a HIR expression.

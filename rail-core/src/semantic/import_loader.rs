@@ -11,6 +11,7 @@ use std::{
 };
 
 use bumpalo::Bump;
+use chumsky::span::{SimpleSpan, Span};
 use chumsky::Parser;
 use lasso::Spur;
 
@@ -47,6 +48,7 @@ pub(crate) fn parse_file<'ast>(
         Err(_) => {
             return Err(ResolutionError {
                 kind: ResolutionErrorKind::ModuleNotFound(path.into()),
+                span: SimpleSpan::new((), 0..0),
             });
         }
     }
@@ -57,12 +59,13 @@ pub(crate) fn parse_file<'ast>(
         .parse_with_state(stream, &mut state)
         .into_result();
     res.map_err(|diags| {
-        let msg = diags
-            .into_iter()
-            .next()
-            .map_or_else(|| "unknown parse error".into(), |d| d.to_string());
+        let diag = diags.into_iter().next();
+        let (msg, span) = diag
+            .as_ref()
+            .map_or_else(|| ("unknown parse error".into(), None), |d| (d.to_string(), Some(d.span())));
         ResolutionError {
-            kind: ResolutionErrorKind::ParseError(msg),
+            kind: ResolutionErrorKind::ParseError(msg, span.copied()),
+            span: SimpleSpan::new((), 0..0),
         }
     })
 }

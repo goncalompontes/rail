@@ -5,6 +5,7 @@
 
 use std::collections::HashMap;
 
+use chumsky::span::SimpleSpan;
 use lasso::Spur;
 use slotmap::SlotMap;
 use slotmap::new_key_type;
@@ -201,26 +202,33 @@ impl Op<'_> {
     }
 }
 
-/// Errors that can occur during MIR lowering.
+/// The kind of error that occurred during MIR lowering.
 #[derive(Debug, Clone)]
-pub enum LowerError {
+pub enum LowerErrorKind {
     /// A name reference could not be resolved to a local binding.
     UnresolvedName(Spur),
     /// An indirect call (callee is not a direct path) was encountered.
     IndirectCall,
 }
 
+/// Errors that can occur during MIR lowering.
+#[derive(Debug, Clone)]
+pub struct LowerError {
+    pub kind: LowerErrorKind,
+    pub span: Option<SimpleSpan>,
+}
+
 impl std::fmt::Display for LowerError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            LowerError::UnresolvedName(name) => {
+        match &self.kind {
+            LowerErrorKind::UnresolvedName(name) => {
                 write!(
                     f,
                     "unresolved name `{}` in MIR lowering",
                     crate::interner::resolve(*name)
                 )
             }
-            LowerError::IndirectCall => {
+            LowerErrorKind::IndirectCall => {
                 write!(f, "indirect calls not supported in MIR lowering")
             }
         }

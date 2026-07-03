@@ -21,3 +21,11 @@ Thumbs.db
 .clangd/
 compile_commands.json
 *.code-workspace
+
+# Code graph index
+.cartog/
+
+# FlowDeck / OpenCode runtime artifacts
+.opencode/
+.fdx/
+.flowdeck/
