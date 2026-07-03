@@ -1,0 +1,11 @@
+---
+source: rail-core/tests/fixture_runner.rs
+expression: output
+---
+--- optimization errors ---
+none
+
+--- optimized MIR ---
+startup:
+bb1v1:
+    return

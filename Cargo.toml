@@ -5,6 +5,9 @@ members = [
     "railc",
 ]
 
+[profile.dev.package]
+insta.opt-level = 3
+
 [workspace.package]
 version = "0.0.0"
 edition = "2024"

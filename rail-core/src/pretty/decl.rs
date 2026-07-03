@@ -48,6 +48,9 @@ impl<S> DisplayWith for ProcDef<'_, S> {
     type Ctx = PrettyCtx;
 
     fn fmt_with(&self, f: &mut fmt::Formatter<'_>, ctx: &mut PrettyCtx) -> fmt::Result {
+        if let Some(intrinsic) = self.intrinsic {
+            write!(f, "@intrinsic(\"{}\") ", crate::interner::resolve(intrinsic))?;
+        }
         if self.public == Visibility::Public {
             f.write_str("pub ")?;
         }

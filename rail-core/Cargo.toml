@@ -5,6 +5,12 @@ description = "Rail DSL compiler core — lexer, parser, type checker, HIR, MIR,
 license.workspace = true
 edition.workspace = true
 
+[dev-dependencies]
+insta = { version = "1.41", features = ["yaml"] }
+proptest = "1.6"
+proptest-derive = "0.5"
+test-case = "3.3"
+
 [dependencies]
 lasso = { version = "0.7.3", features = ["multi-threaded"] }
 logos = "0.16.1"

@@ -59,6 +59,10 @@ pub enum Token<'src> {
     And,
     #[token("pin")]
     Pin,
+    #[token("@")]
+    At,
+    #[token("intrinsic")]
+    Intrinsic,
     #[token("pub")]
     Pub,
     #[token("state")]
@@ -224,6 +228,8 @@ impl fmt::Display for Token<'_> {
             Token::Or => write!(f, "'or'"),
             Token::And => write!(f, "'and'"),
             Token::Pin => write!(f, "'pin'"),
+            Token::At => write!(f, "'@'"),
+            Token::Intrinsic => write!(f, "'intrinsic'"),
             Token::Pub => write!(f, "'pub'"),
             Token::State => write!(f, "'state'"),
             Token::True => write!(f, "'true'"),
@@ -366,7 +372,7 @@ mod tests {
 
     #[test]
     fn test_error_on_bad_input() {
-        let tokens: Vec<_> = lex("@").collect();
+        let tokens: Vec<_> = lex("#").collect();
         assert_eq!(tokens, vec![(Token::Error, (0..1).into())]);
     }
 
@@ -390,7 +396,7 @@ mod tests {
 
     #[test]
     fn test_consecutive_errors() {
-        let tokens: Vec<_> = lex("@#$").collect();
+        let tokens: Vec<_> = lex("#~$").collect();
         assert_eq!(
             tokens,
             vec![
@@ -444,6 +450,8 @@ mod tests {
         assert_eq!(Token::Ident("foo").to_string(), "identifier 'foo'");
         assert_eq!(Token::String("hi").to_string(), r#"string "hi""#);
         assert_eq!(Token::Error.to_string(), "unexpected character");
+        assert_eq!(Token::At.to_string(), "'@'");
+        assert_eq!(Token::Intrinsic.to_string(), "'intrinsic'");
         assert_eq!(Token::FatArrow.to_string(), "'=>'");
     }
 
@@ -484,14 +492,14 @@ mod tests {
 
     #[test]
     fn test_lex_with_errors_returns_errors_on_bad_input() {
-        let result = lex_with_errors("@");
+        let result = lex_with_errors("#");
         match result {
             Err(errors) => {
                 assert_eq!(errors.len(), 1, "Should have exactly one error");
                 assert_eq!(errors[0].span, (0..1).into());
                 assert_eq!(errors[0].kind, LexErrorKind::InvalidCharacter);
             }
-            Ok(_) => panic!("Expected Err for bad input '@', got Ok"),
+            Ok(_) => panic!("Expected Err for bad input '#', got Ok"),
         }
     }
 
@@ -511,7 +519,7 @@ mod tests {
 
     #[test]
     fn test_lex_with_errors_multiple_errors() {
-        let result = lex_with_errors("@#$");
+        let result = lex_with_errors("#~$");
         match result {
             Err(errors) => {
                 assert_eq!(errors.len(), 3, "Should have exactly three errors");
@@ -522,14 +530,14 @@ mod tests {
                 assert_eq!(errors[2].span, (2..3).into());
                 assert_eq!(errors[2].kind, LexErrorKind::InvalidCharacter);
             }
-            Ok(_) => panic!("Expected Err for bad input '@#$', got Ok"),
+            Ok(_) => panic!("Expected Err for bad input '#~$', got Ok"),
         }
     }
 
     #[test]
     fn test_lex_backward_compatible() {
         // lex() should still work and return Token::Error for bad input
-        let tokens: Vec<_> = lex("@").collect();
+        let tokens: Vec<_> = lex("#").collect();
         assert_eq!(tokens, vec![(Token::Error, (0..1).into())]);
     }
 }

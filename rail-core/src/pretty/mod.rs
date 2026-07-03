@@ -256,6 +256,7 @@ mod tests {
                 b,
                 s(),
                 nid(),
+                None,
             ))],
         );
         assert_eq!(Ast(prog).to_string(), "proc foo() { }");
@@ -282,6 +283,7 @@ mod tests {
                 b,
                 s(),
                 nid(),
+                None,
             ))],
         );
         assert_eq!(Ast(prog).to_string(), "proc foo(x: Int) { }");
@@ -302,6 +304,7 @@ mod tests {
                 b,
                 s(),
                 nid(),
+                None,
             ))],
         );
         assert_eq!(Ast(prog).to_string(), "proc foo() -> Bool { }");
@@ -322,6 +325,7 @@ mod tests {
                 b,
                 s(),
                 nid(),
+                None,
             ))],
         );
         assert_eq!(Ast(prog).to_string(), "pub proc foo() { }");
@@ -344,6 +348,7 @@ mod tests {
                 b,
                 s(),
                 nid(),
+                None,
             ))],
         );
         assert_eq!(Ast(prog).to_string(), "proc foo() {\n    42\n}");
@@ -366,6 +371,7 @@ mod tests {
                 b,
                 s(),
                 nid(),
+                None,
             ))],
         );
         assert!(Ast(prog).to_string().contains("42"));
@@ -396,6 +402,7 @@ mod tests {
                 b,
                 s(),
                 nid(),
+                None,
             ))],
         );
         assert!(Ast(prog).to_string().contains("sensor.active()"));
@@ -425,6 +432,7 @@ mod tests {
                 b,
                 s(),
                 nid(),
+                None,
             ))],
         );
         assert!(Ast(prog).to_string().contains("sensor.active"));
@@ -456,6 +464,7 @@ mod tests {
                 b,
                 s(),
                 nid(),
+                None,
             ))],
         );
         assert!(Ast(prog).to_string().contains("a + b"));
@@ -485,6 +494,7 @@ mod tests {
                 b,
                 s(),
                 nid(),
+                None,
             ))],
         );
         assert!(Ast(prog).to_string().contains("not active"));
@@ -514,6 +524,7 @@ mod tests {
                 b,
                 s(),
                 nid(),
+                None,
             ))],
         );
         assert!(Ast(prog).to_string().contains("-42"));
@@ -546,6 +557,7 @@ mod tests {
                 b,
                 s(),
                 nid(),
+                None,
             ))],
         );
         assert!(Ast(prog).to_string().contains("if cond { } else { }"));
@@ -569,6 +581,7 @@ mod tests {
                 b2,
                 s(),
                 nid(),
+                None,
             ))],
         );
         assert!(Ast(prog).to_string().contains("{ }"));
@@ -592,6 +605,7 @@ mod tests {
                 b,
                 s(),
                 nid(),
+                None,
             ))],
         );
         assert!(Ast(prog).to_string().contains("(x)"));
@@ -625,6 +639,7 @@ mod tests {
                 b,
                 s(),
                 nid(),
+                None,
             ))],
         );
         assert!(Ast(prog).to_string().contains("flash(sig)"));
@@ -776,6 +791,7 @@ mod tests {
                 block(&arena, &[]),
                 s(),
                 nid(),
+                None,
             ))]),
             s(),
             nid(),
@@ -801,6 +817,7 @@ mod tests {
                     block(&arena, &[]),
                     s(),
                     nid(),
+                    None,
                 )),
                 ProgramItem::Binding(BindingDecl::new(
                     &arena,
@@ -832,6 +849,7 @@ mod tests {
                 b,
                 s(),
                 nid(),
+                None,
             ))],
         );
         assert!(Ast(prog).to_string().contains("\"hello\""));
@@ -854,6 +872,7 @@ mod tests {
                 b,
                 s(),
                 nid(),
+                None,
             ))],
         );
         assert!(Ast(prog).to_string().contains("true"));
@@ -876,8 +895,51 @@ mod tests {
                 b,
                 s(),
                 nid(),
+                None,
             ))],
         );
         assert!(Ast(prog).to_string().contains("3.14"));
+    }
+
+    #[test]
+    fn intrinsic_proc() {
+        let arena = Bump::new();
+        let intrinsic = Some(crate::interner::intern("pin_on"));
+        let proc = ProcDef::new(
+            &arena,
+            Visibility::Public,
+            ident("foo"),
+            &[],  // no params
+            None, // no return type
+            block(&arena, &[]),
+            s(),
+            nid(),
+            intrinsic,
+        );
+        let prog = program(&arena, &[ProgramItem::Proc(proc)]);
+        let output = Ast(prog).to_string();
+        assert!(output.contains("@intrinsic(\"pin_on\")"), "output missing @intrinsic: {output}");
+        assert!(output.contains("pub proc foo"), "output missing proc: {output}");
+    }
+
+    #[test]
+    fn intrinsic_no_pub() {
+        let arena = Bump::new();
+        let intrinsic = Some(crate::interner::intern("loco_stop"));
+        let proc = ProcDef::new(
+            &arena,
+            Visibility::Private,
+            ident("stop"),
+            &[],
+            None,
+            block(&arena, &[]),
+            s(),
+            nid(),
+            intrinsic,
+        );
+        let prog = program(&arena, &[ProgramItem::Proc(proc)]);
+        let output = Ast(prog).to_string();
+        assert!(output.contains("@intrinsic(\"loco_stop\")"), "output missing @intrinsic: {output}");
+        assert!(output.contains("proc stop"), "output missing proc stop: {output}");
     }
 }

@@ -21,7 +21,9 @@ impl<'tcx> Op<'tcx> {
             }
             Op::Unary { operand, .. } => changed |= f(operand),
             Op::Copy(val) => changed |= f(val),
-            Op::Call { args, .. } | Op::MakeComposite { args, .. } => {
+            Op::Call { args, .. }
+            | Op::MakeComposite { args, .. }
+            | Op::Intrinsic { args, .. } => {
                 for arg in args.iter_mut() {
                     changed |= f(arg);
                 }
@@ -46,7 +48,9 @@ impl<'tcx> Op<'tcx> {
             }
             Op::Unary { operand, .. } => f(operand),
             Op::Copy(val) => f(val),
-            Op::Call { args, .. } | Op::MakeComposite { args, .. } => {
+            Op::Call { args, .. }
+            | Op::MakeComposite { args, .. }
+            | Op::Intrinsic { args, .. } => {
                 for arg in args {
                     f(arg);
                 }

@@ -1,0 +1,12 @@
+---
+source: rail-core/tests/snapshot_tests.rs
+expression: "format!(\"{mir}\")"
+---
+proc f:
+bb1v1:
+    return
+
+startup:
+bb1v1:
+    t0 = call #ProcId(1v1)()
+    return

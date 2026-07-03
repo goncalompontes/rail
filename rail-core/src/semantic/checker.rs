@@ -26,6 +26,8 @@ use crate::{
     parser::NodeId,
 };
 
+use crate::intrinsic::IntrinsicKind;
+
 use super::hir::{HirBlock, HirExpr, HirExprKind, HirItem, HirProgram, HirStmt};
 use super::ir::{BindingData, BindingTable, DefKind, ProcData, ProcTable};
 use super::resolution::{ModuleData, ResolvedDef};
@@ -301,6 +303,19 @@ impl<'bump, 'tcx> TypeChecker<'bump, 'tcx> {
             .as_ref()
             .map(|rt| self.resolve_type_annotation(rt));
 
+        let intrinsic = proc.intrinsic.and_then(|name| {
+            let resolved = interner::resolve(name);
+            if let Some(kind) = IntrinsicKind::from_name(resolved) {
+                Some(kind)
+            } else {
+                self.errors.push(TypeError {
+                    kind: TypeErrorKind::UnknownIntrinsic { name: proc.name.name },
+                    span: proc.name.span,
+                });
+                None
+            }
+        });
+
         self.proc_table.insert(
             proc.name.name,
             ProcData {
@@ -308,6 +323,7 @@ impl<'bump, 'tcx> TypeChecker<'bump, 'tcx> {
                 params,
                 ret_ty,
                 body,
+                intrinsic,
             },
         );
     }

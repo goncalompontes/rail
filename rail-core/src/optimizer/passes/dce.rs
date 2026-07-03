@@ -33,7 +33,11 @@ impl Cfg<'_> {
         for block in self.blocks.values_mut() {
             let before = block.instructions.len();
             block.instructions.retain(|instr| {
-                let has_side_effect = matches!(&instr.op, Op::Call { .. } | Op::MethodCall { .. });
+                let has_side_effect = match &instr.op {
+                    Op::Call { .. } | Op::MethodCall { .. } => true,
+                    Op::Intrinsic { kind, .. } => kind.has_side_effects(),
+                    _ => false,
+                };
                 let is_used = used.contains(&instr.dst);
                 has_side_effect || is_used
             });
@@ -102,11 +106,14 @@ impl MirProgram<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bumpalo::Bump;
     use crate::ast::Literal;
+    use crate::intrinsic::IntrinsicKind;
     use crate::optimizer::mir::{
         BasicBlock, BlockId, Cfg, Instruction, MirProgram, Op, ReturnType, TempId, Terminator,
         Value,
     };
+    use crate::semantic::type_check::{Ty, TyKind};
     use slotmap::SlotMap;
     use std::collections::HashMap;
 
@@ -445,5 +452,76 @@ mod tests {
         // TempId(0) is used as Branch condition, so it must be preserved
         // TempId(1) is the last instruction in then_block, so it's the return value
         assert!(!cfg.dce());
+    }
+
+    // ── Intrinsic side-effect handling ────────────────────────────
+
+    #[test]
+    fn test_dce_preserves_intrinsic_with_side_effects() {
+        let mut cfg = make_cfg(
+            vec![
+                Instruction {
+                    dst: TempId::from_u32(0),
+                    op: Op::Intrinsic {
+                        kind: IntrinsicKind::PinOn,
+                        args: vec![Value::Const(Literal::Int(22))],
+                    },
+                },
+                Instruction {
+                    dst: TempId::from_u32(1),
+                    op: Op::Copy(Value::Const(Literal::Int(0))),
+                },
+            ],
+            Terminator::Return(None),
+        );
+        // PinOn has side effects — preserved even though its dst is unused
+        assert!(!cfg.dce(), "expected no change — PinOn has side effects");
+        assert_eq!(cfg.blocks[cfg.entry_block].instructions.len(), 2);
+    }
+
+    #[test]
+    fn test_dce_eliminates_pure_intrinsic() {
+        let mut cfg = make_cfg(
+            vec![
+                Instruction {
+                    dst: TempId::from_u32(0),
+                    op: Op::Intrinsic {
+                        kind: IntrinsicKind::SensorActive,
+                        args: vec![Value::Const(Literal::Int(7))],
+                    },
+                },
+                Instruction {
+                    dst: TempId::from_u32(1),
+                    op: Op::Copy(Value::Const(Literal::Int(0))),
+                },
+            ],
+            Terminator::Return(None),
+        );
+        // SensorActive is pure and its dst is unused — should be eliminated
+        assert!(cfg.dce(), "expected DCE to remove pure intrinsic");
+        assert_eq!(cfg.blocks[cfg.entry_block].instructions.len(), 1);
+        // The remaining instruction is the Copy(0)
+        assert!(matches!(
+            &cfg.blocks[cfg.entry_block].instructions[0].op,
+            Op::Copy(Value::Const(Literal::Int(0)))
+        ));
+    }
+
+    #[test]
+    fn test_dce_preserves_intrinsic_used_result() {
+        let arena: &'static Bump = Box::leak(Box::new(Bump::new()));
+        let bool_ty: Ty<'static> = arena.alloc(TyKind::Bool);
+        let mut cfg = make_cfg(
+            vec![Instruction {
+                dst: TempId::from_u32(0),
+                op: Op::Intrinsic {
+                    kind: IntrinsicKind::SensorActive,
+                    args: vec![Value::Const(Literal::Int(7))],
+                },
+            }],
+            Terminator::Return(Some(Value::Temp(TempId::from_u32(0), bool_ty))),
+        );
+        assert!(!cfg.dce(), "expected no change — result is used");
+        assert_eq!(cfg.blocks[cfg.entry_block].instructions.len(), 1);
     }
 }

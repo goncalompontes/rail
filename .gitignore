@@ -25,6 +25,9 @@ compile_commands.json
 # Code graph index
 .cartog/
 
+# Test artifacts
+*.snap.new
+
 # FlowDeck / OpenCode runtime artifacts
 .opencode/
 .fdx/

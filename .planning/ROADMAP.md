@@ -15,3 +15,8 @@
 ## Phase 12 — TOML config + auto pin allocator     ✅ done
 ## Phase 13 — Full codebase refactor               ✅ done
 ## Phase 14 — Improve diagnostic quality           ✅ done
+## Phase 15 — Stabilize MIR (Spec + Display Impls) ✅ done
+## Phase 16 — Intrinsic system (@intrinsic + IntrinsicKind) ✅ done
+## Phase 17 — Fill test coverage gaps              ✅ done
+## Phase 18 — Testing infrastructure               ✅ done
+## Phase 19 — Fix deep test coverage gaps          ✅ done

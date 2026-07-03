@@ -119,6 +119,38 @@
 - **next_action:** "Run /fd-execute to begin Wave 1: Lexer error type"
 
 ## Session History
+- 2026-07-03T19:20:16.882Z — Phase 20 complete — all 7 waves implemented. 528 tests pass, clippy clean.
+- 2026-07-03T19:07:27.876Z — Wave 5 complete — pipeline wired into Session::compile and railc. Full workspace compiles.
+- 2026-07-03T19:01:50.454Z — Waves 3+4 complete — verifier (33 tests) + emitter (19 tests). 500 total tests pass.
+- 2026-07-03T18:43:23.130Z — Wave 1 complete — EXRAIL IR types defined with 50 tests (build + tests pass)
+- 2026-07-03T18:39:59.241Z — Wave 0 complete — EXRAIL_SPEC.md written (690 lines, ~160 commands documented)
+- 2026-07-03T18:45:00Z — Plan confirmed — 7 waves, 6 decisions traced (D-01 through D-06)
+- 2026-07-03T18:36:50.646Z — Plan confirmed — 7 waves, 6 decisions traced (D-01 through D-06)
+- 2026-07-03T18:29:06.971Z — Discussion complete — 6 decisions captured (D-01 through D-06)
+- 2026-07-03T17:19:47.523Z — Starting discussion for Phase 20
+- 2026-07-03T17:01:20.252Z — Feature defined: MVP EXRAIL Code Generator with Verifier
+- 2026-07-03T16:44:31.382Z — Phase 19 marked done via /fd-done
+- 2026-07-03T16:43:19.658Z — Phase 19 complete: coverage gaps closed across 12 modules
+- 2026-07-03T16:21:36.050Z — Plan confirmed: close all coverage gaps to 95%
+- 2026-07-03T16:16:09.342Z — Feature defined: Fix deep test coverage gaps
+- 2026-07-03T16:03:26.960Z — Phase 18 marked done via /fd-done
+- 2026-07-03T16:02:00.773Z — Phase 18 verified — all checks passed
+- 2026-07-03T15:58:31.221Z — Phase 18 complete: testing infrastructure with insta, proptest, fixtures, CI coverage
+- 2026-07-03T15:42:59.290Z — Plan confirmed: testing infrastructure
+- 2026-07-03T15:36:21.797Z — Feature defined: testing infrastructure — snapshot, property, fixture, pipeline tests
+- 2026-07-03T15:23:37.336Z — Phase 17 marked done via /fd-done
+- 2026-07-03T15:20:42.285Z — Phase 17 verified — all checks passed
+- 2026-07-03T15:19:12.715Z — Phase 17 complete: 28 new tests across 6 coverage gaps
+- 2026-07-03T14:55:37.289Z — Plan confirmed: fill test coverage gaps
+- 2026-07-03T14:40:34.202Z — Feature defined: Fill test coverage gaps
+- 2026-07-03T14:23:02.720Z — Phase 16 verified — all checks passed
+- 2026-07-03T14:10:20.207Z — Phase 16 complete: intrinsic system across all 6 waves
+- 2026-07-03T13:55:44.350Z — Wave 1 complete: IntrinsicKind enum module
+- 2026-07-03T13:27:57.040Z — Plan confirmed: intrinsic system — 6 waves
+- 2026-07-03T11:05:53.477Z — Feature defined: Intrinsic system — annotated procs + IntrinsicKind storage bank
+- 2026-07-03T10:56:49.072Z — Phase 15 complete: MIR_SPEC.md + Display impls for all MIR types
+- 2026-07-03T10:52:33.598Z — Phase 15 plan confirmed by user
+- 2026-07-03T10:49:21.554Z — Phase 15 plan written — 6 waves: MIR_SPEC.md + Display impls for all MIR types
 - 2026-07-03T00:05:00.599Z — All 9 waves complete — diagnostic quality improved across all compiler stages
 - 2026-07-02T23:37:08.746Z — Waves 5+6 complete: HIR span fields added, MIR lowering spans added
 - 2026-07-02T23:11:13.766Z — Wave 4 complete: Fixed all 17 zero-span sites in checker.rs
@@ -219,9 +251,20 @@
 design_override: true
 design_override_reason: "Documentation checkpoint only — not a UI task"
 plan_confirmed: true
-confirmed_at: 2026-06-26T20:10:00Z
-plan_file: /home/pontes/rail/.planning/phases/phase-14/PLAN.md
+confirmed_at: 2026-07-03
+plan_file: .planning/phases/phase-20/PLAN.md
 status: complete
-last_action: "All 9 waves complete — diagnostic quality improved across all compiler stages"
-steps_complete: [1, 2, 3, 4, 5, 6, 7, 8, 9]
+last_action: "Phase 20 complete — all 7 waves implemented. 528 tests pass, clippy clean."
+steps_complete: [0, 1, 2, 3, 4, 5, 6]
 steps_pending: []
+phase: 20
+next_action: "Run /fd-verify for formal review, or /fd-new-feature to start next phase"
+
+## Phase 20
+- **status:** in_progress
+- **feature:** "MVP EXRAIL Code Generator with Verifier"
+- **plan_file:** .planning/phases/phase-20/PLAN.md
+- **plan_confirmed:** true
+- **confirmed_at:** 2026-07-03
+- **last_action:** "Plan confirmed — 7 waves, 6 decisions traced (D-01 through D-06)"
+- **next_action:** "Run /fd-execute to begin Wave 0: EXRAIL language specification research"

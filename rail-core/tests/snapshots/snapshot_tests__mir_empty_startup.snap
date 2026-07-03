@@ -1,0 +1,7 @@
+---
+source: rail-core/tests/snapshot_tests.rs
+expression: "format!(\"{mir}\")"
+---
+startup:
+bb1v1:
+    return

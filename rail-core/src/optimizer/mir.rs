@@ -32,25 +32,19 @@ pub struct MirLower<'tcx> {
     /// Generates unique `ProcId` keys for bindings that don't have their
     /// own `ProcId` from the type checker.
     binding_ids: slotmap::SlotMap<ProcId, ()>,
-    /// Phantom to hold the lifetime.
-    _phantom: std::marker::PhantomData<&'tcx ()>,
-}
-
-impl Default for MirLower<'_> {
-    fn default() -> Self {
-        Self::new()
-    }
+    /// Reference to the HIR program (for intrinsic resolution during lowering).
+    hir: &'tcx HirProgram<'tcx>,
 }
 
 impl<'tcx> MirLower<'tcx> {
-    /// Create a new lowering context.
+    /// Create a new lowering context with a reference to the HIR program.
     #[must_use]
-    pub fn new() -> Self {
+    pub fn new(hir: &'tcx HirProgram<'tcx>) -> Self {
         MirLower {
             next_temp: 0,
             locals: HashMap::new(),
             binding_ids: slotmap::SlotMap::with_key(),
-            _phantom: std::marker::PhantomData,
+            hir,
         }
     }
 
@@ -82,27 +76,33 @@ impl<'tcx> MirLower<'tcx> {
     ///
     /// # Errors
     /// Returns `LowerError` if any item fails to lower.
-    pub fn lower(&mut self, hir: &HirProgram<'tcx>) -> Result<MirProgram<'tcx>, LowerError> {
+    pub fn lower(&mut self) -> Result<MirProgram<'tcx>, LowerError> {
         let mut procs = HashMap::new();
         let mut proc_names = HashMap::new();
         let mut startup = None;
 
         // Lower procedures from proc_table.
-        for (proc_id, proc_data) in hir.proc_table.iter() {
+        for (proc_id, proc_data) in self.hir.proc_table.iter() {
+            if proc_data.intrinsic.is_some() {
+                // Intrinsic procs are synthetic — no MIR body to lower.
+                // Their signatures are used only for name resolution and type checking.
+                proc_names.insert(proc_id, proc_data.name);
+                continue;
+            }
             let cfg = self.lower_proc_data(proc_data)?;
             proc_names.insert(proc_id, proc_data.name);
             procs.insert(proc_id, cfg);
         }
 
         // Lower startup blocks.
-        for item in &hir.startup_items {
+        for item in &self.hir.startup_items {
             let HirItem::Startup(body) = item;
             let cfg = self.lower_startup_block(body)?;
             startup = Some(cfg);
         }
 
         // Lower bindings from binding_table.
-        for (_binding_id, binding_data) in hir.binding_table.iter() {
+        for (_binding_id, binding_data) in self.hir.binding_table.iter() {
             let cfg = self.lower_binding_data(binding_data)?;
             // Bindings do not have a ProcId from the type checker — generate
             // a unique proxy key so they live in the same HashMap.
@@ -311,6 +311,23 @@ impl<'tcx> MirLower<'tcx> {
                     HirExprKind::Path(DefKind::Proc(proc_id), _) => *proc_id,
                     _ => return Err(LowerError { kind: LowerErrorKind::IndirectCall, span: Some(callee.span) }),
                 };
+
+                // Check if this is an intrinsic call
+                if let Some(proc_data) = self.hir.proc_table.get(callee_id)
+                    && let Some(kind) = proc_data.intrinsic
+                {
+                    let arg_vals: Vec<Value<'tcx>> = args
+                        .iter()
+                        .map(|a| self.lower_expr(a, cfg, current_block))
+                        .collect::<Result<Vec<_>, _>>()?;
+                    let dst = self.alloc_temp();
+                    cfg.blocks[*current_block].instructions.push(Instruction {
+                        dst,
+                        op: Op::Intrinsic { kind, args: arg_vals },
+                    });
+                    return Ok(Value::Temp(dst, expr.ty));
+                }
+
                 let arg_vals: Vec<Value<'tcx>> = args
                     .iter()
                     .map(|a| self.lower_expr(a, cfg, current_block))
@@ -576,13 +593,13 @@ impl<'tcx> MirVerify<'tcx> {
                             }
                         }
                     }
-                    Op::Call { args, .. } => {
+                    Op::Call { args, .. } | Op::Intrinsic { args, .. } => {
                         for (i, arg) in args.iter().enumerate() {
                             if let Value::Temp(_, ty) = arg
                                 && matches!(*ty, TyKind::Unknown)
                             {
                                 errors.push(format!(
-                                    "block {block_id:?}, instr dst={:?}: Call arg {i} has Unknown type",
+                                    "block {block_id:?}, instr dst={:?}: Call/Intrinsic arg {i} has Unknown type",
                                     instr.dst,
                                 ));
                             }
@@ -656,7 +673,9 @@ impl<'tcx> MirVerify<'tcx> {
                     used.push(*id);
                 }
             }
-            Op::Call { args, .. } | Op::MakeComposite { args, .. } => {
+            Op::Call { args, .. }
+            | Op::MakeComposite { args, .. }
+            | Op::Intrinsic { args, .. } => {
                 for arg in args {
                     if let Value::Temp(id, _) = arg {
                         used.push(*id);
@@ -699,6 +718,7 @@ mod tests {
     use super::*;
     use bumpalo::Bump;
     use chumsky::Parser;
+    use crate::intrinsic::IntrinsicKind;
     use std::collections::{HashMap, HashSet};
     use std::path::Path;
 
@@ -750,8 +770,13 @@ mod tests {
         let (errors, hir) = checker.check_program(program);
         assert!(errors.is_empty(), "type errors: {errors:?}");
 
-        let mut lower = MirLower::new();
-        lower.lower(&hir).expect("MIR lowering failed")
+        // Leak HirProgram so it lives for 'static — MirLower borrows it
+        // during lowering but the resulting MirProgram holds no reference to
+        // MirLower or HirProgram. This is safe in test code.
+        let hir: &'static HirProgram<'static> = Box::leak(Box::new(hir));
+
+        let mut lower = MirLower::new(hir);
+        lower.lower().expect("MIR lowering failed")
     }
 
     // ── Per-kind tests ────────────────────────────────────────────
@@ -1305,5 +1330,210 @@ mod tests {
             errors.iter().any(|e| e.contains("Unknown")),
             "expected 'Unknown' error, got: {errors:?}"
         );
+    }
+
+    // ── Intrinsic tests ───────────────────────────────────────────
+
+    #[test]
+    fn test_mir_intrinsic_call_pin_on() {
+        let mir = lower_to_mir(
+            r#"
+            @intrinsic("pin_on") pub proc pin_on(p: Int) { }
+            proc test() { pin_on(22); }
+        "#,
+        );
+        let test_id = find_proc(&mir, "test");
+        let cfg = mir.procs.get(&test_id).unwrap();
+        let entry = &cfg.blocks[cfg.entry_block];
+        assert!(
+            entry
+                .instructions
+                .iter()
+                .any(|i| matches!(&i.op, Op::Intrinsic { kind: IntrinsicKind::PinOn, .. })),
+            "expected Op::Intrinsic(PinOn) in entry block"
+        );
+    }
+
+    #[test]
+    fn test_mir_intrinsic_call_wait() {
+        let mir = lower_to_mir(
+            r#"
+            @intrinsic("wait") pub proc wait(ms: Int) { }
+            proc test() { wait(500); }
+        "#,
+        );
+        let test_id = find_proc(&mir, "test");
+        let cfg = mir.procs.get(&test_id).unwrap();
+        let entry = &cfg.blocks[cfg.entry_block];
+        assert!(
+            entry
+                .instructions
+                .iter()
+                .any(|i| matches!(&i.op, Op::Intrinsic { kind: IntrinsicKind::Wait, .. })),
+            "expected Op::Intrinsic(Wait) in entry block"
+        );
+    }
+
+    #[test]
+    fn test_mir_intrinsic_skip_body() {
+        let mir = lower_to_mir(
+            r#"
+            @intrinsic("pin_on") pub proc pin_on(p: Int) { }
+            proc test() { pin_on(22); }
+        "#,
+        );
+        // 'test' should have a CFG
+        let test_id = find_proc(&mir, "test");
+        assert!(mir.procs.contains_key(&test_id), "test should have a CFG");
+
+        // 'pin_on' should NOT have a CFG (intrinsic body is skipped)
+        let pin_on_id = find_proc(&mir, "pin_on");
+        assert!(
+            !mir.procs.contains_key(&pin_on_id),
+            "intrinsic proc should have no CFG"
+        );
+    }
+
+    #[test]
+    fn test_mir_intrinsic_verify_passes() {
+        let mir = lower_to_mir(
+            r#"
+            @intrinsic("pin_on") pub proc pin_on(p: Int) { }
+            proc test() { pin_on(22); }
+        "#,
+        );
+        let test_id = find_proc(&mir, "test");
+        let cfg = mir.procs.get(&test_id).unwrap();
+        let verify = MirVerify::new();
+        let errors = verify.verify(cfg);
+        assert!(errors.is_empty(), "verification failed: {errors:?}");
+    }
+
+    // ── Sub-pipeline end-to-end tests ──────────────────────────────
+
+    #[test]
+    fn test_source_to_mir_empty() {
+        let mir = lower_to_mir("startup { }");
+        assert!(mir.startup.is_some());
+        assert_eq!(mir.procs.len(), 0);
+    }
+
+    #[test]
+    fn test_source_to_mir_with_proc() {
+        let mir = lower_to_mir(
+            r"
+            proc add(a: Int, b: Int) -> Int { a + b; }
+            proc test() -> Int { add(1, 2); }
+        ",
+        );
+        assert_eq!(mir.procs.len(), 2);
+        let add_id = find_proc(&mir, "add");
+        assert_eq!(mir.procs.get(&add_id).unwrap().blocks.len(), 1);
+    }
+
+    #[test]
+    fn test_source_to_mir_startup_with_delay() {
+        // Note: delay is not an intrinsic — it's a regular proc call.
+        // Just verify startup lowering produces a CFG.
+        let mir = lower_to_mir(
+            r"
+            proc delay(ms: Int) { }
+            startup { delay(500); }
+        ",
+        );
+        assert!(mir.startup.is_some(), "startup should lower to a CFG");
+        let startup_cfg = mir.startup.as_ref().unwrap();
+        assert_eq!(startup_cfg.blocks.len(), 1);
+        let entry = &startup_cfg.blocks[startup_cfg.entry_block];
+        // Expect at least 1 instruction (the call to delay).
+        // The exact number depends on how literal temps and call args are lowered.
+        assert!(!entry.instructions.is_empty(), "startup CFG should have instructions");
+    }
+
+    #[test]
+    fn test_source_to_optimized_mir() {
+        let mut mir = lower_to_mir(
+            r"
+            proc five() -> Int { 5; }
+            proc test() -> Int { five(); }
+            startup { test(); }
+        ",
+        );
+        let errors = mir.optimize();
+        assert!(errors.is_empty(), "optimization errors: {errors:?}");
+        // After optimization, verify the MIR passes verification
+        for cfg in mir.procs.values() {
+            let verify = MirVerify::new();
+            let errors = verify.verify(cfg);
+            assert!(errors.is_empty(), "verify failed after optimization: {errors:?}");
+        }
+    }
+
+    #[test]
+    fn test_source_to_mir_with_intrinsic() {
+        let mir = lower_to_mir(
+            r#"
+            @intrinsic("pin_on") pub proc pin_on(p: Int) { }
+            @intrinsic("wait") pub proc wait(ms: Int) { }
+            proc test() { pin_on(22); wait(500); }
+        "#,
+        );
+        let test_id = find_proc(&mir, "test");
+        let cfg = mir.procs.get(&test_id).unwrap();
+        let entry = &cfg.blocks[cfg.entry_block];
+        let instrs: Vec<&Instruction> = entry.instructions.iter().collect();
+        assert_eq!(instrs.len(), 2);
+        assert!(matches!(
+            instrs[0].op,
+            Op::Intrinsic {
+                kind: IntrinsicKind::PinOn,
+                ..
+            }
+        ));
+        assert!(matches!(
+            instrs[1].op,
+            Op::Intrinsic {
+                kind: IntrinsicKind::Wait,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn test_source_to_optimized_mir_with_intrinsic() {
+        let mut mir = lower_to_mir(
+            r#"
+            @intrinsic("pin_on") pub proc pin_on(p: Int) { }
+            @intrinsic("wait") pub proc wait(ms: Int) { }
+            proc test() { pin_on(22); wait(500); }
+            startup { test(); }
+        "#,
+        );
+        let errors = mir.optimize();
+        assert!(errors.is_empty(), "opt errors: {errors:?}");
+        let test_id = find_proc(&mir, "test");
+        let cfg = mir.procs.get(&test_id).unwrap();
+        let entry = &cfg.blocks[cfg.entry_block];
+        assert!(
+            entry
+                .instructions
+                .iter()
+                .any(|i| matches!(&i.op, Op::Intrinsic { kind: IntrinsicKind::PinOn, .. })),
+            "PinOn should survive optimization"
+        );
+    }
+
+    #[test]
+    fn test_startup_optimize_preserves_cfg() {
+        let mut mir = lower_to_mir(
+            r"
+            proc delay(ms: Int) { }
+            startup { delay(100); delay(200); }
+        ",
+        );
+        assert!(mir.startup.is_some(), "startup should be present before optimize");
+        let errors = mir.optimize();
+        assert!(errors.is_empty(), "optimization errors: {errors:?}");
+        assert!(mir.startup.is_some(), "startup should still be present after optimize");
     }
 }

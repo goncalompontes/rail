@@ -136,7 +136,7 @@ mod tests {
         let display = err.to_string();
         // Display should include the span range (3..8)
         assert!(
-            display.contains("3..8") || display.contains("3") || display.contains("8"),
+            display.contains("3..8") || display.contains('3') || display.contains('8'),
             "Display for ParseError with span should mention the span range, got: {display}"
         );
     }

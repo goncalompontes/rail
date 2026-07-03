@@ -1,0 +1,7 @@
+---
+source: rail-core/tests/fixture_runner.rs
+expression: output
+---
+startup:
+bb1v1:
+    return

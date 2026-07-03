@@ -1,0 +1,5 @@
+---
+source: rail-core/tests/fixture_runner.rs
+expression: output
+---
+OK: 0 procedures, startup=true

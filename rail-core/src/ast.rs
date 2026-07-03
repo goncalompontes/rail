@@ -417,6 +417,11 @@ pub enum InitialState {
 ///
 /// the `id` field is the `NodeId` for the procedure's *defining* name —
 /// other modules reference this id when they import the proc.
+///
+/// if `intrinsic` is `Some(...)`, the procedure is a compiler-known
+/// intrinsic operation. its `body` is a dummy and should not be lowered
+/// to MIR — instead, calls to it are replaced inline with the
+/// corresponding [`Op::Intrinsic`](crate::optimizer::mir::Op::Intrinsic).
 #[derive(Debug, Clone)]
 pub struct ProcDef<'bump, S = SimpleSpan> {
     pub public: Visibility,
@@ -426,6 +431,7 @@ pub struct ProcDef<'bump, S = SimpleSpan> {
     pub body: &'bump Block<'bump, S>,
     pub span: S,
     pub id: NodeId,
+    pub intrinsic: Option<Spur>,
 }
 
 impl<'bump, S> ProcDef<'bump, S> {
@@ -440,6 +446,7 @@ impl<'bump, S> ProcDef<'bump, S> {
         body: &'bump Block<'bump, S>,
         span: S,
         id: NodeId,
+        intrinsic: Option<Spur>,
     ) -> &'bump Self {
         arena.alloc(ProcDef {
             public,
@@ -449,6 +456,7 @@ impl<'bump, S> ProcDef<'bump, S> {
             body,
             span,
             id,
+            intrinsic,
         })
     }
 }

@@ -1,0 +1,2 @@
+proc five() -> Int { 5; }
+startup { five(); }

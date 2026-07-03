@@ -154,6 +154,36 @@ mod tests {
         parse_err("proc foo()");
     }
 
+    #[test]
+    fn proc_intrinsic_annotated() {
+        parse_ok(r#"@intrinsic("pin_on") pub proc foo(x: Int) { }"#);
+    }
+
+    #[test]
+    fn proc_intrinsic_no_params() {
+        parse_ok(r#"@intrinsic("loco_stop") proc stop() { }"#);
+    }
+
+    #[test]
+    fn proc_intrinsic_no_pub() {
+        parse_ok(r#"@intrinsic("wait") proc wait(ms: Int) { }"#);
+    }
+
+    #[test]
+    fn proc_intrinsic_typed_query() {
+        parse_ok(r#"@intrinsic("sensor_active") proc active(x: Int) -> Bool { true; }"#);
+    }
+
+    #[test]
+    fn proc_intrinsic_empty_name() {
+        parse_ok(r#"@intrinsic("") proc foo() { }"#);
+    }
+
+    #[test]
+    fn proc_without_intrinsic() {
+        parse_ok("proc foo(x: Int, y: Bool) { }");
+    }
+
     // ── Composite ────────────────────────────────────────
 
     #[test]
