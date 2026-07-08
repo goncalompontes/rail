@@ -20,6 +20,50 @@ impl<S> DisplayWith for Stmt<'_, S> {
                 f.write_str(" = ")?;
                 value.fmt_with(f, ctx)
             }
+            Stmt::Launch {
+                callee,
+                args,
+                span: _,
+            } => {
+                f.write_str("launch ")?;
+                callee.fmt_with(f, ctx)?;
+                f.write_str("(")?;
+                for (i, arg) in args.iter().enumerate() {
+                    if i > 0 {
+                        f.write_str(", ")?;
+                    }
+                    arg.fmt_with(f, ctx)?;
+                }
+                f.write_str(");")
+            }
+            Stmt::Fork { callee, args, .. } => {
+                f.write_str("fork ")?;
+                callee.fmt_with(f, ctx)?;
+                f.write_str("(")?;
+                for (i, arg) in args.iter().enumerate() {
+                    if i > 0 {
+                        f.write_str(", ")?;
+                    }
+                    arg.fmt_with(f, ctx)?;
+                }
+                f.write_str(");")
+            }
+            Stmt::Send {
+                loco, callee, args, ..
+            } => {
+                f.write_str("send ")?;
+                loco.fmt_with(f, ctx)?;
+                f.write_str(" ")?;
+                callee.fmt_with(f, ctx)?;
+                f.write_str("(")?;
+                for (i, arg) in args.iter().enumerate() {
+                    if i > 0 {
+                        f.write_str(", ")?;
+                    }
+                    arg.fmt_with(f, ctx)?;
+                }
+                f.write_str(");")
+            }
         }
     }
 }

@@ -1,12 +1,12 @@
-# Feature: Fix deep test coverage gaps
+# Feature: E2E Compilation Tests from Real EXRAIL Examples
 
 **Phase:** 19
-**Created:** 2026-07-03
+**Created:** 2026-07-04T03:34:21Z
 **Status:** defined
 
 ## Description
 
-Close the remaining test coverage gaps identified by cargo-llvm-cov: 0% modules (diagnostic, error, railc), <60% modules (type_builder, MIR types, visitor, pretty/stmt), and weak spots in resolver and import_loader. Target: 95%+ line coverage.
+Make E2E compilation tests by scraping all EXRAIL examples from the DCC-EX website and myAutomation.h files from GitHub, converting all of these to equivalent Rail programs, compiling them, and verifying the generated EXRAIL output matches the expected logic. Includes a manual pass that also verifies the generated code matches the same logic as the original examples.
 
 ## Acceptance Criteria
 

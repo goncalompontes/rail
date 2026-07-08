@@ -1,12 +1,19 @@
-# Feature: MVP EXRAIL Code Generator with Verifier
+# Feature: add the new loco and call semantics in the parser
 
 **Phase:** 20
-**Created:** 2026-07-03
+**Created:** 2026-07-07
 **Status:** defined
 
 ## Description
 
-Implement code generation for the MVP, targeting EXRAIL output for DCC-EX CommandStation. Use a feature-complete (feature complete for the MVP) complex snippet as a guide for the implementation. Also implement a verification step for the EXRAIL code gen (similar to the MIR verifier in `optimizer/mir.rs`) so that miscompilation / mislowering errors are caught.
+Implement the full loco and call semantics in the parser and recode pipeline:
+- Route/automation syntax: `route name = "desc" { }` / `automation name = "desc" { }` (add identifier name)
+- Implicit `loco` binding in scope for all sequence types (proc/route/automation)
+- `fork expr()` — async call, shared loco (START_SHARED)
+- `send expr name()` — async call with specific loco (SENDLOCO)
+- Sync calls via normal syntax: `my_seq()`
+- All async calls (launch/fork/send) monomorphized at compile time
+- Wire `loco` injection through the recode resolver
 
 ## Acceptance Criteria
 

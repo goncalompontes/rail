@@ -11,7 +11,7 @@ use slotmap::SlotMap;
 use slotmap::new_key_type;
 
 use crate::ast::{BinaryOp, Literal, UnaryOp};
-use crate::intrinsic::IntrinsicKind;
+use crate::optimizer::intrinsic::ExrailIntrinsic;
 use crate::semantic::ir::ProcId;
 use crate::semantic::type_check::Ty;
 
@@ -79,9 +79,29 @@ pub enum Op<'tcx> {
         /// Arguments in positional order (must match the composite's field types).
         args: Vec<Value<'tcx>>,
     },
-    /// Call to a compiler-known intrinsic operation.
-    Intrinsic {
-        kind: IntrinsicKind,
+    /// `launch callee(args...)` — spawns a proc as a concurrent task.
+    /// Maps to EXRAIL `START(seq_id)`.
+    Launch {
+        callee: ProcId,
+        args: Vec<Value<'tcx>>,
+    },
+    /// `fork callee(args)` — spawns concurrent task sharing current loco (START_SHARED).
+    Fork {
+        callee: ProcId,
+        args: Vec<Value<'tcx>>,
+    },
+    /// `send loco_expr callee(args)` — spawns concurrent task with/transferring loco
+    /// (SENDLOCO/START_SEND).
+    Send {
+        loco: Value<'tcx>,
+        callee: ProcId,
+        args: Vec<Value<'tcx>>,
+    },
+    /// Call to an EXRAIL intrinsic operation.
+    IntrinsicCall {
+        /// The intrinsic to call.
+        intrinsic: ExrailIntrinsic,
+        /// Arguments that may not have been consumed by the intrinsic.
         args: Vec<Value<'tcx>>,
     },
 }
@@ -201,9 +221,12 @@ impl Op<'_> {
                 ..
             }
             | Op::Call { .. }
+            | Op::Launch { .. }
+            | Op::Fork { .. }
+            | Op::Send { .. }
             | Op::MethodCall { .. }
             | Op::Field { .. }
-            | Op::Intrinsic { .. } => None,
+            | Op::IntrinsicCall { .. } => None,
             Op::Binary { lhs, .. } => lhs.type_(),
         }
     }
@@ -216,6 +239,24 @@ pub enum LowerErrorKind {
     UnresolvedName(Spur),
     /// An indirect call (callee is not a direct path) was encountered.
     IndirectCall,
+    /// An intrinsic call-site argument exceeded the valid range for its
+    /// EXRAIL operand type (e.g. a turnout id > `u32::MAX`).
+    IntrinsicArgOverflow {
+        /// 0-based argument index in the intrinsic call.
+        arg_idx: usize,
+        /// The actual value provided by the caller.
+        value: i64,
+        /// The maximum value accepted by the target operand type.
+        max: u64,
+    },
+    /// An intrinsic call is missing a required argument or received a
+    /// non-constant argument where a compile-time constant was expected.
+    IntrinsicArgMissing {
+        /// 0-based argument index.
+        arg_idx: usize,
+        /// Total number of arguments provided.
+        provided: usize,
+    },
 }
 
 /// Errors that can occur during MIR lowering.
@@ -238,239 +279,14 @@ impl std::fmt::Display for LowerError {
             LowerErrorKind::IndirectCall => {
                 write!(f, "indirect calls not supported in MIR lowering")
             }
+            LowerErrorKind::IntrinsicArgOverflow { arg_idx, value, max } => {
+                write!(f, "intrinsic argument {arg_idx} value {value} exceeds maximum {max}")
+            }
+            LowerErrorKind::IntrinsicArgMissing { arg_idx, provided } => {
+                write!(f, "intrinsic argument {arg_idx} is required but only {provided} arguments were provided")
+            }
         }
     }
 }
 
 impl std::error::Error for LowerError {}
-
-// ── Display impls ────────────────────────────────────────────
-
-impl std::fmt::Display for TempId {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "t{}", self.0)
-    }
-}
-
-impl std::fmt::Display for BlockId {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        // Extract the numeric index from Debug output (e.g. "BlockId(0)" → "0").
-        let debug = format!("{self:?}");
-        let num = debug
-            .trim_start_matches("BlockId(")
-            .trim_end_matches(')');
-        write!(f, "bb{num}")
-    }
-}
-
-impl std::fmt::Display for ReturnType<'_> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            ReturnType::Declared(ty) => write!(f, "-> {ty:?}"),
-            ReturnType::Unspecified => Ok(()),
-            ReturnType::Never => write!(f, "!"),
-        }
-    }
-}
-
-impl std::fmt::Display for LowerErrorKind {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            LowerErrorKind::UnresolvedName(name) => {
-                write!(
-                    f,
-                    "unresolved name `{}` in MIR lowering",
-                    crate::interner::resolve(*name)
-                )
-            }
-            LowerErrorKind::IndirectCall => {
-                write!(f, "indirect calls are not supported in MIR lowering")
-            }
-        }
-    }
-}
-
-impl std::fmt::Display for Value<'_> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Value::Const(lit) => match lit {
-                crate::ast::Literal::Int(n) => write!(f, "{n}"),
-                crate::ast::Literal::Float(n) => write!(f, "{n}"),
-                crate::ast::Literal::Bool(b) => write!(f, "{b}"),
-                crate::ast::Literal::String(spur) => {
-                    write!(f, "\"{}\"", crate::interner::resolve(*spur))
-                }
-                crate::ast::Literal::Unit => write!(f, "()"),
-            },
-            Value::Temp(id, ty) => write!(f, "{id}: {ty:?}"),
-        }
-    }
-}
-
-impl std::fmt::Display for Op<'_> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Op::Binary { op, lhs, rhs } => {
-                let mnemonic = match op {
-                    BinaryOp::Add => "add",
-                    BinaryOp::Sub => "sub",
-                    BinaryOp::Eq => "eq",
-                    BinaryOp::Ne => "ne",
-                    BinaryOp::Lt => "lt",
-                    BinaryOp::Gt => "gt",
-                    BinaryOp::Le => "le",
-                    BinaryOp::Ge => "ge",
-                    BinaryOp::And => "and",
-                    BinaryOp::Or => "or",
-                };
-                write!(f, "{mnemonic} {lhs}, {rhs}")
-            }
-            Op::Unary { op, operand } => {
-                let mnemonic = match op {
-                    UnaryOp::Not => "not",
-                    UnaryOp::Neg => "neg",
-                };
-                write!(f, "{mnemonic} {operand}")
-            }
-            Op::Call { callee, args } => {
-                write!(f, "call #{callee:?}(")?;
-                for (i, arg) in args.iter().enumerate() {
-                    if i > 0 {
-                        write!(f, ", ")?;
-                    }
-                    write!(f, "{arg}")?;
-                }
-                write!(f, ")")
-            }
-            Op::MethodCall {
-                receiver,
-                method,
-                args,
-            } => {
-                write!(
-                    f,
-                    "meth {receiver}.\"{}\"(",
-                    crate::interner::resolve(*method)
-                )?;
-                for (i, arg) in args.iter().enumerate() {
-                    if i > 0 {
-                        write!(f, ", ")?;
-                    }
-                    write!(f, "{arg}")?;
-                }
-                write!(f, ")")
-            }
-            Op::Field { receiver, name } => {
-                write!(
-                    f,
-                    "field {receiver}.\"{}\"",
-                    crate::interner::resolve(*name)
-                )
-            }
-            Op::Copy(val) => write!(f, "copy {val}"),
-            Op::MakeComposite { ty, args } => {
-                write!(f, "make_composite {ty:?}(")?;
-                for (i, arg) in args.iter().enumerate() {
-                    if i > 0 {
-                        write!(f, ", ")?;
-                    }
-                    write!(f, "{arg}")?;
-                }
-                write!(f, ")")
-            }
-            Op::Intrinsic { kind, args } => {
-                write!(f, "intrinsic {}(", kind.name())?;
-                for (i, arg) in args.iter().enumerate() {
-                    if i > 0 {
-                        write!(f, ", ")?;
-                    }
-                    write!(f, "{arg}")?;
-                }
-                write!(f, ")")
-            }
-        }
-    }
-}
-
-impl std::fmt::Display for Instruction<'_> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{} = {}", self.dst, self.op)
-    }
-}
-
-impl std::fmt::Display for Terminator<'_> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Terminator::Return(None) => write!(f, "return"),
-            Terminator::Return(Some(val)) => write!(f, "return {val}"),
-            Terminator::Jump(target) => write!(f, "jump {target}"),
-            Terminator::Branch {
-                cond,
-                then_block,
-                else_block,
-            } => write!(f, "branch {cond}, {then_block}, {else_block}"),
-        }
-    }
-}
-
-impl std::fmt::Display for BasicBlock<'_> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        for instr in &self.instructions {
-            writeln!(f, "    {instr}")?;
-        }
-        write!(f, "    {}", self.terminator)
-    }
-}
-
-impl std::fmt::Display for Cfg<'_> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        for (block_id, block) in &self.blocks {
-            writeln!(f, "{block_id}:")?;
-            // BasicBlock Display already includes indentation
-            let block_str = block.to_string();
-            for line in block_str.lines() {
-                writeln!(f, "{line}")?;
-            }
-            writeln!(f)?;
-        }
-        Ok(())
-    }
-}
-
-impl std::fmt::Display for MirProgram<'_> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        // Sort procs by name for deterministic output.
-        let mut procs: Vec<(ProcId, String)> = self
-            .procs
-            .keys()
-            .map(|id| {
-                let name = self
-                    .proc_names
-                    .get(id)
-                    .map_or_else(|| format!("{id:?}"), |s| crate::interner::resolve(*s).to_string());
-                (*id, name)
-            })
-            .collect();
-        procs.sort_by(|a, b| a.1.cmp(&b.1));
-
-        for (id, name) in &procs {
-            if let Some(cfg) = self.procs.get(id) {
-                writeln!(f, "proc {name}:")?;
-                let cfg_str = cfg.to_string();
-                for line in cfg_str.lines() {
-                    writeln!(f, "{line}")?;
-                }
-            }
-        }
-
-        if let Some(ref startup) = self.startup {
-            writeln!(f, "startup:")?;
-            let startup_str = startup.to_string();
-            for line in startup_str.lines() {
-                writeln!(f, "{line}")?;
-            }
-        }
-
-        Ok(())
-    }
-}

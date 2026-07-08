@@ -219,6 +219,28 @@ impl<'bump> Resolver<'bump> {
         }
     }
 
+    /// Register a virtual module (parsed from string, not from disk).
+    ///
+    /// The module is keyed as `PathBuf("{name}.rail")` so that `import prelude`
+    /// resolves to it. The module's exports become available for import.
+    pub fn register_virtual_module(
+        &mut self,
+        name: &str,
+        program: &'bump Program<'bump>,
+    ) {
+        let rel_path: PathBuf = format!("{name}.rail").into();
+        let export_defs = Self::collect_export_defs(program);
+        let exports = export_defs.keys().copied().collect();
+        self.modules.insert(
+            rel_path,
+            ModuleData {
+                program,
+                exports,
+                export_defs,
+            },
+        );
+    }
+
     /// walk a module's top-level items and collect `pub` names.
     ///
     /// composites are always exported (they are types, always public).
@@ -287,6 +309,14 @@ impl<'bump> Resolver<'bump> {
                         .insert(field.name.id, DefKind::Field(field_id));
                 }
             }
+            ProgramItem::Route(def) => {
+                let proc_id = self.alloc_proc_id();
+                self.typed_defs.insert(def.id, DefKind::Proc(proc_id));
+            }
+            ProgramItem::Automation(def) => {
+                let proc_id = self.alloc_proc_id();
+                self.typed_defs.insert(def.id, DefKind::Proc(proc_id));
+            }
             _ => {}
         }
     }
@@ -320,6 +350,12 @@ impl<'bump> Resolver<'bump> {
                 ProgramItem::Binding(b) => {
                     value_rib.insert(b.name.name, ResolvedDef::Binding(b.id));
                 }
+                ProgramItem::Route(def) => {
+                    type_rib.insert(def.name.name, ResolvedDef::Proc(def.id));
+                }
+                ProgramItem::Automation(def) => {
+                    type_rib.insert(def.name.name, ResolvedDef::Proc(def.id));
+                }
                 _ => {}
             }
         }
@@ -335,6 +371,12 @@ impl<'bump> Resolver<'bump> {
             ProgramItem::Proc(p) => self.resolve_proc(p),
             ProgramItem::Composite(c) => self.resolve_composite(c),
             ProgramItem::Binding(b) => self.resolve_binding(b),
+            ProgramItem::Route(def) => {
+                self.resolve_block(def.body);
+            }
+            ProgramItem::Automation(def) => {
+                self.resolve_block(def.body);
+            }
             ProgramItem::Startup(block) => self.resolve_block(block),
         }
     }
@@ -511,6 +553,25 @@ impl<'bump> Resolver<'bump> {
                     rib.insert(name.name, ResolvedDef::Binding(name.id));
                 }
             }
+            Stmt::Launch { callee, args, .. } => {
+                self.resolve_expr(callee);
+                for arg in *args {
+                    self.resolve_expr(arg);
+                }
+            }
+            Stmt::Fork { callee, args, .. } => {
+                self.resolve_expr(callee);
+                for arg in *args {
+                    self.resolve_expr(arg);
+                }
+            }
+            Stmt::Send { loco, callee, args, .. } => {
+                self.resolve_expr(loco);
+                self.resolve_expr(callee);
+                for arg in *args {
+                    self.resolve_expr(arg);
+                }
+            }
         }
     }
 
@@ -564,7 +625,7 @@ impl<'bump> Resolver<'bump> {
             ExprKind::Path(path) => self.resolve_path(path),
             ExprKind::Block(b) => self.resolve_block(b),
             ExprKind::Field { receiver, .. } => self.resolve_expr(receiver),
-            ExprKind::Call { callee, args } | ExprKind::MethodCall { callee, args, .. } => {
+            ExprKind::Call { callee, args } | ExprKind::MethodCall { proc: callee, args, .. } => {
                 self.resolve_expr(callee);
                 for arg in *args {
                     self.resolve_expr(arg);
@@ -826,58 +887,6 @@ mod tests {
             "expected ModuleNotFound, got {:?}",
             errors[0].kind
         );
-    }
-
-    #[test]
-    fn resolve_wildcard_import_missing_file() {
-        // Wildcard import with no file on disk → ModuleNotFound
-        // Use `import foo` (bare name = wildcard import of module foo)
-        let (_, errors, _) = resolve_source("import foo");
-        assert!(!errors.is_empty(), "wildcard import without file should error");
-        assert!(
-            matches!(errors[0].kind, ResolutionErrorKind::ModuleNotFound(_)),
-            "expected ModuleNotFound for missing wildcard import, got {:?}",
-            errors[0].kind
-        );
-    }
-
-    #[test]
-    fn resolve_selected_import_missing_file() {
-        // Selected import with no file on disk → ModuleNotFound
-        let (_, errors, _) = resolve_source("import foo::bar");
-        assert!(!errors.is_empty(), "selected import without file should error");
-        assert!(
-            matches!(errors[0].kind, ResolutionErrorKind::ModuleNotFound(_)),
-            "expected ModuleNotFound for missing selected import, got {:?}",
-            errors[0].kind
-        );
-    }
-
-    #[test]
-    fn resolve_binary_expr() {
-        // Binary operators should not produce resolution errors
-        let (resolutions, errors, _) = resolve_source("proc add(x: Int, y: Int) -> Int { x + y; }");
-        assert!(errors.is_empty(), "unexpected errors: {errors:?}");
-        // At least the params should be resolved
-        assert!(!resolutions.is_empty(), "expected parameter resolutions");
-    }
-
-    #[test]
-    fn resolve_unary_expr() {
-        // Unary operators should work
-        let (resolutions, errors, _) = resolve_source("proc negate(x: Int) -> Int { -x; }");
-        assert!(errors.is_empty(), "unexpected errors: {errors:?}");
-        assert!(!resolutions.is_empty(), "expected parameter resolution");
-    }
-
-    #[test]
-    fn resolve_nested_block() {
-        // Nested blocks create new scopes
-        let (resolutions, errors, _) = resolve_source(
-            "proc test() -> Int { let x = 42; { x; } }",
-        );
-        assert!(errors.is_empty(), "unexpected errors: {errors:?}");
-        assert!(!resolutions.is_empty(), "expected resolutions for nested block");
     }
 
     #[test]

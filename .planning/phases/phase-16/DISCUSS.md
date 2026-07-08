@@ -1,72 +1,73 @@
-# Discussion: Intrinsic system — annotated procs + IntrinsicKind storage bank
+# Discussion: EXRAIL Data Structures & Verifier
 
 **Phase:** 16
 **Date:** 2026-07-03
-**Topic:** Intrinsic system design for Rail compiler
+**Topic:** EXRAIL IR types, structural representation, and semantic verifier
 
 ## Preflight Evidence Used
 
-- Tech stack: Rust (nightly), chumsky parser, logos lexer, slotmap, lasso interner, bumpalo arena, ariadne diagnostics
-- Prior decisions loaded: Phase 15 design doc (MIR spec), EXRAIL command reference from codegen branch
-- Questions suppressed by evidence: 8 (ProcData structure, Op enum shape, no `@` token, no annotation parser, no ProcDef annotation field, no stdlib, DCE coverage, verifier coverage)
+- Tech stack: Rust (edition 2024, nightly), Cargo workspace (rail-core + railc)
+- MIR pattern: `MirLower`, `MirVerify` in `optimizer/mir.rs`, `Op`/`Instruction` in `optimizer/types.rs`
+- EXRAIL spec: 2,077 lines at `research/exrail-spec.md` — ~115 opcodes, 3-byte format, PROGMEM storage
+- Type system: `TypeInterner`, `TyKind` in `semantic/type_builder.rs`
+- Pipeline: Lex → Parse → Resolve → TypeCheck → HIR → MIR → Optimize → (future: codegen)
+- Prior phases: Phase 15 completed (EXRAIL research), Phase 12-14 completed
+- Not UI-heavy — pure backend compiler work
 
 ## Decisions
 
-D-01: **IntrinsicKind variants (first pass)** — 19 intrinsics covering pin I/O, timing, signals, turnouts, sensors, and DCC loco control:
+### D-01: Opcode Coverage
+**Topic:** Which EXRAIL opcodes to model in IR
+**Decision:** MVP subset (Definitions, Turnout, Loco, Function, Signal, Output, Sensor, Timing, Flow, Power) + Subroutine (CALL, RETURN, FOLLOW), Task (START, KILL, PAUSE, RESUME, AUTOSTART), and Event (ONCHANGE, ONBUTTON, etc.) — ~80-85 opcodes total
+**Rationale:** Covers basic track control, structured subroutines, concurrency, and event-driven automation. Deferred: Section, Stash, Programming Track, Output/Display, Other.
 
-| Intrinsic | EXRAIL | Signature | Side Effects |
-|-----------|--------|-----------|:---:|
-| `PinOn` | `SET(pin)` | `(pin: Int) -> ()` | ✅ |
-| `PinOff` | `RESET(pin)` | `(pin: Int) -> ()` | ✅ |
-| `Wait` | `DELAY(ms)` | `(ms: Int) -> ()` | ✅ |
-| `SignalRed` | `RED(pin)` | `(pin: Int) -> ()` | ✅ |
-| `SignalAmber` | `AMBER(pin)` | `(pin: Int) -> ()` | ✅ |
-| `SignalGreen` | `GREEN(pin)` | `(pin: Int) -> ()` | ✅ |
-| `SignalIsRed` | `IFRED(pin)` | `(pin: Int) -> Bool` | ❌ |
-| `SignalIsAmber` | `IFAMBER(pin)` | `(pin: Int) -> Bool` | ❌ |
-| `SignalIsGreen` | `IFGREEN(pin)` | `(pin: Int) -> Bool` | ❌ |
-| `TurnoutThrow` | `THROW(id)` | `(id: Int) -> ()` | ✅ |
-| `TurnoutClose` | `CLOSE(id)` | `(id: Int) -> ()` | ✅ |
-| `TurnoutIsThrown` | `IFTHROWN(id)` | `(id: Int) -> Bool` | ❌ |
-| `TurnoutIsClosed` | `IFCLOSED(id)` | `(id: Int) -> Bool` | ❌ |
-| `SensorActive` | `IF(pin)` | `(pin: Int) -> Bool` | ❌ |
-| `SensorNotActive` | `IFNOT(pin)` | `(pin: Int) -> Bool` | ❌ |
-| `LocoSpeed` | `SPEED(n)` | `(n: Int) -> ()` | ✅ |
-| `LocoFwd` | `FWD(n)` | `(n: Int) -> ()` | ✅ |
-| `LocoRev` | `REV(n)` | `(n: Int) -> ()` | ✅ |
-| `LocoStop` | `STOP` | `() -> ()` | ✅ |
+### D-02: IR Structure
+**Topic:** How to represent EXRAIL IR in Rust
+**Decision:** Hybrid approach with **structural IR** — typed enum with block-structured control flow (IF/ELSE/ENDIF as nested structures, not flat labels), named entities (tasks, routes, signals by name/id), and typed operands. `to_bytes()` flattens to 3-byte format for emission
+**Rationale:** Block structure prevents invalid states at construction time. Typed operands provide Rust-level type safety. `to_bytes()` provides clean emission path. Follows MIR conventions.
 
-D-02: **Annotation syntax** — `@intrinsic("name")` as a proc attribute preceding `pub`/visibility. The annotation parser is a chumsky combinator that consumes `@intrinsic("name")` and attaches the name to the ProcDef.
+### D-03: Verifier Checks
+**Topic:** What the EXRAIL verifier should validate
+**Decision:** Full semantic validation — opcode validity (enforced by typed enum), operand type correctness, operand range checking (VPINs 0-255, speed values 0-127), structural correctness (IF blocks balanced, FOLLOW/CALL targets exist), PROGMEM size limits, subroutine nesting depth, task name uniqueness, event type validity, cross-reference consistency
+**Rationale:** Generated code must be 100% valid syntactically and semantically before emission to avoid undefined behavior on the CommandStation.
 
-D-03: **Storage** — `IntrinsicKind` enum in a new `rail-core/src/intrinsic.rs` module. Each variant carries its EXRAIL lowering as a method or associated data. `ProcData` gets an `intrinsic: Option<IntrinsicKind>` field.
+### D-04: Module Location
+**Topic:** Where EXRAIL IR + verifier live in codebase
+**Decision:** New `codegen/exrail/` module in rail-core. `codegen/` at top level (parallel to `semantic/`, `optimizer/`), `exrail/` as sub-module
+**Rationale:** Leaves room for other compilation targets later (sibling sub-modules under `codegen/`). Matches existing conventions.
 
-D-04: **MIR Op** — `Op::Intrinsic { kind: IntrinsicKind, args: Vec<Value<'tcx>> }` variant in the MIR Op enum. Lowered from `HirExprKind::Call` when the callee `ProcData` has `intrinsic: Some(...)`.
+### D-05: Pipeline Integration
+**Topic:** Whether to stub MIR→EXRAIL lowering
+**Decision:** Deferred — IR types + verifier only this phase. MIR→EXRAIL lowering is a future phase
+**Rationale:** Keep Phase 16 focused on data structures and verifier. Tests use hand-constructed IR. Lowering will validate IR API when built later.
 
-D-05: **DCE** — `Instruction::has_side_effects()` returns `true` for `Op::Intrinsic` where `IntrinsicKind::has_side_effects()` is true.
-
-## Answered Recommendations
-
-RQ-01: Which intrinsics for first pass?
-  Recommendation: 19 variants covering pin I/O, signals, turnouts, sensors, timing, and DCC loco control
-  User choice: Confirmed 19, plus signal/turnout IF* query variants
-  Rationale: Validates the full annotation→MIR→DCE pipeline with representative EXRAIL surface
-  Asked by: discusser
-  Stage: discuss
+### D-06: Acceptance Criteria
+**Topic:** Definition of done
+**Decision:** ALL of the following:
+- (A) All ~85 selected opcodes modeled as typed `ExrailInst` variants
+- (B) Block-structured control flow (IF/ELSE/ENDIF as nested structures)
+- (C) Named entities (tasks, routes, signals by name/id)
+- (D) `to_bytes()` encodes IR to 3-byte format correctly
+- (E) Verifier catches: structural errors, operand range errors, reference errors, size limits
+- (F) Tests covering IR construction, encoding, and verification
+- (G) `cargo test` passes, `cargo clippy` clean
+**Rationale:** Generated code must be provably correct before emission to hardware.
 
 ## Suppressed Questions
 
-- "What does ProcData look like?" → answered by: rail-core/src/semantic/ir.rs
-- "What does Op look like?" → answered by: rail-core/src/optimizer/types.rs
-- "Does `@` token exist?" → answered by: rail-core/src/lexer.rs (no)
-- "Is there an existing annotation parser?" → answered by: rail-core/src/parser/proc.rs (no)
-- "Does ProcDef have annotation field?" → answered by: rail-core/src/ast.rs (no)
-- "Is there a stdlib on main?" → answered by: codebase exploration (no)
-- "Is Op::Intrinsic handled in DCE?" → answered by: rail-core/src/optimizer/passes/dce.rs (no)
-- "Is Op::Intrinsic in the verifier?" → answered by: rail-core/src/optimizer/mir.rs (no)
+None — all questions were asked and answered.
 
 ## Open Questions
 
 None.
+
+## Out of Scope (for Phase 16)
+
+- MIR→EXRAIL lowering pass
+- Section, Stash, Programming Track, Output/Display, Other opcode categories
+- Runtime/CLI integration
+- Arduino build system integration
+- PROGMEM byte layout optimization
 
 ## Next Steps
 

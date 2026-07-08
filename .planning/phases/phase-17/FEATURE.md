@@ -1,4 +1,4 @@
-# Feature: Fill test coverage gaps
+# Feature: MIR→EXRAIL Lowering
 
 **Phase:** 17
 **Created:** 2026-07-03
@@ -6,12 +6,12 @@
 
 ## Description
 
-Fill the test coverage gaps identified in the Phase 16 audit: parser tests for @intrinsic annotation, MIR end-to-end tests for intrinsic lowering, DCE tests for pure intrinsic elimination, startup optimization tests, and session pipeline tests.
+MIR→EXRAIL lowering — implement the codegen pass that walks the existing MIR (Mid-level Intermediate Representation) CFG and lowers it to the EXRAIL IR types built in Phase 16. This is the core codegen phase that bridges the Rail compiler's optimization pipeline to the EXRAIL target format.
 
 ## Acceptance Criteria
 
-(to be defined in /fd-discuss)
+(to be defined in /fd-plan)
 
 ## Out of Scope
 
-(to be defined in /fd-discuss)
+(to be defined in /fd-plan)

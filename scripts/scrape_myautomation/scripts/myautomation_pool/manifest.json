@@ -1,0 +1,233 @@
+[
+  {
+    "sha256": "1c9bae6afda53edaa9b9eab769baf1d8dfb8cbb2f7523686ad27103253509973",
+    "source_url": "https://github.com/kmltechio/lumber_district/blob/7ab6c3f58ae16f9845c2824ed40b8dacaf1bc143/myAutomation.h",
+    "source_repo": "kmltechio/lumber_district",
+    "source_path": "myAutomation.h",
+    "size_bytes": 796,
+    "size_category": "small",
+    "sequence_count": 1,
+    "complexity": "basic",
+    "saved_path": "1c9bae6afda53eda.h"
+  },
+  {
+    "sha256": "783740fc21abdfb1cc12b5858595fd9ffa0016e2af3c1af0d4413b288f66163c",
+    "source_url": "https://github.com/DCC-EX/Support-Planning/blob/30dade312dd566aaaea78986371dc64098fb8dc9/Testing/EX-Turntable/myAutomation.h",
+    "source_repo": "DCC-EX/Support-Planning",
+    "source_path": "Testing/EX-Turntable/myAutomation.h",
+    "size_bytes": 2164,
+    "size_category": "small",
+    "sequence_count": 0,
+    "complexity": "basic",
+    "saved_path": "783740fc21abdfb1.h"
+  },
+  {
+    "sha256": "2c2520968a7e640216f17cfa27eca115a813bafdeeebc20cddb83b32530e5ea7",
+    "source_url": "https://github.com/maxchen132/TrainModelSimulation/blob/a3f1d31367554ddbd0554ee31b5ea2349a33e664/Physical/myAutomation.h",
+    "source_repo": "maxchen132/TrainModelSimulation",
+    "source_path": "Physical/myAutomation.h",
+    "size_bytes": 1285,
+    "size_category": "small",
+    "sequence_count": 1,
+    "complexity": "basic",
+    "saved_path": "2c2520968a7e6402.h"
+  },
+  {
+    "sha256": "96ea428266be5c43289960581a8917cf92de9cf523b01cc52391494bf0ecc380",
+    "source_url": "https://github.com/Bluegoldfish1947/PorthDinllaenMPD/blob/6fd0f595729ed19b973031c6a95fd7acfcdb8c34/myAutomation.h",
+    "source_repo": "Bluegoldfish1947/PorthDinllaenMPD",
+    "source_path": "myAutomation.h",
+    "size_bytes": 2848,
+    "size_category": "small",
+    "sequence_count": 3,
+    "complexity": "basic",
+    "saved_path": "96ea428266be5c43.h"
+  },
+  {
+    "sha256": "223079b9dc56d46334064481816797ede642bcd3ba3785573d45552f97f57a1e",
+    "source_url": "https://github.com/strv/rm_cs03_excs_configs/blob/8a43b3c1cb2d8f461f9b8fff883541e0371e65eb/myAutomation.h",
+    "source_repo": "strv/rm_cs03_excs_configs",
+    "source_path": "myAutomation.h",
+    "size_bytes": 113,
+    "size_category": "small",
+    "sequence_count": 1,
+    "complexity": "intermediate",
+    "saved_path": "223079b9dc56d463.h"
+  },
+  {
+    "sha256": "afb9f8b441937bde628930e53f93355d3efddf863b86817dd4149451ad8c105c",
+    "source_url": "https://github.com/azzamunza/mynews/blob/106f47e7e652dcefbabb119c75c629f1f3006d8b/myautomation.html",
+    "source_repo": "azzamunza/mynews",
+    "source_path": "myautomation.html",
+    "size_bytes": 49389,
+    "size_category": "medium",
+    "sequence_count": 0,
+    "complexity": "advanced",
+    "saved_path": "afb9f8b441937bde.h"
+  },
+  {
+    "sha256": "0a584060e070aab2bb064fefb87535dc2dbaa5e6ee2fb1527bc536f7b31732f2",
+    "source_url": "https://github.com/BMRG-Holgat/Config-Files/blob/6b74c9dd553833ffb5b27f811bef9aa2303d112e/myAutomation.h",
+    "source_repo": "BMRG-Holgat/Config-Files",
+    "source_path": "myAutomation.h",
+    "size_bytes": 11129,
+    "size_category": "medium",
+    "sequence_count": 4,
+    "complexity": "advanced",
+    "saved_path": "0a584060e070aab2.h"
+  },
+  {
+    "sha256": "ff7f679cd11def56c9ad3ebfa25316687f46eb0aed6b3f66b47e6f086d128cf2",
+    "source_url": "https://github.com/drakenya/DCC-EX-CSB1/blob/9425c9578cc3cb15b15ee97fc48e4c6dae644845/myAutomation.h",
+    "source_repo": "drakenya/DCC-EX-CSB1",
+    "source_path": "myAutomation.h",
+    "size_bytes": 3585,
+    "size_category": "small",
+    "sequence_count": 0,
+    "complexity": "basic",
+    "saved_path": "ff7f679cd11def56.h"
+  },
+  {
+    "sha256": "980da7dbad77609ebae6221f0c7f602a5589c54686c1aa73b2e333cacffeba84",
+    "source_url": "https://github.com/ddebahn/mMB/blob/65b6f84ddc4a492385239c8ec75a46c79325e425/DCC-EX/Konfi-Dateien/myAutomation.h",
+    "source_repo": "ddebahn/mMB",
+    "source_path": "DCC-EX/Konfi-Dateien/myAutomation.h",
+    "size_bytes": 2611,
+    "size_category": "small",
+    "sequence_count": 0,
+    "complexity": "basic",
+    "saved_path": "980da7dbad77609e.h"
+  },
+  {
+    "sha256": "173efbcc34fd526a5f5e2de1efc1d4dfb80b500403936ec0c33ccc5dbc42589f",
+    "source_url": "https://github.com/BMRG-Holgat/Config-Files/blob/6b74c9dd553833ffb5b27f811bef9aa2303d112e/old/myAutomation.h",
+    "source_repo": "BMRG-Holgat/Config-Files",
+    "source_path": "old/myAutomation.h",
+    "size_bytes": 10877,
+    "size_category": "medium",
+    "sequence_count": 39,
+    "complexity": "advanced",
+    "saved_path": "173efbcc34fd526a.h"
+  },
+  {
+    "sha256": "587ed2e28cf327430c204020f5f148cf3ad540cdfabcdc8330617135d0079e7f",
+    "source_url": "https://github.com/BMRG-Holgat/Config-Files/blob/6b74c9dd553833ffb5b27f811bef9aa2303d112e/aci/myAutomation.h",
+    "source_repo": "BMRG-Holgat/Config-Files",
+    "source_path": "aci/myAutomation.h",
+    "size_bytes": 6428,
+    "size_category": "medium",
+    "sequence_count": 11,
+    "complexity": "intermediate",
+    "saved_path": "587ed2e28cf32743.h"
+  },
+  {
+    "sha256": "ff7562fe28b22af281b204715db506abfd2f442a1c29dfaf27d1dd6847054fd7",
+    "source_url": "https://github.com/BMRG-Holgat/Config-Files/blob/6b74c9dd553833ffb5b27f811bef9aa2303d112e/No_power/myAutomation.h",
+    "source_repo": "BMRG-Holgat/Config-Files",
+    "source_path": "No_power/myAutomation.h",
+    "size_bytes": 6616,
+    "size_category": "medium",
+    "sequence_count": 40,
+    "complexity": "intermediate",
+    "saved_path": "ff7562fe28b22af2.h"
+  },
+  {
+    "sha256": "c8939bd46c905ba47958b7621e3a52cd3a6164ce4f5c00a27d86aab9ad28f655",
+    "source_url": "https://github.com/peteGSX-Projects/DCC-EX-configs/blob/311896df62493c37a31d7fd1d057759722bad4ba/EX-Display-Testing/ESP32/myAutomation.h",
+    "source_repo": "peteGSX-Projects/DCC-EX-configs",
+    "source_path": "EX-Display-Testing/ESP32/myAutomation.h",
+    "size_bytes": 2172,
+    "size_category": "small",
+    "sequence_count": 0,
+    "complexity": "basic",
+    "saved_path": "c8939bd46c905ba4.h"
+  },
+  {
+    "sha256": "70628efb2edef08acf87dd9222a81521862f3c6a00831890d04e6544adb30880",
+    "source_url": "https://github.com/peteGSX-Projects/DCC-EX-configs/blob/311896df62493c37a31d7fd1d057759722bad4ba/Garage-Layout/EX-CommandStation/myAutomation.h",
+    "source_repo": "peteGSX-Projects/DCC-EX-configs",
+    "source_path": "Garage-Layout/EX-CommandStation/myAutomation.h",
+    "size_bytes": 1536,
+    "size_category": "small",
+    "sequence_count": 0,
+    "complexity": "advanced",
+    "saved_path": "70628efb2edef08a.h"
+  },
+  {
+    "sha256": "e74d87bfff2c940c26e5cd056ecdbe9a61ac1ef01917bbc053a55512642ddbf5",
+    "source_url": "https://github.com/peteGSX-Projects/DCC-EX-configs/blob/311896df62493c37a31d7fd1d057759722bad4ba/DCCEXProtocol-Testing/ESP32duino/myAutomation.h",
+    "source_repo": "peteGSX-Projects/DCC-EX-configs",
+    "source_path": "DCCEXProtocol-Testing/ESP32duino/myAutomation.h",
+    "size_bytes": 1392,
+    "size_category": "small",
+    "sequence_count": 0,
+    "complexity": "basic",
+    "saved_path": "e74d87bfff2c940c.h"
+  },
+  {
+    "sha256": "aa57366068bce6782cfcb7e82112d256dc2af81f333f5f5254d5c7e8c0260802",
+    "source_url": "https://github.com/peteGSX-Projects/DCC-EX-configs/blob/311896df62493c37a31d7fd1d057759722bad4ba/ESP32-Development/EX-CommandStation/myAutomation.h",
+    "source_repo": "peteGSX-Projects/DCC-EX-configs",
+    "source_path": "ESP32-Development/EX-CommandStation/myAutomation.h",
+    "size_bytes": 3145,
+    "size_category": "small",
+    "sequence_count": 2,
+    "complexity": "intermediate",
+    "saved_path": "aa57366068bce678.h"
+  },
+  {
+    "sha256": "c5db97dae6251bf79bdae7d63372789018e134f3e305780520aebaa315f7d639",
+    "source_url": "https://github.com/peteGSX-Projects/DCC-EX-configs/blob/311896df62493c37a31d7fd1d057759722bad4ba/Study-Shelf-Layout/EX-CommandStation/myAutomation.h",
+    "source_repo": "peteGSX-Projects/DCC-EX-configs",
+    "source_path": "Study-Shelf-Layout/EX-CommandStation/myAutomation.h",
+    "size_bytes": 730,
+    "size_category": "small",
+    "sequence_count": 0,
+    "complexity": "basic",
+    "saved_path": "c5db97dae6251bf7.h"
+  },
+  {
+    "sha256": "ba819c8c6882d39bba2fedfacffa3dcade25d870307f997085bb9a99e82afc8e",
+    "source_url": "https://github.com/peteGSX-Projects/DCC-EX-configs/blob/311896df62493c37a31d7fd1d057759722bad4ba/Garage-Layout/F411RE-EX-CommandStation/myAutomation.h",
+    "source_repo": "peteGSX-Projects/DCC-EX-configs",
+    "source_path": "Garage-Layout/F411RE-EX-CommandStation/myAutomation.h",
+    "size_bytes": 1402,
+    "size_category": "small",
+    "sequence_count": 0,
+    "complexity": "advanced",
+    "saved_path": "ba819c8c6882d39b.h"
+  },
+  {
+    "sha256": "a7c4e10021aac4f1bc022624e28c0625d204b29541a16862b4415f17789ab9f4",
+    "source_url": "https://github.com/peteGSX-Projects/DCC-EX-configs/blob/311896df62493c37a31d7fd1d057759722bad4ba/F411RE-Dev-Environment/EX-CommandStation/myAutomation.h",
+    "source_repo": "peteGSX-Projects/DCC-EX-configs",
+    "source_path": "F411RE-Dev-Environment/EX-CommandStation/myAutomation.h",
+    "size_bytes": 1761,
+    "size_category": "small",
+    "sequence_count": 0,
+    "complexity": "advanced",
+    "saved_path": "a7c4e10021aac4f1.h"
+  },
+  {
+    "sha256": "bfe3a3cbc4dae5a89e688d0cb1d911084b661ab60ef1d4ef8de201ba7763efc9",
+    "source_url": "https://github.com/peteGSX-Projects/DCC-EX-configs/blob/311896df62493c37a31d7fd1d057759722bad4ba/EX-IOExpander-Development/EX-CommandStation/myAutomation.h",
+    "source_repo": "peteGSX-Projects/DCC-EX-configs",
+    "source_path": "EX-IOExpander-Development/EX-CommandStation/myAutomation.h",
+    "size_bytes": 149,
+    "size_category": "small",
+    "sequence_count": 0,
+    "complexity": "basic",
+    "saved_path": "bfe3a3cbc4dae5a8.h"
+  },
+  {
+    "sha256": "60a58e5c6b772412b2a3afa6b85296b8e4a1502b0cff638b81d053be4a3e6060",
+    "source_url": "https://github.com/peteGSX-Projects/DCC-EX-configs/blob/311896df62493c37a31d7fd1d057759722bad4ba/Nucleo-Test-Environment/EX-CommandStation/myAutomation.h",
+    "source_repo": "peteGSX-Projects/DCC-EX-configs",
+    "source_path": "Nucleo-Test-Environment/EX-CommandStation/myAutomation.h",
+    "size_bytes": 2783,
+    "size_category": "small",
+    "sequence_count": 0,
+    "complexity": "basic",
+    "saved_path": "60a58e5c6b772412.h"
+  }
+]

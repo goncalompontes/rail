@@ -11,8 +11,8 @@ use crate::{
     lexer::Token,
 };
 
-use super::expr::ident_parser;
-use super::util::braced;
+use super::expr::{ident_parser, path_expr_parser};
+use super::util::{braced, comma_list, parenthesized};
 use super::{BoxedParser, Extra, MapExtra};
 
 // ── Block parser (expr-dependent, uses recursive for nested blocks) ─
@@ -42,6 +42,58 @@ where
                 },
             );
 
+        let launch_stmt = just(Token::Launch)
+            .ignore_then(path_expr_parser())
+            .then(parenthesized(comma_list(expr_parser.clone())))
+            .then_ignore(just(Token::Semicolon))
+            .map_with(
+                |(callee, args), e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
+                    let arena = e.state().arena;
+                    let args = arena.alloc_slice_clone(&args);
+                    Stmt::Launch {
+                        callee,
+                        args,
+                        span: e.span(),
+                    }
+                },
+            );
+
+        // fork callee(args);
+        let fork_stmt = just(Token::Fork)
+            .ignore_then(path_expr_parser())
+            .then(parenthesized(comma_list(expr_parser.clone())))
+            .then_ignore(just(Token::Semicolon))
+            .map_with(
+                |(callee, args), e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
+                    let arena = e.state().arena;
+                    let args = arena.alloc_slice_clone(&args);
+                    Stmt::Fork {
+                        callee,
+                        args,
+                        span: e.span(),
+                    }
+                },
+            );
+
+        // send loco_expr callee(args);
+        let send_stmt = just(Token::Send)
+            .ignore_then(expr_parser.clone())  // loco expression (can be ident, literal, etc.)
+            .then(path_expr_parser())          // callee path
+            .then(parenthesized(comma_list(expr_parser.clone())))
+            .then_ignore(just(Token::Semicolon))
+            .map_with(
+                |((loco, callee), args), e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
+                    let arena = e.state().arena;
+                    let args = arena.alloc_slice_clone(&args);
+                    Stmt::Send {
+                        loco,
+                        callee,
+                        args,
+                        span: e.span(),
+                    }
+                },
+            );
+
         let nested_block = braced(stmt.clone().repeated().collect::<Vec<_>>()).map_with(
             |stmts, e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
                 let arena = e.state().arena;
@@ -54,7 +106,7 @@ where
             .then_ignore(just(Token::Semicolon))
             .map(Stmt::Expr);
 
-        choice((let_binding, nested_block, expr_stmt))
+        choice((fork_stmt, send_stmt, launch_stmt, let_binding, nested_block, expr_stmt))
     })
     .boxed();
 
@@ -230,6 +282,90 @@ mod tests {
                 _ => panic!("expected Binding with block value"),
             }
         });
+    }
+
+    // ── Launch statements ──────────────────────────────────────
+
+    #[test]
+    fn launch_stmt_basic() {
+        parse_block_ok("{ launch foo(); }", |block, _| {
+            assert_eq!(block.stmts.len(), 1);
+            assert!(matches!(&block.stmts[0], Stmt::Launch { .. }));
+        });
+    }
+
+    #[test]
+    fn launch_with_args() {
+        parse_block_ok("{ launch foo(1, true); }", |block, _| {
+            assert_eq!(block.stmts.len(), 1);
+            match &block.stmts[0] {
+                Stmt::Launch { args, .. } => {
+                    assert_eq!(args.len(), 2);
+                }
+                _ => panic!("expected Launch"),
+            }
+        });
+    }
+
+    #[test]
+    fn launch_no_semicolon_err() {
+        parse_expect_err("{ launch foo() }");
+    }
+
+    #[test]
+    fn launch_missing_parens_err() {
+        parse_expect_err("{ launch foo; }");
+    }
+
+    // ── Fork statements ───────────────────────────────────────
+
+    #[test]
+    fn fork_stmt_basic() {
+        parse_block_ok("{ fork foo(); }", |block, _| {
+            assert_eq!(block.stmts.len(), 1);
+            assert!(matches!(&block.stmts[0], Stmt::Fork { .. }));
+        });
+    }
+
+    #[test]
+    fn fork_with_args() {
+        parse_block_ok("{ fork foo(1, true); }", |block, _| {
+            assert_eq!(block.stmts.len(), 1);
+            match &block.stmts[0] {
+                Stmt::Fork { args, .. } => {
+                    assert_eq!(args.len(), 2);
+                }
+                _ => panic!("expected Fork"),
+            }
+        });
+    }
+
+    #[test]
+    fn fork_no_semicolon_err() {
+        parse_expect_err("{ fork foo() }");
+    }
+
+    // ── Send statements ───────────────────────────────────────
+
+    #[test]
+    fn send_stmt_basic() {
+        parse_block_ok("{ send loco foo(); }", |block, _| {
+            assert_eq!(block.stmts.len(), 1);
+            assert!(matches!(&block.stmts[0], Stmt::Send { .. }));
+        });
+    }
+
+    #[test]
+    fn send_explicit_addr() {
+        parse_block_ok("{ send 42 foo(); }", |block, _| {
+            assert_eq!(block.stmts.len(), 1);
+            assert!(matches!(&block.stmts[0], Stmt::Send { .. }));
+        });
+    }
+
+    #[test]
+    fn send_no_semicolon_err() {
+        parse_expect_err("{ send loco foo() }");
     }
 
     // ── Error cases ───────────────────────────────────────────

@@ -119,38 +119,87 @@
 - **next_action:** "Run /fd-execute to begin Wave 1: Lexer error type"
 
 ## Session History
-- 2026-07-03T19:20:16.882Z — Phase 20 complete — all 7 waves implemented. 528 tests pass, clippy clean.
-- 2026-07-03T19:07:27.876Z — Wave 5 complete — pipeline wired into Session::compile and railc. Full workspace compiles.
-- 2026-07-03T19:01:50.454Z — Waves 3+4 complete — verifier (33 tests) + emitter (19 tests). 500 total tests pass.
-- 2026-07-03T18:43:23.130Z — Wave 1 complete — EXRAIL IR types defined with 50 tests (build + tests pass)
-- 2026-07-03T18:39:59.241Z — Wave 0 complete — EXRAIL_SPEC.md written (690 lines, ~160 commands documented)
-- 2026-07-03T18:45:00Z — Plan confirmed — 7 waves, 6 decisions traced (D-01 through D-06)
-- 2026-07-03T18:36:50.646Z — Plan confirmed — 7 waves, 6 decisions traced (D-01 through D-06)
-- 2026-07-03T18:29:06.971Z — Discussion complete — 6 decisions captured (D-01 through D-06)
-- 2026-07-03T17:19:47.523Z — Starting discussion for Phase 20
-- 2026-07-03T17:01:20.252Z — Feature defined: MVP EXRAIL Code Generator with Verifier
-- 2026-07-03T16:44:31.382Z — Phase 19 marked done via /fd-done
-- 2026-07-03T16:43:19.658Z — Phase 19 complete: coverage gaps closed across 12 modules
-- 2026-07-03T16:21:36.050Z — Plan confirmed: close all coverage gaps to 95%
-- 2026-07-03T16:16:09.342Z — Feature defined: Fix deep test coverage gaps
-- 2026-07-03T16:03:26.960Z — Phase 18 marked done via /fd-done
-- 2026-07-03T16:02:00.773Z — Phase 18 verified — all checks passed
-- 2026-07-03T15:58:31.221Z — Phase 18 complete: testing infrastructure with insta, proptest, fixtures, CI coverage
-- 2026-07-03T15:42:59.290Z — Plan confirmed: testing infrastructure
-- 2026-07-03T15:36:21.797Z — Feature defined: testing infrastructure — snapshot, property, fixture, pipeline tests
-- 2026-07-03T15:23:37.336Z — Phase 17 marked done via /fd-done
-- 2026-07-03T15:20:42.285Z — Phase 17 verified — all checks passed
-- 2026-07-03T15:19:12.715Z — Phase 17 complete: 28 new tests across 6 coverage gaps
-- 2026-07-03T14:55:37.289Z — Plan confirmed: fill test coverage gaps
-- 2026-07-03T14:40:34.202Z — Feature defined: Fill test coverage gaps
-- 2026-07-03T14:23:02.720Z — Phase 16 verified — all checks passed
-- 2026-07-03T14:10:20.207Z — Phase 16 complete: intrinsic system across all 6 waves
-- 2026-07-03T13:55:44.350Z — Wave 1 complete: IntrinsicKind enum module
-- 2026-07-03T13:27:57.040Z — Plan confirmed: intrinsic system — 6 waves
-- 2026-07-03T11:05:53.477Z — Feature defined: Intrinsic system — annotated procs + IntrinsicKind storage bank
-- 2026-07-03T10:56:49.072Z — Phase 15 complete: MIR_SPEC.md + Display impls for all MIR types
-- 2026-07-03T10:52:33.598Z — Phase 15 plan confirmed by user
-- 2026-07-03T10:49:21.554Z — Phase 15 plan written — 6 waves: MIR_SPEC.md + Display impls for all MIR types
+- 2026-07-08T13:46:11.848Z — Phase 21 marked done via /fd-done
+- 2026-07-08T13:44:43.902Z — Phase 21 verified — all checks passed
+- 2026-07-08T13:44:37.969Z — Phase 21 verified — all checks passed
+- 2026-07-08T13:39:17.770Z — Wave 3 complete: verification + unit tests + compilation check — 463 tests pass, 0 failures, clippy clean
+- 2026-07-08T13:30:04.344Z — Wave 2 complete: register_builtins() in Env — registers 5 device types into each module's namespace
+- 2026-07-08T13:28:52.069Z — Wave 1 complete: DeviceDef types (DeviceKind, DeviceDef, Ty::Device, DefStore devices + accessors)
+- 2026-07-08T13:26:07.144Z — Plan confirmed — DeviceDef builtin system (3 waves, 5 D-XX decisions traced)
+- 2026-07-08T12:38:36.569Z — Discussion complete — 5 decisions captured (D-01 through D-05)
+- 2026-07-08T12:05:52.387Z — Phase 21 marked done via /fd-done
+- 2026-07-08T12:05:22.568Z — Phase 21 marked done via /fd-done
+- 2026-07-08T11:40:52.333Z — Plan confirmed: DeviceDef builtin system
+- 2026-07-08T11:38:23.424Z — Feature defined: implement the DeviceDef builtin system
+- 2026-07-08T11:36:45.285Z — Checkpoint saved — DeviceDef architecture designed
+- 2026-07-08T00:42:16.914Z — Phase 20 verified — all checks passed
+- 2026-07-08T00:29:13.189Z — Phase 20 complete — loco and call semantics implemented
+- 2026-07-08T00:18:50.809Z — Plan confirmed: loco and call semantics
+- 2026-07-08T00:16:29.368Z — Discussion complete — 9 decisions captured
+- 2026-07-08T00:14:48.340Z — Feature defined: add the new loco and call semantics in the parser
+- 2026-07-07T22:15:26.694Z — Phase verified — launch statement: all checks passed
+- 2026-07-07T21:58:29.326Z — Task classified: standard workflow for adding launch statement
+- 2026-07-07T21:40:09.438Z — Phase verified — route/automation parser nodes: all checks passed
+- 2026-07-07T21:37:25.381Z — route/automation parser nodes implemented and verified
+- 2026-07-07T21:26:16.650Z — Task classified: standard workflow for adding route/automation parser nodes
+- 2026-07-05T13:02:22.801Z — Phase 19 marked done via /fd-done
+- 2026-07-05T12:33:13.797Z — Phase 19 complete: 15 real EXRAIL files scraped and converted to Rail tests
+- 2026-07-05T12:09:52.261Z — Phase 19 complete: all 5 waves implemented, 18 E2E tests, error catalog, scraper tool
+- 2026-07-05T12:04:39.629Z — Waves 3+4 complete: scraper builds, 11 compat tests, error catalog with 11 entries
+- 2026-07-05T11:52:49.609Z — Wave 2 complete: shuttle test (working + compat) added, all 9 tests pass
+- 2026-07-05T11:48:32.638Z — Wave 1 complete: E2E test infrastructure with helpers, working test passes, compat test captures parse error as expected
+- 2026-07-05T11:39:36.780Z — Plan revised and confirmed by user
+- 2026-07-05T10:09:58.918Z — Checkpoint saved
+- 2026-07-05T10:07:00.413Z — Plan confirmed — awaiting execution
+- 2026-07-05T10:00:43.466Z — Created DISCUSS.md and PLAN.md for Phase 19
+- 2026-07-04T04:33:26Z — Checkpoint saved — Phase 18 complete, Phase 19 defined
+- 2026-07-04T03:34:21Z — Feature defined: E2E Compilation Tests from Real EXRAIL Examples
+- 2026-07-04T02:28:42.913Z — Phase 18 re-verified after F-001 bug fix
+- 2026-07-04T03:27:34Z — Phase 18 marked done via /fd-done
+- 2026-07-04T01:34:24.432Z — Phase 18 verified — all checks passed
+- 2026-07-04T01:30:57.945Z — All 5 waves complete
+- 2026-07-04T01:05:29.395Z — Wave 4 complete: full pipeline — parse → prelude → resolve → type-check → lower → codegen
+- 2026-07-04T00:59:44.442Z — Wave 3 complete: ExrailIntrinsic refactor, MirLower IntrinsicCall emission
+- 2026-07-04T00:50:09.255Z — Wave 2 complete: AST intrinsic field, attribute parser, 20 call sites updated
+- 2026-07-04T00:38:06.450Z — Wave 1 complete: lexer tokens, parse_string(), register_virtual_module(), prelude source
+- 2026-07-04T00:32:52.635Z — Supervisor approved — starting Wave 1
+- 2026-07-04T00:30:44.690Z — Plan written
+- 2026-07-04T00:28:09.855Z — Discussion complete — 6 gaps resolved
+- 2026-07-04T00:12:21.735Z — Reset for re-discussion
+- 2026-07-04T00:01:41.865Z — Checkpoint saved
+- 2026-07-04T00:01:02.408Z — Plan confirmed — 4 waves, 5 D-XX decisions traced
+- 2026-07-03T23:56:27.539Z — Discussion complete — 5 decisions captured
+- 2026-07-03T23:47:29.308Z — Feature defined: Intrinsic Emission Wiring
+- 2026-07-03T23:45:34.467Z — Phase 17 marked done via /fd-done
+- 2026-07-03T23:45:00.679Z — Phase 17 verified — all checks passed after fixing 3 security findings
+- 2026-07-03T23:40:58.177Z — Phase 17 complete — all 5 waves delivered
+- 2026-07-03T23:35:54.688Z — Wave 3 complete: MirToExrail lowering pass (409 tests)
+- 2026-07-03T23:29:28.795Z — Wave 2 complete: per-intrinsic lowering methods (400 tests)
+- 2026-07-03T23:24:52.871Z — Wave 1 complete: ExrailIntrinsic enum + Op::IntrinsicCall wiring
+- 2026-07-03T23:18:28.790Z — Plan confirmed — 5 waves, 5 D-XX decisions traced
+- 2026-07-03T23:14:21.436Z — Discussion complete — 5 decisions captured
+- 2026-07-03T22:40:58.738Z — Feature defined: MIR→EXRAIL Lowering
+- 2026-07-03T22:31:09.409Z — Phase 16 marked done via /fd-done
+- 2026-07-03T22:30:07.582Z — Phase 16 verified — all checks pass after fix-bug
+- 2026-07-03T22:19:38.576Z — Phase 16 verified — all checks passed
+- 2026-07-03T22:11:41.875Z — Phase 16 complete — all 5 waves delivered
+- 2026-07-03T22:07:06.878Z — Wave 4 complete: ExrailVerify verifier (15 tests, 371 total pass)
+- 2026-07-03T21:57:28.967Z — Wave 3 complete: render to myAutomation.h (326 lines, 14 tests)
+- 2026-07-03T21:49:58.045Z — Wave 2 complete: structural IR types (26 tests, 342 total pass)
+- 2026-07-03T21:44:52.578Z — Wave 1 complete: scaffolding + core types (51 tests, reviewer PASS)
+- 2026-07-03T21:37:05.383Z — Plan confirmed — 5 waves, 6 D-XX decisions traced
+- 2026-07-03T20:56:33.433Z — Discussion complete — 6 decisions captured
+- 2026-07-03T20:31:19.899Z — Feature defined: EXRAIL Data Structures & Verifier
+- 2026-07-03T20:27:47.076Z — Phase 15 marked done via /fd-done
+- 2026-07-03T20:26:23.762Z — Phase 15 verified — all checks passed
+- 2026-07-03T20:24:44.988Z — All 5 waves complete — EXRAIL research fully documented
+- 2026-07-03T20:20:35.782Z — Waves 1-4 complete — research collected
+- 2026-07-03T20:15:42.777Z — Waves 1, 2, 4 complete — research findings collected
+- 2026-07-03T20:12:00.814Z — Plan confirmed — 5 waves, 6 D-XX decisions traced
+- 2026-07-03T20:09:39.403Z — Discussion complete — 6 decisions captured
+- 2026-07-03T19:50:43.972Z — Feature defined and classified
+- 2026-07-03T19:50:31.554Z — Feature defined: EXRAIL Language Research & Documentation
+- 2026-07-03T19:30:00Z — Checkpoint saved — main reverted to 0795654, Phase 20 pushed to origin/code-gen-2
 - 2026-07-03T00:05:00.599Z — All 9 waves complete — diagnostic quality improved across all compiler stages
 - 2026-07-02T23:37:08.746Z — Waves 5+6 complete: HIR span fields added, MIR lowering spans added
 - 2026-07-02T23:11:13.766Z — Wave 4 complete: Fixed all 17 zero-span sites in checker.rs
@@ -248,23 +297,46 @@
 - 2026-06-24T04:33:30Z — Step 1 complete: Define HIR types
 - 2026-06-24T04:33:23Z — Creating HIR types
 - 2026-06-24T04:29:29Z — Session resumed — user confirmed continuation
-design_override: true
-design_override_reason: "Documentation checkpoint only — not a UI task"
-plan_confirmed: true
-confirmed_at: 2026-07-03
-plan_file: .planning/phases/phase-20/PLAN.md
-status: complete
-last_action: "Phase 20 complete — all 7 waves implemented. 528 tests pass, clippy clean."
-steps_complete: [0, 1, 2, 3, 4, 5, 6]
-steps_pending: []
-phase: 20
-next_action: "Run /fd-verify for formal review, or /fd-new-feature to start next phase"
-
-## Phase 20
-- **status:** in_progress
-- **feature:** "MVP EXRAIL Code Generator with Verifier"
-- **plan_file:** .planning/phases/phase-20/PLAN.md
+## Phase 18
+- **status:** complete
+- **feature:** "Intrinsic Emission Wiring"
+- **plan_file:** .planning/phases/phase-18/PLAN.md
 - **plan_confirmed:** true
-- **confirmed_at:** 2026-07-03
-- **last_action:** "Plan confirmed — 7 waves, 6 decisions traced (D-01 through D-06)"
-- **next_action:** "Run /fd-execute to begin Wave 0: EXRAIL language specification research"
+- **confirmed_at:** 2026-07-04
+- **completed_at:** 2026-07-04T03:27:34Z
+- **completed_by:** fd-done
+- **verify_skipped:** false
+- **mapping_refreshed_at_done:** 2026-07-04T03:27:34Z
+- **mapping_freshness_at_done:** fresh
+- **last_action:** "Phase 18 marked done via /fd-done"
+- **next_action:** "Run /fd-status to review project state, or /fd-new-feature to start the next phase"
+- **steps_complete:** [discuss, plan, execute, verify]
+- **steps_pending:** []
+design_override: true
+design_override_reason: "Compiler-internal metadata update — not a UI task"
+
+## Phase 19
+- **status:** defined
+- **feature:** "E2E Compilation Tests from Real EXRAIL Examples"
+- **workflowClass:** explore
+- **created_at:** 2026-07-04T03:34:21Z
+- **last_action:** "Checkpoint saved"
+- **next_action:** "Run /fd-discuss to capture requirements, scope, and acceptance criteria"
+- **plan_file:** .planning/phases/phase-19/FEATURE.md (will create PLAN.md after discussion)
+- **steps_pending:** [discuss, plan, execute, verify, manual_pass]
+plan_file: .planning/phases/phase-21/PLAN.md
+status: complete
+last_action: "Phase 21 marked done via /fd-done"
+next_action: "Run /fd-status to review project state, or /fd-new-feature to start the next phase"
+plan_confirmed: true
+completed_at: 2026-07-08T13:46:00Z
+completed_by: fd-done
+verify_skipped: false
+mapping_refreshed_at_done: skipped
+mapping_freshness_at_done: fresh
+design_override: true
+design_override_reason: "Compiler-internal metadata update — not a UI task"
+steps_complete: [wave-1, wave-2, wave-3]
+steps_pending: [1, 2, 3]
+confirmed_at: 2026-07-08
+phase: 21

@@ -1,0 +1,6 @@
+composite Signal {
+    id: Int
+    pub proc red(self: Signal) { red(self.id); }
+    pub proc green(self: Signal) { green(self.id); }
+    pub proc amber(self: Signal) { amber(self.id); }
+}

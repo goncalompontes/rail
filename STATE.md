@@ -21,6 +21,3 @@
 - **blockers:** []
 - **steps_complete:** []
 - **steps_pending:** [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
-## Session History
-
-- 2026-07-03T18:29:00Z — Discussion complete — 6 decisions captured (D-01 through D-06)

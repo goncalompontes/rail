@@ -1,332 +1,323 @@
-# Concerns, Risks, and Technical Debt
+# Concerns, Technical Debt & Known Issues
 
-Last updated: 2026-06-24
-
-## Severity Key
-
-| Severity | Meaning |
-|----------|---------|
-| **High** | Will cause problems in the near term — bugs, build breakage, blocked features |
-| **Medium** | Should be addressed before a release — quality, maintainability, test gaps |
-| **Low** | Nice to fix — style, minor ergonomics, deferred features |
+> **Generated**: 2026-07-08 — Factual analysis of the Rail codebase.
+> **Project**: Rail DSL compiler (v0.0.0, pre-release, active CS thesis development)
 
 ---
 
-## 1. Missing Infrastructure & Configuration
+## 1. TODO / FIXME / HACK Markers
 
-### 1.1 No `.gitignore`
-**Severity: Medium**  
-**File:** root  
-Generated artifacts (`target/`, `.DS_Store`, editor temp files) are not git-ignored. Risk of accidentally committing build artifacts.
+Found in production source code (excluding `.codebase/`, `.planning/`, `research/`, and `AUDIT.jsonl`):
 
-### 1.2 No `rustfmt.toml` / `.rustfmt.toml`
-**Severity: Low**  
-**File:** root  
-No project-level formatting configuration. Code uses default `rustfmt`. This is acceptable for early development but may cause formatting inconsistency as the team grows.
+| File | Line | Content |
+|------|------|---------|
+| `rail-core/src/optimizer/mir.rs` | 635 | `// TODO(R1): When if-expressions are parsed, build a TempId→Ty map during verification to correctly resolve Branch cond types.` |
+| `rail-core/src/codegen/exrail/lower.rs` | 188 | `// TODO: emit Inst::Start/StartShared/SendLoco(seq_id) once the mapping exists` |
+| `rail-core/src/recode/typechecker.rs` | 105 | `// TODO: check_proc(&mut ctx, def);` — type checking logic for procs is stubbed out |
 
-### 1.3 No `clippy.toml` / `.clippy.toml`
-**Severity: Low**  
-**File:** root  
-No Clippy configuration. Lint suppressions (if any) would be inline `#[allow(...)]` — currently there are none.
-
-### 1.4 No CI Configuration
-**Severity: Medium**  
-**File:** root  
-No `.github/workflows/`, `.circleci/`, or `.gitlab-ci.yml`. No automated build, test, or lint checks run on push/PR. Risk of regressions reaching `main`.
-
-### 1.5 No License File
-**Severity: Low**  
-**File:** root  
-No `LICENSE`, `COPYING`, or `license` field in any `Cargo.toml`. The project's open-source / licensing status is unclear.
-
-### 1.6 No `.editorconfig`
-**Severity: Low**  
-**File:** root  
-No editor-agnostic formatting hints file.
+Total: **3** production TODO markers. Low density — the codebase is actively developed and TODOs are cleaned up promptly.
 
 ---
 
-## 2. Binary / CLI Structure
+## 2. Technical Debt
 
-### 2.1 `railc` Is a Placeholder
-**Severity: High**  
-**File:** `/home/pontes/rail/railc/src/lib.rs` (lines 1–14)  
-`railc/src/lib.rs` contains only a dummy `add` function and a trivial test. There is no `src/main.rs`, no CLI argument parsing, and no executable binary. The crate is currently unusable as a CLI tool.
+### 2.1 Duality: `semantic/` vs `recode/`
 
-### 2.2 `railc` Has No Dependencies
-**Severity: Medium**  
-**File:** `/home/pontes/rail/railc/Cargo.toml` (line 6)  
-The `[dependencies]` section is empty. Once a CLI is implemented, it will need `clap` (or similar), error-reporting crates, `ariadne`, etc.
+The codebase has **two parallel semantic analysis modules**:
 
----
+| Aspect | `semantic/` | `recode/` |
+|--------|-------------|-----------|
+| Files | 13 files (4282 SLOC) | 12 files (1804 SLOC) |
+| Largest file | `checker.rs` (2040 lines) | `env.rs` (563 lines) |
+| Status | Complete, wired into `Session::compile()` | In-progress rewrite, not yet wired |
+| Public API | Exported via `pub mod semantic` | Exported via `pub mod recode` |
+| Tests | 502 total in project (shared) | None dedicated |
 
-## 3. Dead / Empty Code
+The `recode/` module does **not** appear to be used anywhere in the compilation pipeline — no crate imports it. The `typechecker.rs` has a stubbed `check_proc` call (`// TODO: check_proc(&mut ctx, def);`). This suggests an ongoing rewrite that hasn't yet reached feature parity with `semantic/`.
 
-### 3.1 `unit.rs` Is Empty
-**Severity: Medium**  
-**File:** `/home/pontes/rail/rail-core/src/unit.rs` (lines 1–2)  
-The `unit` module is declared in `lib.rs` (`pub mod unit;`) but the file contains only blank lines. This is likely a placeholder for a codegen / EXRAIL unit emission module that was never started.
+**Risk**: Dual-maintenance burden. Changes to `semantic/` must also be reflected in `recode/` if the intent is to replace it, or `recode/` may become dead code if abandoned.
 
-### 3.2 `ariadne` Dependency Is Unused
-**Severity: Medium**  
-**File:** `/home/pontes/rail/rail-core/Cargo.toml` (line 10)  
-`ariadne = "0.6.0"` is listed as a dependency but is never imported or used anywhere in the codebase. It was clearly intended for error diagnostics but was never wired up. Comment in `session.rs` confirms: "in the future this will carry ariadne `Report`s". Currently `CompileError` is a plain `String`.
+### 2.2 CLI Has a Placeholder `lib.rs`
 
-### 3.3 `init_value` Parser in `binding.rs` Is Reachable?
-**Severity: Low**  
-**File:** `/home/pontes/rail/rail-core/src/parser/binding.rs` (lines 83–116)  
-The `new Type { ... }` and `new Type(...)` initializer parsers are defined but may only be testable through full program parsing (no dedicated test module for binding parsing).
-
----
-
-## 4. Panic / Unwrap / Expect in Production Code
-
-### 4.1 `.expect()` in Resolution — Rib Stack
-**Severity: Medium**  
-**File:** `/home/pontes/rail/rail-core/src/semantic/resolution.rs` (lines 364–365)  
+`railc/src/lib.rs` contains nothing but a placeholder `add` function:
 ```rust
-let type_rib = self.type_ribs.last_mut().expect("no type rib");
-let value_rib = self.value_ribs.last_mut().expect("no value rib");
-```
-These two `.expect()` calls will panic if the rib stack is empty. The `Resolver` enters a scope before calling these, so it should be safe under normal conditions, but a bug in scope entry ordering could cause a panic instead of a recoverable error.
-
-### 4.2 `.unwrap()` in Test Helper
-**Severity: Low** (test code only)  
-**File:** `/home/pontes/rail/rail-core/src/semantic/resolution.rs` (line 726)  
-```rust
-let program = parser::program::program_parser()
-    .parse_with_state(tokens.as_slice(), &mut state)
-    .into_result()
-    .unwrap();
-```
-The test helper `resolve_source` uses `.unwrap()` on a parse result. If parsing fails, the panic message will be opaque.
-
-### 4.3 `panic!()` in Test Helper
-**Severity: Low** (test code only)  
-**File:** `/home/pontes/rail/rail-core/src/parser/stmt.rs` (lines 100, 156, 169, 199, 214)  
-Multiple `panic!()` calls in test code:
-- Line 100: `result.unwrap_or_else(|e| panic!("parse failed..."))`
-- Lines 156, 169, 199, 214: pattern-match `panic!("expected ...")` when assertion fails
-
-These are in `#[cfg(test)]` blocks so they don't affect production, but they make test failures harder to diagnose than using `assert!` / `assert_eq!` / `unreachable!`.
-
-### 4.4 `panic!()` in Lexer Test
-**Severity: Low** (test code only)  
-**File:** `/home/pontes/rail/rail-core/src/lexer.rs` (line 403)  
-```rust
-panic!("expected Ident token");
-```
-Should use `assert!` or `assert_eq!` for clearer failure messages.
-
----
-
-## 5. Error Handling Gaps
-
-### 5.1 `CompileError` Is a String
-**Severity: Medium**  
-**File:** `/home/pontes/rail/rail-core/src/semantic/session.rs` (lines 44–47)  
-```rust
-pub struct CompileError {
-    pub message: String,
+pub fn add(left: u64, right: u64) -> u64 {
+    left + right
 }
 ```
-Error type lacks structured information (source spans, error codes, chained causes). The comment on lines 41–43 acknowledges this as deferred work: "in the future this will carry ariadne `Report`s with source spans".
+The actual CLI entry point is `railc/src/main.rs`, not the library. This suggests the library module was auto-generated or left over from a template.
 
-### 5.2 Lexer Swallows Errors
-**Severity: Low**  
-**File:** `/home/pontes/rail/rail-core/src/lexer.rs` (line 131)  
+### 2.3 Suppressed Clippy Lints
+
+**Global** (in `rail-core/src/lib.rs`):
+| Suppression | Rationale | Risk |
+|-------------|-----------|------|
+| `clippy::too_many_lines` | Compiler functions are long | May hide functions that should be refactored |
+| `clippy::module_name_repetitions` | Rail-core naming style | May hide unnecessarily redundant names |
+| `clippy::similar_names` | Short variables | May hide genuinely confusing naming |
+| `clippy::cast_possible_truncation` | `usize→u32` conversions | Potential silent truncation on 64-bit platforms |
+| `clippy::cast_sign_loss` | Signed→unsigned casts | Potential sign loss bugs |
+| `clippy::cast_precision_loss` | Int→float casts | Potential precision loss |
+
+**Per-file** (in `codegen/exrail/lower.rs`):
+- `clippy::collapsible_if`, `collapsible_match`, `single_match`
+
+**Per-file** (in `codegen/exrail/tests.rs`):
+- `clippy::no_effect_underscore_binding`, `used_underscore_binding`, `clone_on_copy`, `unnecessary_cast`
+
+**Per-function** (in `optimizer/intrinsic.rs`):
+- `clippy::no_effect_underscore_binding`, `clippy::used_underscore_binding`
+
+**Cognitive complexity threshold** is raised to 30 (`clippy.toml`), over the default of 25.
+
+### 2.4 Large / Complex Files
+
+| File | Lines | Concern |
+|------|-------|---------|
+| `semantic/checker.rs` | 2040 | Type checker — largest file, likely strongest candidate for splitting |
+| `codegen/exrail/tests.rs` | 1514 | IR type tests — pure test code, acceptable |
+| `optimizer/mir.rs` | 1492 | MIR lowering — high complexity, handles the core lowering logic |
+| `optimizer/passes/fold.rs` | 1176 | Constant folding pass |
+| `semantic/resolver.rs` | 918 | Name resolution |
+| `pretty/mod.rs` | 903 | Pretty printer |
+
+These files exceed the codebase's own convention of 800-line maximum (from coding style rules).
+
+### 2.5 Resolver Returns 4-Value Tuple
+
+`Resolver::resolve()` returns a tuple of `HashMap<NodeId, ResolvedDef>, HashMap<PathBuf, ModuleData>, Vec<ResolutionError>, HashMap<NodeId, DefKind>` — suppressed with `#[allow(clippy::type_complexity)]`. The response type should be a struct.
+
+### 2.6 `railc/src/lib.rs` Has a Test That Does Nothing
+
 ```rust
-.map(|(result, span)| (result.unwrap_or(Token::Error), span.into()))
+#[test]
+fn it_works() {
+    let result = add(2, 2);
+    assert_eq!(result, 4);
+}
 ```
-Unrecognized characters are silently converted to `Token::Error` instead of propagating a detailed error. The parser must then handle `Token::Error` nodes, which may lead to confusing parse errors rather than clear lexer diagnostics.
-
-### 5.3 No `ResolutionError` for Duplicate Definitions
-**Severity: Medium**  
-**File:** `/home/pontes/rail/rail-core/src/semantic/resolution.rs`  
-The `ResolutionErrorKind` enum does not include a `DuplicateDefinition` variant. If the same name is defined twice in the same scope, the second insertion will silently overwrite the first in the rib map (`HashMap<Spur, ResolvedDef>`).
+This is the only test in `railc/`. It tests the unused library placeholder, not the CLI.
 
 ---
 
-## 6. Global State
+## 3. Unfinished Features
 
-### 6.1 Global Static Interner
-**Severity: Medium**  
-**File:** `/home/pontes/rail/rail-core/src/interner.rs` (lines 1–12)  
-```rust
-static INTERNER: LazyLock<ThreadedRodeo<Spur>> = LazyLock::new(ThreadedRodeo::new);
+### 3.1 Codegen Status — PARTIALLY Complete
+
+The codegen module (`codegen/exrail/`) is **wired into `Session::compile()`** (contrary to what the README stating "planned" would suggest). It has:
+- Full IR type definitions with all 256 opcodes (`mod.rs`, 451 lines)
+- MIR→EXRAIL lowering pass (`lower.rs`, 743 lines)
+- EXRAIL text renderer (`render.rs`, 326 lines)
+- Verification pass (`verify.rs`, 469 lines)
+- IR type tests (`tests.rs`, 1514 lines)
+- 14 E2E working tests (`e2e/working.rs`, 1739 lines)
+- 17+ compatibility tests (`e2e/compatibility.rs`, 1005 lines — gated behind `e2e-compat` feature)
+
+**Known gaps in codegen:**
+- `Launch`, `Fork`, `Send` MIR ops are not lowered to EXRAIL (`lower.rs:188`: `// TODO: emit Inst::Start/StartShared/SendLoco(seq_id) once the mapping exists`)
+- Actor/state machine lowering not implemented
+- `if`/`else` expressions not implemented in parser (tests ignored)
+
+### 3.2 Deferred Parser Features
+
+All have tokens lexed or AST types declared but no parser combinator wired:
+
+| Feature | State | Ignored Tests |
+|---------|-------|---------------|
+| `if`/`else` expressions | No parser combinator | 4 tests in `checker.rs`, 1 in `mir.rs` |
+| Float literals | `Literal::Float(f64)` in AST, no lexer regex | 1 test in `checker.rs` |
+| String literals in expr context | `Token::String` lexed, no parser wiring | — |
+| `for` loops | Keyword lexed | — |
+| `automation` blocks | Keyword lexed | — |
+| `layout { }` | Keyword lexed | — |
+| `pin` declarations | Keyword lexed | — |
+
+### 3.3 Code Quality Notes from Phase 7 Audit
+
+From `.planning/phases/phase-7/AUDIT.md`:
+- Type errors use `SimpleSpan::new((), 0..0)` instead of real source locations
+- `lower_expr` calls `expect()` and `panic!()` on unresolved paths and indirect calls — should return `Result` instead
+- The CLI crate is a library crate with a placeholder `add` function
+
+---
+
+## 4. Safety Considerations
+
+### 4.1 `unsafe` Usage
+
+**4 instances**, all in `codegen/exrail/tests.rs`, all using `core::mem::transmute::<u8, Opcode>(0)` to construct an `Opcode` value for Display trait testing:
+- Lines 46-47, 130, 161, 170
+
+All are in test code with a safety comment: `"Safety: We're only checking whether the discriminant produces a valid Display representation."`
+
+**No `unsafe` in production code.** This is good.
+
+### 4.2 `unwrap()` / `expect()` / `panic!()` / `unreachable!()`
+
+**`unwrap()`**: ~109 occurrences, mostly in test code (`#[cfg(test)]`). In production code:
+- `semantic/resolver.rs:789` — `parser::program::program_parser().unwrap()` (test-only helper)
+- `semantic/resolution_error.rs:122,233` — `span.unwrap()` in error display code
+- `optimizer/passes/cfg.rs:44,98` — `block.get_mut(block_id).unwrap()` in CFG builder
+- `optimizer/passes/mod.rs:54` — `calls.get_mut(caller_id).unwrap()` in call graph
+
+**`expect()`**: ~11 occurrences in production code:
+- `semantic/resolver.rs:423` — `self.type_ribs.last_mut().expect("no type rib")`
+- `recode/rib.rs:56,64` — `self.stack.pop().expect(...)`, rib stack access
+- `recode/env.rs:207,267,300` — `module.expect("internal error: ...")`
+- Various test helpers with `expect("compilation should succeed")`
+
+**`panic!()`**: ~19 occurrences, all in **test code** (`#[cfg(test)]` or `#[test]` functions). No production `panic!()`.
+
+**`unreachable!()`**: 0 occurrences.
+**`todo!()`**: 0 occurrences.
+**`unimplemented!()`**: 0 occurrences.
+
+**Assessment**: `unwrap()`/`expect()` in production code is limited (< 20 sites), but some are in paths that could be reached by malformed compiler output. No unmitigated danger zones.
+
+### 4.3 Cast Safety
+
+6 clippy suppressions for various cast types. The `cast_possible_truncation` suppression (allowing `usize→u32`) is the most concerning — on 64-bit platforms, this silently truncates, though in practice the compiler works with source text under 4GB in size.
+
+---
+
+## 5. Test Coverage Gaps
+
+### 5.1 Missing CLI Tests
+
+`railc/` has exactly **1 test** — testing the placeholder `add` function, not the CLI. The actual CLI entry point (`main.rs:79 lines`) has zero tests:
+- No argument parsing tests
+- No integration tests for the CLI binary
+- No tests for diagnostic rendering
+- No tests for error exit codes
+
+### 5.2 Ignored Tests
+
+**6 tests** are marked `#[ignore]` — all tied to unimplemented parser features:
+- 4 type checker tests for if-expressions
+- 1 type checker test for float literals
+- 1 MIR lowering test for if-expressions
+
+### 5.3 `e2e-compat` Feature Gate
+
+The compatibility tests (`e2e/compatibility.rs`, 1005 lines, 17+ tests) are gated behind `#[cfg(feature = "e2e-compat")]`. This means they are **not run** by default `cargo test`. They require an explicit `--features e2e-compat` flag.
+
+### 5.4 Empty Test Directories
+
+All 6 test subdirectories under `rail-core/tests/` are **completely empty**:
+
+| Directory | Purpose | Status |
+|-----------|---------|--------|
+| `tests/snapshots/` | Snapshot test fixtures | Empty |
+| `tests/regression/` | Regression test cases | Empty |
+| `tests/crashes/` | Crash regression inputs | Empty |
+| `tests/exrail_fixtures/` | EXRAIL reference output | Empty |
+| `tests/fixtures/` | Test data files | Empty |
+| `tests/helpers/` | Test helper modules | Empty |
+
+---
+
+## 6. Dependency Risks
+
+| Dependency | Version | Notes |
+|------------|---------|-------|
+| `logos` | 0.16.1 | Mature tokenizer; latest is 0.17.x — one minor version behind |
+| `chumsky` | 0.13.0 | Parser combinator library; latest is 0.14.x — one major version behind |
+| `bumpalo` | 3.20.3 | Arena allocator; actively maintained, latest is 3.20.x — up to date |
+| `lasso` | 0.7.3 | String interner; latest is 0.8.x — one minor version behind |
+| `ariadne` | 0.6.0 (rail-core), 0.4.x (railc) | Diagnostic rendering. **Version mismatch**: rail-core uses 0.6.0, railc uses 0.4.x. This may cause API incompatibility or duplicate crate versions in the dependency tree. |
+| `slotmap` | 1.1.1 | Stable, minimal maintenance needed |
+| `smolvec` | 1.0.0 | Obscure crate. Not widely used — single point of maintenance risk |
+| `walkdir` | 2.5.0 | Standard file-walking crate; stable |
+| `either` | 1.16.0 | Stable utility crate |
+
+**Key risks:**
+1. **ariadne version mismatch** between rail-core (0.6.0) and railc (0.4.x) — confirmed difference from the Cargo.toml files
+2. **smolvec** — niche crate with potential maintenance risk
+3. **chumsky 0.13.0** — one major version behind; 0.14.x may have breaking API changes that would require migration work
+4. **logos 0.16.1** — behind the latest 0.17.x release
+
+---
+
+## 7. Build & Infrastructure Concerns
+
+### 7.1 Pre-Release Version
+
+Version `0.0.0` — no semantic versioning stability. Breaking changes can land at any time. Suitable for a thesis project; external consumers should pin to a specific commit.
+
+### 7.2 No Coverage Tracking
+
+- No coverage tool (`tarpaulin`, `cargo-llvm-cov`) is configured
+- No CI coverage gate
+- Actual line coverage is unknown
+
+### 7.3 CLI Limitations
+
+The current `railc` CLI only accepts a single source file:
 ```
-The lasso `ThreadedRodeo` is a global static that is never freed. This means:
-- Interned strings accumulate forever (not a problem for single-shot compilation, but problematic for an LSP server)
-- No way to isolate interner state between independent compilation sessions
-- Thread-safe but global: all concurrent compilations share the same interner
+Usage: railc <source-file>
+```
+No support for:
+- `--output` / `-o` flag
+- Multiple input files
+- Compilation flags (warnings, optimization levels)
+- Library mode
+- Stdlib path configuration
+
+The CLI reads `main.rail` from the source directory and requires a `main.rail` file — but the usage message says `<source-file>`. There's a **documentation/discrepancy** — the argument is the source directory, not a file.
+
+### 7.4 No `.rail` Source Files in Repository
+
+There are **zero `.rail` example files** in the repository. The only `.rail` sources are the embedded stdlib files (`stdlib/*.rail`). This means:
+- No example programs for users
+- No end-to-end test fixtures
+- No sample outputs to regression-test against
+
+### 7.5 Rust Edition
+
+Uses `edition = "2024"` in workspace `Cargo.toml`, which is **nightly-only** (not yet stabilized). This requires all developers to use a nightly Rust toolchain (confirmed in `README.md` and `CONTRIBUTING.md`).
 
 ---
 
-## 7. Test Coverage Gaps
+## 8. Architectural Concerns
 
-### 7.1 No Integration Tests Directory
-**Severity: Medium**  
-**File:** `tests/` directory does not exist.  
-All tests are unit tests inside source files (`#[cfg(test)] mod tests`). There are no integration tests that test the library as an external consumer would.
+### 8.1 `recode/` Module Integration
 
-### 7.2 Parser Sub-Modules Lack Unit Tests
-**Severity: Medium**  
-| File | Test count (approx) | Concern |
-|------|--------------------|---------|
-| `parser/program.rs` | ~34 | Well tested |
-| `parser/stmt.rs` | ~14 | Well tested |
-| `parser/expr.rs` | 0 | No direct tests — tested indirectly through program tests |
-| `parser/proc.rs` | 0 | No direct tests |
-| `parser/composite.rs` | 0 | No direct tests |
-| `parser/actor.rs` | 0 | No direct tests |
-| `parser/binding.rs` | 0 | No direct tests |
-| `parser/import.rs` | 0 | No direct tests |
-| `parser/types.rs` | 0 | No direct tests |
-| `parser/startup.rs` | 0 | No direct tests |
+The `recode` module is publicly exported (`pub mod recode;` in `lib.rs`) but appears to be **unused** by the compilation pipeline. The `Session::compile()` method exclusively uses `semantic/` types. This means:
+- `recode/` is either an in-progress replacement for `semantic/`
+- Or experimental code that was prematurely publicized
 
-Many parser sub-modules are tested only indirectly through `program.rs` tests. Edge cases specific to each production may not be covered.
+Either way, the public API surface is larger than the working compiler needs, and dual modules create confusion for new contributors.
 
-### 7.3 Semantic Module Has Few Tests
-**Severity: Medium**  
-**File:** `/home/pontes/rail/rail-core/src/semantic/resolution.rs` (lines 733–825)  
-The resolver has 8 test functions. They cover basic resolution of bindings, proc calls, imports, and error cases, but do not cover:
-- Nested scope resolution
-- Circular import detection
-- Multi-module import scenarios (most tests are single-file)
-- Private import error paths
-- Complex path resolution with qualified names
+### 8.2 No LSP / IDE Support
 
-### 7.4 `session.rs` Has No Tests
-**Severity: Medium**  
-**File:** `/home/pontes/rail/rail-core/src/semantic/session.rs`  
-The `Session::compile()` method has no tests. This is the main public API for driving compilation.
+No LSP server exists. The compiler provides output only through `ariadne` terminal diagnostics. No:
+- JSON diagnostic output format
+- Language server protocol implementation
+- Editor integration
 
-### 7.5 `lexer.rs` Has Very Few Tests
-**Severity: Low**  
-**File:** `/home/pontes/rail/rail-core/src/lexer.rs` (lines 208–406)  
-Only 3 test functions, only covering the happy path.
+### 8.3 Single-File Compilation Model
 
-### 7.6 `railc` Has Only a Trivial Test
-**Severity: High**  
-**File:** `/home/pontes/rail/railc/src/lib.rs` (lines 9–13)  
-The only test is the default `it_works` test for the placeholder `add` function. No meaningful CLI or library tests.
+The compiler compiles a single `main.rail` file with imports resolved relative to the source directory. There is no:
+- Module system beyond flat file imports
+- Workspace / project file concept
+- Package management
+- Library mode for reusing compiled modules
 
 ---
 
-## 8. Expression Language Gaps
+## 9. Summary of Severity Rankings
 
-### 8.1 No Mul/Div/Mod Arithmetic
-**Severity: Medium**  
-**File:** `/home/pontes/rail/rail-core/src/ast.rs` (lines 279–291)  
-The `BinaryOp` enum includes `Add` and `Sub` but not `Mul`, `Div`, or `Mod`. The Pratt parser (`expr.rs` lines 265–346) only registers infix operators for `+`, `-`, `==`, `!=`, `<`, `>`, `<=`, `>=`, `&&`, `||`. Multiplication, division, and modulo are not supported.
-
-This may be intentional for MVP, but it means the language cannot express basic arithmetic beyond addition and subtraction.
-
-### 8.2 No String Operations
-**Severity: Low**  
-The lexer can parse string literals (`Token::String`) but there is no string concatenation, indexing, or any string operations in the expression grammar.
-
----
-
-## 9. Architecture / Design Risks
-
-### 9.1 `edition = "2024"` Is Very New
-**Severity: Low**  
-**File:** Both `Cargo.toml` files (line 4)  
-Rust edition 2024 was stabilized in Rust 1.85 (February 2025). Users on older Rust toolchains (e.g., system-packaged Rust) will not be able to build the project. This is about 16 months old at the time of writing.
-
-### 9.2 Version `0.0.0`
-**Severity: Low**  
-**File:** Both `Cargo.toml` files (line 3)  
-The version `0.0.0` is non-standard. Cargo typically expects versions like `0.1.0` for initial development. This may interfere with tooling that expects semver parsing.
-
-### 9.3 `ActorDef` Has No Name
-**Severity: Medium**  
-**File:** `/home/pontes/rail/rail-core/src/ast.rs` (lines 360–370)  
-The `ActorDef` struct has only `states` and `span` — no `name` field. The `actor_def_parser` does not parse a name for the actor. Actors are anonymous, which means they cannot be referenced or imported by name. This appears to be an intentional design choice (state machine as anonymous inline type within a composite), but it limits reusability.
-
-### 9.4 `pretty.rs` Is Over 1000 Lines
-**Severity: Low**  
-**File:** `/home/pontes/rail/rail-core/src/pretty.rs` (1006 lines)  
-This is the largest source file in the project. The `DisplayWith` trait and its ~25 implementations for AST types could be split per AST type or into sub-modules.
-
-### 9.5 `cell` Choice for `NodeIdGen`
-**Severity: Low**  
-**File:** `/home/pontes/rail/rail-core/src/parser/mod.rs` (lines 62–81)  
-`NodeIdGen` uses `Cell<u32>` instead of `AtomicU32`. The comment explains this is intentional (single-threaded parsing, cheaper), but if parsing is ever made parallel (e.g., multi-file compilation), this will need to change.
-
-### 9.6 ParseState Arena Lifetime
-**Severity: Low**  
-**File:** `/home/pontes/rail/rail-core/src/parser/mod.rs` (lines 89–106)  
-`ParseState` borrows the arena with a lifetime tied to `'bump`. When chumsky clones the state during backtracking (line 111–118), the clone shares the same arena. The comment notes "the ids will diverge, but only one clone wins." If both clones' IDs are somehow merged, there could be ID collisions or gaps.
-
----
-
-## 10. Dependency Risks
-
-### 10.1 Unused Dependency: `ariadne`
-**Severity: Medium**  
-**File:** `/home/pontes/rail/rail-core/Cargo.toml` (line 10)  
-Pulls in `ariadne` 0.6.0 with no usage. Increases compile time and dependency surface for no benefit.
-
-### 10.2 `chumsky` 0.13.0 Pre-1.0 API Stability
-**Severity: Low**  
-**File:** `/home/pontes/rail/rail-core/Cargo.toml` (line 9)  
-`chumsky` is pre-1.0 (currently 0.13.x) and has a history of breaking API changes between minor versions. Upgrading may require significant parser rewrites.
-
-### 10.3 `logos` 0.16.1 Pre-1.0
-**Severity: Low**  
-**File:** `/home/pontes/rail/rail-core/Cargo.toml` (line 8)  
-Similarly pre-1.0 with potential for breaking changes.
-
-### 10.4 `lasso` 0.7.3
-**Severity: Low**  
-**File:** `/home/pontes/rail/rail-core/Cargo.toml` (line 7)  
-`lasso` 0.7.x has been stable, but the `multi-threaded` feature pulls in additional dependencies (`parking_lot`, `dashmap`) that may not be needed if compilation remains single-threaded.
-
-### 10.5 `bumpalo` 3.20.3
-**Severity: Low**  
-**File:** `/home/pontes/rail/rail-core/Cargo.toml` (line 11)  
-Pinned to a specific patch version (3.20.3 rather than `3`). This is fine but may miss security/bugfix updates unless actively managed.
-
----
-
-## 11. Code Quality Observations
-
-### 11.1 No `#[allow(...)]` Attributes Anywhere
-**Severity: Low**  
-No lint suppressions exist. This is a positive signal — no suppressed warnings — but also means `cargo clippy` has not been run consistently, as many of these files likely trigger warnings.
-
-### 11.2 No `unsafe` Code
-**Severity: N/A (positive)**  
-Zero `unsafe` blocks found in the codebase. All code is safe Rust.
-
-### 11.3 Clean Module Structure
-**Severity: N/A (positive)**  
-Despite concerns above, the codebase has clean module boundaries: AST is separated from parsing, semantic analysis is separated from the session, and pretty-printing is a standalone module.
-
----
-
-## 12. Summary of Action Items by Priority
-
-### Before First Release
-- [ ] **High** — Create `railc/src/main.rs` with CLI entrypoint
-- [ ] **High** — Add CI configuration (GitHub Actions or similar)
-- [ ] **High** — Add `.gitignore`
-- [ ] **High** — Write integration tests for `Session::compile()`
-- [ ] **Medium** — Remove or wire up `ariadne` dependency
-- [ ] **Medium** — Add `DuplicateDefinition` error to `ResolutionErrorKind`
-- [ ] **Medium** — Replace `.expect()` in `resolution.rs` with proper error propagation
-
-### Before LSP Server Work
-- [ ] **Medium** — Replace global `ThreadedRodeo` with session-scoped interner
-- [ ] **Medium** — Implement proper error diagnostics with `ariadne`
-
-### Quality Improvements
-- [ ] **Medium** — Add `Mul`, `Div`, `Mod` to `BinaryOp`/Pratt parser
-- [ ] **Medium** — Add license (`Cargo.toml` `license` field + `LICENSE` file)
-- [ ] **Medium** — Implement or remove `unit.rs`
-- [ ] **Medium** — Add direct unit tests for all parser sub-modules
-- [ ] **Low** — Add `rustfmt.toml`, `clippy.toml`
-- [ ] **Low** — Set meaningful version number (e.g., `0.1.0`)
-- [ ] **Low** — Split `pretty.rs` into per-type modules
+| Issue | Severity | Category |
+|-------|----------|----------|
+| `recode/semantic` duality | **High** | Technical Debt — dual maintenance, confusion |
+| CLI has 0 tests | **High** | Test Gap — breakage risk on CLI changes |
+| `ariadne` version mismatch | **Medium** | Build Risk — potential duplicate crate, API issues |
+| 6 ignored tests | **Medium** | Feature Gap — deferred features may have bit-rotted |
+| Empty test directories (6) | **Medium** | Test Gap — planned test infrastructure unpopulated |
+| Version 0.0.0, edition 2024 | **Medium** | Stability — no guarantees, nightly-only toolchain |
+| Production `unwrap()`/`expect()` | **Low** | Safety — limited scope but could cause panics on bad input |
+| `unsafe` in tests only | **Low** | Safety — acceptable, documented |
+| No `.rail` example files | **Low** | Documentation — nice-to-have for onboarding |
+| No coverage tracking | **Low** | Process — acceptable for thesis-stage project |
+| `smolvec` niche dependency | **Low** | Dependency Risk — small crate, easy to vendor if abandoned |
+| Chumsky/logos lagging | **Low** | Dependency Risk — stable enough, no urgency to upgrade |

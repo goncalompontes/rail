@@ -2,7 +2,7 @@
   {
     "id": "F-01",
     "type": "bug",
-    "description": "pedantic clippy lints not enabled — 138 warnings present across rail-core",
+    "description": "pedantic clippy lints not enabled \u2014 138 warnings present across rail-core",
     "affected_paths": [
       "rail-core/src/ast.rs",
       "rail-core/src/lib.rs",
@@ -24,5 +24,36 @@
     "fix_applied": "Created clippy.toml workspace + rail-core configs, enabled #![warn(clippy::pedantic)] in lib.rs, auto-fixed ~104 warnings with clippy --fix, manually fixed 34 remaining (doc sections, must_use, match arms, wildcards, underscore bindings).",
     "regression_test": "cargo clippy -p rail-core passes with 0 warnings",
     "resolved_at": "2026-06-24T19:45:00Z"
+  },
+  {
+    "id": "F-02",
+    "type": "bug_fix",
+    "description": "Consolidate ExrailVerify into stateful struct with methods",
+    "affected_paths": [
+      "rail-core/src/codegen/exrail/verify.rs",
+      "rail-core/src/codegen/exrail/tests.rs"
+    ],
+    "root_cause": "ExrailVerify was a unit struct with a static verify() method and standalone helper functions threading error accumulators as mutable references",
+    "fix_applied": "Converted ExrailVerify to hold state fields, added new() constructor, converted verify() to &mut self method, moved all helper functions into methods on ExrailVerify",
+    "tags": [
+      "refactoring",
+      "verifier",
+      "exrail"
+    ],
+    "resolved_at": "2026-07-03T22:30:00Z"
+  },
+  {
+    "id": "F-001",
+    "type": "bug_fix",
+    "description": "Intrinsic lower() silently truncates overflow values and silently defaults to 0 for missing/non-const args",
+    "affected_paths": [
+      "rail-core/src/optimizer/intrinsic.rs",
+      "rail-core/src/optimizer/types.rs",
+      "rail-core/src/codegen/exrail/lower.rs",
+      "rail-core/src/semantic/session.rs"
+    ],
+    "root_cause": "arg_u32/arg_u16 helpers used `as` casts for silent truncation and `unwrap_or(0)` for silent defaults",
+    "fix_applied": "Changed lower() to return Result<Vec<Inst>, LowerError>; replaced `as u32`/`as u16` with `try_from()`; replaced `unwrap_or(0)` with proper error returns via IntrinsicArgOverflow/IntrinsicArgMissing variants; propagated Result through codegen pipeline",
+    "tags": ["intrinsic", "overflow", "truncation", "error-handling", "TDD"]
   }
 ]

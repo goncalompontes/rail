@@ -16,23 +16,29 @@ where
     'src: 'tok,
     'bump: 'tok,
 {
+    // `:: { A, B }` — named-selection import (returns Some allocated names)
     let selected = just(Token::PathSep)
         .ignore_then(just(Token::LeftBrace))
         .ignore_then(comma_list(ident_parser().map(|ident| ident.name)))
         .then_ignore(just(Token::RightBrace))
         .map_with(
             |names, e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
-                e.state().arena.alloc_slice_clone(&names)
+                Some(e.state().arena.alloc_slice_clone(&names))
             },
         );
 
+    // `:: *` — wildcard import (returns None, same type as selected for or())
+    let wildcard = just(Token::PathSep)
+        .ignore_then(just(Token::Star))
+        .map(|_| None::<&'bump mut [lasso::Spur]>);
+
     just(Token::Import)
         .ignore_then(path_ident_parser())
-        .then(selected.or_not())
+        .then(selected.or(wildcard).or_not())
         .map_with(
             |(path, names), e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| match names {
-                Some(names) => ImportDecl::Selected { path, names },
-                None => ImportDecl::Wildcard {
+                Some(Some(names)) => ImportDecl::Selected { path, names },
+                Some(None) | None => ImportDecl::Wildcard {
                     path,
                     span: e.span(),
                 },

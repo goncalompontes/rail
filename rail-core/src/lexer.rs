@@ -43,6 +43,8 @@ pub enum Token<'src> {
     Startup,
     #[token("for")]
     For,
+    #[token("fork")]
+    Fork,
     #[token("if")]
     If,
     #[token("impl")]
@@ -59,18 +61,28 @@ pub enum Token<'src> {
     And,
     #[token("pin")]
     Pin,
-    #[token("@")]
-    At,
-    #[token("intrinsic")]
-    Intrinsic,
     #[token("pub")]
     Pub,
+    #[token("route")]
+    Route,
+    #[token("send")]
+    Send,
     #[token("state")]
     State,
+    #[token("intrinsic")]
+    Intrinsic,
+    #[token("launch")]
+    Launch,
     #[token("true")]
     True,
 
     // Punctuation
+    #[token("#")]
+    Pound,
+    #[token("[")]
+    LeftBracket,
+    #[token("]")]
+    RightBracket,
     #[token("{")]
     LeftBrace,
     #[token("}")]
@@ -109,6 +121,8 @@ pub enum Token<'src> {
     Ge,
     #[token(";")]
     Semicolon,
+    #[token("*")]
+    Star,
 
     // Literals (borrowed from source)
     #[regex("[0-9]+", |lex| lex.slice().parse().ok())]
@@ -118,6 +132,13 @@ pub enum Token<'src> {
         &s[1..s.len() - 1]
     })]
     String(&'src str),
+
+    /// A character literal: `'a'`, `'1'` (single printable ASCII characters only).
+    #[regex(r"'[^'\\]'", |lex| {
+        let s = lex.slice();
+        s.as_bytes()[1] as char
+    })]
+    Char(char),
 
     // Identifiers (borrowed from source)
     #[regex("[a-zA-Z_][a-zA-Z0-9_]*", |lex| lex.slice())]
@@ -220,6 +241,7 @@ impl fmt::Display for Token<'_> {
             Token::Start => write!(f, "'start'"),
             Token::Startup => write!(f, "'startup'"),
             Token::For => write!(f, "'for'"),
+            Token::Fork => write!(f, "'fork'"),
             Token::If => write!(f, "'if'"),
             Token::Impl => write!(f, "'impl'"),
             Token::Import => write!(f, "'import'"),
@@ -228,11 +250,16 @@ impl fmt::Display for Token<'_> {
             Token::Or => write!(f, "'or'"),
             Token::And => write!(f, "'and'"),
             Token::Pin => write!(f, "'pin'"),
-            Token::At => write!(f, "'@'"),
-            Token::Intrinsic => write!(f, "'intrinsic'"),
             Token::Pub => write!(f, "'pub'"),
+            Token::Route => write!(f, "'route'"),
+            Token::Send => write!(f, "'send'"),
             Token::State => write!(f, "'state'"),
+            Token::Intrinsic => write!(f, "'intrinsic'"),
+            Token::Launch => write!(f, "'launch'"),
             Token::True => write!(f, "'true'"),
+            Token::Pound => write!(f, "'#'"),
+            Token::LeftBracket => write!(f, "'['"),
+            Token::RightBracket => write!(f, "']'"),
             Token::LeftBrace => write!(f, "'{{'"),
             Token::RightBrace => write!(f, "'}}'"),
             Token::LeftParen => write!(f, "'('"),
@@ -252,8 +279,10 @@ impl fmt::Display for Token<'_> {
             Token::Le => write!(f, "'<='"),
             Token::Ge => write!(f, "'>='"),
             Token::Semicolon => write!(f, "';'"),
+            Token::Star => write!(f, "'*'"),
             Token::Int(n) => write!(f, "integer '{n}'"),
             Token::String(s) => write!(f, "string \"{s}\""),
+            Token::Char(c) => write!(f, "char '{c}'"),
             Token::Ident(s) => write!(f, "identifier '{s}'"),
             Token::Error => write!(f, "unexpected character"),
         }
@@ -271,7 +300,7 @@ mod tests {
     #[test]
     fn test_keywords() {
         let tokens = collect(
-            "actor automation composite const do else false for if impl import layout let new on or and pin proc pub start startup state true",
+            "actor automation composite const do else false for fork if impl import intrinsic launch layout let new on or and pin proc pub route send start startup state true",
         );
         assert_eq!(
             tokens,
@@ -284,9 +313,12 @@ mod tests {
                 Token::Else,
                 Token::False,
                 Token::For,
+                Token::Fork,
                 Token::If,
                 Token::Impl,
                 Token::Import,
+                Token::Intrinsic,
+                Token::Launch,
                 Token::Layout,
                 Token::Let,
                 Token::New,
@@ -296,6 +328,8 @@ mod tests {
                 Token::Pin,
                 Token::Proc,
                 Token::Pub,
+                Token::Route,
+                Token::Send,
                 Token::Start,
                 Token::Startup,
                 Token::State,
@@ -306,10 +340,13 @@ mod tests {
 
     #[test]
     fn test_punctuation() {
-        let tokens = collect("{ } ( ) , : = . => :: ; + - == != < > <= >=");
+        let tokens = collect("# [ ] { } ( ) , : = . => :: ; + - == != < > <= >=");
         assert_eq!(
             tokens,
             vec![
+                Token::Pound,
+                Token::LeftBracket,
+                Token::RightBracket,
                 Token::LeftBrace,
                 Token::RightBrace,
                 Token::LeftParen,
@@ -372,7 +409,7 @@ mod tests {
 
     #[test]
     fn test_error_on_bad_input() {
-        let tokens: Vec<_> = lex("#").collect();
+        let tokens: Vec<_> = lex("@").collect();
         assert_eq!(tokens, vec![(Token::Error, (0..1).into())]);
     }
 
@@ -396,7 +433,7 @@ mod tests {
 
     #[test]
     fn test_consecutive_errors() {
-        let tokens: Vec<_> = lex("#~$").collect();
+        let tokens: Vec<_> = lex("@$~").collect();
         assert_eq!(
             tokens,
             vec![
@@ -450,9 +487,11 @@ mod tests {
         assert_eq!(Token::Ident("foo").to_string(), "identifier 'foo'");
         assert_eq!(Token::String("hi").to_string(), r#"string "hi""#);
         assert_eq!(Token::Error.to_string(), "unexpected character");
-        assert_eq!(Token::At.to_string(), "'@'");
-        assert_eq!(Token::Intrinsic.to_string(), "'intrinsic'");
         assert_eq!(Token::FatArrow.to_string(), "'=>'");
+        assert_eq!(Token::Pound.to_string(), "'#'");
+        assert_eq!(Token::LeftBracket.to_string(), "'['");
+        assert_eq!(Token::RightBracket.to_string(), "']'");
+        assert_eq!(Token::Intrinsic.to_string(), "'intrinsic'");
     }
 
     #[test]
@@ -492,14 +531,14 @@ mod tests {
 
     #[test]
     fn test_lex_with_errors_returns_errors_on_bad_input() {
-        let result = lex_with_errors("#");
+        let result = lex_with_errors("@");
         match result {
             Err(errors) => {
                 assert_eq!(errors.len(), 1, "Should have exactly one error");
                 assert_eq!(errors[0].span, (0..1).into());
                 assert_eq!(errors[0].kind, LexErrorKind::InvalidCharacter);
             }
-            Ok(_) => panic!("Expected Err for bad input '#', got Ok"),
+            Ok(_) => panic!("Expected Err for bad input '@', got Ok"),
         }
     }
 
@@ -519,7 +558,7 @@ mod tests {
 
     #[test]
     fn test_lex_with_errors_multiple_errors() {
-        let result = lex_with_errors("#~$");
+        let result = lex_with_errors("@$~");
         match result {
             Err(errors) => {
                 assert_eq!(errors.len(), 3, "Should have exactly three errors");
@@ -530,14 +569,14 @@ mod tests {
                 assert_eq!(errors[2].span, (2..3).into());
                 assert_eq!(errors[2].kind, LexErrorKind::InvalidCharacter);
             }
-            Ok(_) => panic!("Expected Err for bad input '#~$', got Ok"),
+            Ok(_) => panic!("Expected Err for bad input '@#$', got Ok"),
         }
     }
 
     #[test]
     fn test_lex_backward_compatible() {
         // lex() should still work and return Token::Error for bad input
-        let tokens: Vec<_> = lex("#").collect();
+        let tokens: Vec<_> = lex("@").collect();
         assert_eq!(tokens, vec![(Token::Error, (0..1).into())]);
     }
 }

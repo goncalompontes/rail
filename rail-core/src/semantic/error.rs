@@ -118,13 +118,6 @@ impl fmt::Display for TypeError<'_> {
             TypeErrorKind::InitUnknownField { name } => {
                 write!(f, "unknown field `{}`", crate::interner::resolve(*name))
             }
-            TypeErrorKind::UnknownIntrinsic { name } => {
-                write!(
-                    f,
-                    "unknown intrinsic `{}`",
-                    crate::interner::resolve(*name)
-                )
-            }
         }
     }
 }
@@ -193,7 +186,4 @@ pub enum TypeErrorKind<'tcx> {
     },
     /// Unknown field name in named initialization.
     InitUnknownField { name: Spur },
-    /// An `@intrinsic("name")` annotation references a name that is not
-    /// recognized by the compiler.
-    UnknownIntrinsic { name: Spur },
 }

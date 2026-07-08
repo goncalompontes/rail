@@ -1,0 +1,5 @@
+composite Turnout {
+    id: Int
+    pub proc throw(self: Turnout) { throw(self.id); }
+    pub proc close(self: Turnout) { close(self.id); }
+}

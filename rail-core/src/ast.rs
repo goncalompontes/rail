@@ -11,6 +11,7 @@
 //! arena allocation via [`bumpalo::Bump`] means we never have to worry
 //! about ownership: the arena owns everything and drops it all at once.
 
+use std::ops::Deref;
 use std::path::PathBuf;
 
 use bumpalo::Bump;
@@ -25,11 +26,19 @@ use crate::parser::NodeId;
 /// `Ident` is the smallest unit of name resolution. every use of an
 /// identifier in the source (variable, type, function, state, field)
 /// produces an `Ident` with a unique `NodeId`.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Ident<S = SimpleSpan> {
     pub name: Spur,
     pub span: S,
     pub id: NodeId,
+}
+
+impl Deref for Ident {
+    type Target = Spur;
+
+    fn deref(&self) -> &Self::Target {
+        &self.name
+    }
 }
 
 impl<S> Ident<S> {
@@ -65,6 +74,8 @@ pub enum Literal {
     Bool(bool),
     /// interned string content (for descriptions, labels, etc.).
     String(Spur),
+    /// A single character literal (e.g. `'a'`, `'1'`).
+    Char(char),
     /// Unit type — represents the absence of a meaningful value.
     /// Used as the type of expressions that produce no value (e.g. empty blocks,
     /// if-expressions without an else branch).
@@ -104,7 +115,7 @@ pub enum ExprKind<'bump, S = SimpleSpan> {
     },
     /// method call: `receiver.method(args)`
     MethodCall {
-        callee: Expr<'bump, S>,
+        proc: Expr<'bump, S>,
         method: Spur,
         args: &'bump [Expr<'bump, S>],
     },
@@ -244,7 +255,7 @@ impl<'bump, S: Copy> ExprKind<'bump, S> {
         Self::alloc(
             arena,
             ExprKind::MethodCall {
-                callee,
+                proc: callee,
                 method,
                 args,
             },
@@ -340,6 +351,28 @@ pub enum Stmt<'bump, S = SimpleSpan> {
         value: Expr<'bump, S>,
         span: S,
     },
+    /// a `launch proc(args)` statement — spawns a proc as a concurrent task.
+    /// maps to EXRAIL's START(seq_id) instruction.
+    Launch {
+        callee: Expr<'bump, S>,
+        args: &'bump [Expr<'bump, S>],
+        span: S,
+    },
+    /// a `fork callee(args)` statement — spawns a proc/route/automation
+    /// as a concurrent task sharing the current loco (START_SHARED).
+    Fork {
+        callee: Expr<'bump, S>,
+        args: &'bump [Expr<'bump, S>],
+        span: S,
+    },
+    /// a `send loco_expr callee(args)` statement — spawns a proc/route/automation
+    /// as a concurrent task with a specific loco (SENDLOCO/START_SEND).
+    Send {
+        loco: Expr<'bump, S>,
+        callee: Expr<'bump, S>,
+        args: &'bump [Expr<'bump, S>],
+        span: S,
+    },
 }
 
 /// an import declaration at the top of a file.
@@ -417,21 +450,16 @@ pub enum InitialState {
 ///
 /// the `id` field is the `NodeId` for the procedure's *defining* name —
 /// other modules reference this id when they import the proc.
-///
-/// if `intrinsic` is `Some(...)`, the procedure is a compiler-known
-/// intrinsic operation. its `body` is a dummy and should not be lowered
-/// to MIR — instead, calls to it are replaced inline with the
-/// corresponding [`Op::Intrinsic`](crate::optimizer::mir::Op::Intrinsic).
 #[derive(Debug, Clone)]
 pub struct ProcDef<'bump, S = SimpleSpan> {
     pub public: Visibility,
     pub name: Ident<S>,
     pub params: &'bump [Param<'bump, S>],
     pub ret_ty: Option<Type<'bump, S>>,
+    pub intrinsic: Option<Spur>,
     pub body: &'bump Block<'bump, S>,
     pub span: S,
     pub id: NodeId,
-    pub intrinsic: Option<Spur>,
 }
 
 impl<'bump, S> ProcDef<'bump, S> {
@@ -443,20 +471,20 @@ impl<'bump, S> ProcDef<'bump, S> {
         name: Ident<S>,
         params: &'bump [Param<'bump, S>],
         ret_ty: Option<Type<'bump, S>>,
+        intrinsic: Option<Spur>,
         body: &'bump Block<'bump, S>,
         span: S,
         id: NodeId,
-        intrinsic: Option<Spur>,
     ) -> &'bump Self {
         arena.alloc(ProcDef {
             public,
             name,
             params,
             ret_ty,
+            intrinsic,
             body,
             span,
             id,
-            intrinsic,
         })
     }
 }
@@ -678,13 +706,81 @@ pub enum FieldValue<'bump, S = SimpleSpan> {
     Inline(InitExpr<'bump, S>),
 }
 
+/// a route definition: `route name = "<description>" { body }`.
+///
+/// routes are named blocks of actions that can be triggered from throttles.
+/// they compile to EXRAIL's ROUTE macro.
+#[derive(Debug, Clone)]
+pub struct RouteDef<'bump, S = SimpleSpan> {
+    pub name: Ident<S>,
+    pub description: Spur,
+    pub body: &'bump Block<'bump, S>,
+    pub span: S,
+    pub id: NodeId,
+}
+
+impl<'bump, S> RouteDef<'bump, S> {
+    /// Allocates a new route definition into the arena.
+    pub fn new(
+        arena: &'bump Bump,
+        name: Ident<S>,
+        description: Spur,
+        body: &'bump Block<'bump, S>,
+        span: S,
+        id: NodeId,
+    ) -> &'bump Self {
+        arena.alloc(RouteDef {
+            name,
+            description,
+            body,
+            span,
+            id,
+        })
+    }
+}
+
+/// an automation definition: `automation name = "<description>" { body }`.
+///
+/// automations are named blocks that run in a loop and can be handed off
+/// to throttles at runtime. they compile to EXRAIL's AUTOMATION macro.
+#[derive(Debug, Clone)]
+pub struct AutomationDef<'bump, S = SimpleSpan> {
+    pub name: Ident<S>,
+    pub description: Spur,
+    pub body: &'bump Block<'bump, S>,
+    pub span: S,
+    pub id: NodeId,
+}
+
+impl<'bump, S> AutomationDef<'bump, S> {
+    /// Allocates a new automation definition into the arena.
+    pub fn new(
+        arena: &'bump Bump,
+        name: Ident<S>,
+        description: Spur,
+        body: &'bump Block<'bump, S>,
+        span: S,
+        id: NodeId,
+    ) -> &'bump Self {
+        arena.alloc(AutomationDef {
+            name,
+            description,
+            body,
+            span,
+            id,
+        })
+    }
+}
+
 /// a top-level item in a rail program.
 #[derive(Debug, Clone)]
 pub enum ProgramItem<'bump, S = SimpleSpan> {
-    Proc(&'bump ProcDef<'bump, S>),
+    Automation(&'bump AutomationDef<'bump, S>),
+    Binding(&'bump BindingDecl<'bump, S>),
     Composite(&'bump CompositeDef<'bump, S>),
     Import(&'bump ImportDecl<'bump, S>),
-    Binding(&'bump BindingDecl<'bump, S>),
+    Proc(&'bump ProcDef<'bump, S>),
+    Route(&'bump RouteDef<'bump, S>),
     Startup(&'bump Block<'bump, S>),
 }
 

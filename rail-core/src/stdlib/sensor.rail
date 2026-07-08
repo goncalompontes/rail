@@ -1,0 +1,4 @@
+composite Sensor {
+    id: Int
+    pub proc wait(self: Sensor) { wait(self.id); }
+}

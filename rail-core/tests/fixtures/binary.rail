@@ -1,2 +1,0 @@
-proc add(a: Int, b: Int) -> Int { a + b; }
-startup { add(1, 2); }

@@ -253,10 +253,10 @@ mod tests {
                 ident("foo"),
                 &[],
                 None,
+                None,
                 b,
                 s(),
                 nid(),
-                None,
             ))],
         );
         assert_eq!(Ast(prog).to_string(), "proc foo() { }");
@@ -280,10 +280,10 @@ mod tests {
                 ident("foo"),
                 params,
                 None,
+                None,
                 b,
                 s(),
                 nid(),
-                None,
             ))],
         );
         assert_eq!(Ast(prog).to_string(), "proc foo(x: Int) { }");
@@ -301,10 +301,10 @@ mod tests {
                 ident("foo"),
                 &[],
                 Some(Type::new(path_from(&arena, &["Bool"]), nid())),
+                None,
                 b,
                 s(),
                 nid(),
-                None,
             ))],
         );
         assert_eq!(Ast(prog).to_string(), "proc foo() -> Bool { }");
@@ -322,10 +322,10 @@ mod tests {
                 ident("foo"),
                 &[],
                 None,
+                None,
                 b,
                 s(),
                 nid(),
-                None,
             ))],
         );
         assert_eq!(Ast(prog).to_string(), "pub proc foo() { }");
@@ -345,10 +345,10 @@ mod tests {
                 ident("foo"),
                 &[],
                 None,
+                None,
                 b,
                 s(),
                 nid(),
-                None,
             ))],
         );
         assert_eq!(Ast(prog).to_string(), "proc foo() {\n    42\n}");
@@ -368,10 +368,10 @@ mod tests {
                 ident("f"),
                 &[],
                 None,
+                None,
                 b,
                 s(),
                 nid(),
-                None,
             ))],
         );
         assert!(Ast(prog).to_string().contains("42"));
@@ -384,7 +384,7 @@ mod tests {
         let call = es(
             &arena,
             ExprKind::MethodCall {
-                callee: receiver,
+                proc: receiver,
                 method: crate::interner::intern("active"),
                 args: &[],
             },
@@ -399,10 +399,10 @@ mod tests {
                 ident("f"),
                 &[],
                 None,
+                None,
                 b,
                 s(),
                 nid(),
-                None,
             ))],
         );
         assert!(Ast(prog).to_string().contains("sensor.active()"));
@@ -429,10 +429,10 @@ mod tests {
                 ident("f"),
                 &[],
                 None,
+                None,
                 b,
                 s(),
                 nid(),
-                None,
             ))],
         );
         assert!(Ast(prog).to_string().contains("sensor.active"));
@@ -461,10 +461,10 @@ mod tests {
                 ident("f"),
                 &[],
                 None,
+                None,
                 b,
                 s(),
                 nid(),
-                None,
             ))],
         );
         assert!(Ast(prog).to_string().contains("a + b"));
@@ -491,10 +491,10 @@ mod tests {
                 ident("f"),
                 &[],
                 None,
+                None,
                 b,
                 s(),
                 nid(),
-                None,
             ))],
         );
         assert!(Ast(prog).to_string().contains("not active"));
@@ -521,10 +521,10 @@ mod tests {
                 ident("f"),
                 &[],
                 None,
+                None,
                 b,
                 s(),
                 nid(),
-                None,
             ))],
         );
         assert!(Ast(prog).to_string().contains("-42"));
@@ -554,10 +554,10 @@ mod tests {
                 ident("f"),
                 &[],
                 None,
+                None,
                 b,
                 s(),
                 nid(),
-                None,
             ))],
         );
         assert!(Ast(prog).to_string().contains("if cond { } else { }"));
@@ -578,10 +578,10 @@ mod tests {
                 ident("f"),
                 &[],
                 None,
+                None,
                 b2,
                 s(),
                 nid(),
-                None,
             ))],
         );
         assert!(Ast(prog).to_string().contains("{ }"));
@@ -602,10 +602,10 @@ mod tests {
                 ident("f"),
                 &[],
                 None,
+                None,
                 b,
                 s(),
                 nid(),
-                None,
             ))],
         );
         assert!(Ast(prog).to_string().contains("(x)"));
@@ -636,10 +636,10 @@ mod tests {
                 ident("f"),
                 &[],
                 None,
+                None,
                 b,
                 s(),
                 nid(),
-                None,
             ))],
         );
         assert!(Ast(prog).to_string().contains("flash(sig)"));
@@ -788,10 +788,10 @@ mod tests {
                 ident("open"),
                 &[],
                 None,
+                None,
                 block(&arena, &[]),
                 s(),
                 nid(),
-                None,
             ))]),
             s(),
             nid(),
@@ -814,10 +814,10 @@ mod tests {
                     ident("foo"),
                     &[],
                     None,
+                    None,
                     block(&arena, &[]),
                     s(),
                     nid(),
-                    None,
                 )),
                 ProgramItem::Binding(BindingDecl::new(
                     &arena,
@@ -846,10 +846,10 @@ mod tests {
                 ident("f"),
                 &[],
                 None,
+                None,
                 b,
                 s(),
                 nid(),
-                None,
             ))],
         );
         assert!(Ast(prog).to_string().contains("\"hello\""));
@@ -869,10 +869,10 @@ mod tests {
                 ident("f"),
                 &[],
                 None,
+                None,
                 b,
                 s(),
                 nid(),
-                None,
             ))],
         );
         assert!(Ast(prog).to_string().contains("true"));
@@ -892,54 +892,12 @@ mod tests {
                 ident("f"),
                 &[],
                 None,
+                None,
                 b,
                 s(),
                 nid(),
-                None,
             ))],
         );
         assert!(Ast(prog).to_string().contains("3.14"));
-    }
-
-    #[test]
-    fn intrinsic_proc() {
-        let arena = Bump::new();
-        let intrinsic = Some(crate::interner::intern("pin_on"));
-        let proc = ProcDef::new(
-            &arena,
-            Visibility::Public,
-            ident("foo"),
-            &[],  // no params
-            None, // no return type
-            block(&arena, &[]),
-            s(),
-            nid(),
-            intrinsic,
-        );
-        let prog = program(&arena, &[ProgramItem::Proc(proc)]);
-        let output = Ast(prog).to_string();
-        assert!(output.contains("@intrinsic(\"pin_on\")"), "output missing @intrinsic: {output}");
-        assert!(output.contains("pub proc foo"), "output missing proc: {output}");
-    }
-
-    #[test]
-    fn intrinsic_no_pub() {
-        let arena = Bump::new();
-        let intrinsic = Some(crate::interner::intern("loco_stop"));
-        let proc = ProcDef::new(
-            &arena,
-            Visibility::Private,
-            ident("stop"),
-            &[],
-            None,
-            block(&arena, &[]),
-            s(),
-            nid(),
-            intrinsic,
-        );
-        let prog = program(&arena, &[ProgramItem::Proc(proc)]);
-        let output = Ast(prog).to_string();
-        assert!(output.contains("@intrinsic(\"loco_stop\")"), "output missing @intrinsic: {output}");
-        assert!(output.contains("proc stop"), "output missing proc stop: {output}");
     }
 }

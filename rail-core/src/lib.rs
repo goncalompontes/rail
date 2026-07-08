@@ -36,10 +36,10 @@
 
 /// AST type definitions (arena-allocated).
 pub mod ast;
+/// Code generation modules (EXRAIL output).
+pub mod codegen;
 /// Lightweight diagnostic types that bridge compiler errors and CLI rendering.
 pub mod diagnostic;
-/// Intrinsic operations (built-in EXRAIL commands and queries).
-pub mod intrinsic;
 /// Global string interner backed by [`lasso`].
 pub mod interner;
 /// Tokenizer and lexer.
@@ -52,7 +52,9 @@ pub mod parser;
 pub mod pretty;
 /// Name resolution, type checking, HIR.
 pub mod semantic;
-/// EXRAIL code generation types and passes.
-pub mod codegen;
+/// Standard library — embedded prelude source and built-in definitions.
+pub mod stdlib;
 /// Unit tests and test utilities.
 pub mod unit;
+
+pub mod recode;

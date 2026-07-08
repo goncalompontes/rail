@@ -22,8 +22,16 @@ impl<'tcx> Op<'tcx> {
             Op::Unary { operand, .. } => changed |= f(operand),
             Op::Copy(val) => changed |= f(val),
             Op::Call { args, .. }
+            | Op::Launch { args, .. }
+            | Op::Fork { args, .. }
             | Op::MakeComposite { args, .. }
-            | Op::Intrinsic { args, .. } => {
+            | Op::IntrinsicCall { args, .. } => {
+                for arg in args.iter_mut() {
+                    changed |= f(arg);
+                }
+            }
+            Op::Send { loco, args, .. } => {
+                changed |= f(loco);
                 for arg in args.iter_mut() {
                     changed |= f(arg);
                 }
@@ -49,8 +57,16 @@ impl<'tcx> Op<'tcx> {
             Op::Unary { operand, .. } => f(operand),
             Op::Copy(val) => f(val),
             Op::Call { args, .. }
+            | Op::Launch { args, .. }
+            | Op::Fork { args, .. }
             | Op::MakeComposite { args, .. }
-            | Op::Intrinsic { args, .. } => {
+            | Op::IntrinsicCall { args, .. } => {
+                for arg in args {
+                    f(arg);
+                }
+            }
+            Op::Send { loco, args, .. } => {
+                f(loco);
                 for arg in args {
                     f(arg);
                 }

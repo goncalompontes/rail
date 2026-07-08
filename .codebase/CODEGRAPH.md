@@ -2,13 +2,13 @@
 
 **installed:** true
 **indexed:** true
-**lastIndexedAt:** 2026-07-03T16:44:25.602Z
-**lastIndexedRevision:** 0795654
-**lastIndexedBy:** codegraph-tool
+**lastIndexedAt:** 2026-07-08T13:29:00.887Z
+**lastIndexedRevision:** d5298cc
+**lastIndexedBy:** fd-execute
 **freshnessStatus:** fresh
 **installLog:** [codegraph] Already installed — skipping install
 **indexLog:** [codegraph] Incremental sync succeeded
-[codegraph] Revision: 0795654
+[codegraph] Revision: d5298cc
 [codegraph] Changed files: 0
 ┌  Syncing CodeGraph
 [2m│[0m

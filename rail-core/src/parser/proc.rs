@@ -1,4 +1,4 @@
-use chumsky::{Parser, input::ValueInput, primitive::just, select, span::SimpleSpan};
+use chumsky::{Parser, input::ValueInput, primitive::just, span::SimpleSpan};
 
 use crate::{
     ast::{Expr, Param, ProcDef, Visibility},
@@ -43,17 +43,6 @@ where
     'src: 'tok,
     'bump: 'tok,
 {
-    // Optional @intrinsic("name") annotation
-    let intrinsic_annot = just(Token::At)
-        .ignore_then(just(Token::Intrinsic))
-        .ignore_then(
-            just(Token::LeftParen)
-                .ignore_then(select! { Token::String(s) => s })
-                .then_ignore(just(Token::RightParen))
-        )
-        .or_not()
-        .map(|opt: Option<&'src str>| opt.map(crate::interner::intern));
-
     let opt_pub = just(Token::Pub).or_not().map(|p| {
         if p.is_some() {
             Visibility::Public
@@ -69,7 +58,17 @@ where
         .ignore_then(type_parser())
         .or_not();
 
-    intrinsic_annot
+    // Optional `#[intrinsic(Ident)]` attribute preceding a proc definition.
+    let opt_intrinsic = just(Token::Pound)
+        .ignore_then(just(Token::LeftBracket))
+        .ignore_then(just(Token::Intrinsic))
+        .ignore_then(just(Token::LeftParen))
+        .ignore_then(ident_parser().map(|ident| ident.name))
+        .then_ignore(just(Token::RightParen))
+        .then_ignore(just(Token::RightBracket))
+        .or_not();
+
+    opt_intrinsic
         .then(opt_pub)
         .then_ignore(just(Token::Proc))
         .then(ident_parser())
@@ -77,12 +76,12 @@ where
         .then(ret)
         .then(block_parser(expr_parser))
         .map_with(
-            |(((((intrinsic, public), name), params), ret_ty), body),
+            |(((((opt_intrinsic, public), name), params), ret_ty), body),
              e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
                 let arena = e.state().arena;
                 let params = arena.alloc_slice_clone(&params);
                 let id = e.state().next_id();
-                ProcDef::new(arena, public, name, params, ret_ty, body, e.span(), id, intrinsic)
+                ProcDef::new(arena, public, name, params, ret_ty, opt_intrinsic, body, e.span(), id)
             },
         )
         .boxed()

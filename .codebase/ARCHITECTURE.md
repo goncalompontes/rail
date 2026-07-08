@@ -1,407 +1,423 @@
-# Rail Compiler Architecture
+# Architecture
 
-## Workspace Structure
+## System Overview
 
-```
-rail/
-├── Cargo.toml          # Workspace root (members: rail-core, railc)
-├── rail-core/          # Library crate — the compiler core
-│   ├── Cargo.toml
-│   └── src/
-│       ├── lib.rs      # Module declarations (7 public modules)
-│       ├── interner.rs # Global string interner
-│       ├── lexer.rs    # Token definitions + lex function
-│       ├── ast.rs      # AST type definitions
-│       ├── parser/     # chumsky-based parser combinators (11 files)
-│       ├── semantic/   # Name resolution + compilation orchestrator (3 files)
-│       ├── pretty.rs   # AST pretty printer
-│       └── unit.rs     # Placeholder (empty)
-├── railc/              # Binary crate — CLI entry point (stub, not yet wired)
-│   ├── Cargo.toml
-│   └── src/
-│       └── lib.rs      # Placeholder (stub)
-└── Cargo.lock
-```
-
-## Compilation Pipeline
+Rail is a **multi-pass compiler** that transforms Rail DSL source code into EXRAIL (the scripting language for DCC-EX CommandStation). The architecture follows a traditional compiler pipeline with arena-allocated AST, incremental lowering through HIR and MIR intermediate representations, a global string interner, and a CLI frontend for diagnostic rendering.
 
 ```
-Source text (.rail file)
+Rail Source (.rail)
     │
     ▼
-┌─────────────────┐
-│   Lexer (logos)  │  lexer.rs — tokenize source into (Token, Span) pairs
-└────────┬────────┘
-         │
-         ▼
-┌─────────────────┐
-│  Token Stream    │  lexer::token_stream — wraps lexer output as chumsky Input
-└────────┬────────┘
-         │
-         ▼
-┌─────────────────┐
-│  Parser (chumsky)│  parser/*.rs — recursive-descent combinator parsing
-│                  │  into arena-allocated AST
-└────────┬────────┘
-         │
-         ▼
-┌─────────────────┐
-│ Name Resolution  │  semantic/resolution.rs — two-phase resolution
-│  (Phase 1)       │  loads imported modules recursively
-└────────┬────────┘
-         │
-         ▼
-┌─────────────────┐
-│ Name Resolution  │  semantic/resolution.rs — phase 2
-│  (Phase 2)       │  walks AST, resolves names via rib stacks
-└────────┬────────┘
-         │
-         ▼
 ┌──────────────────┐
-│  CompileOutput    │  semantic/session.rs — bundles Program + resolutions
+│   Lexer          │  logos-based tokenizer
+│  (rail-core/src/lexer.rs)
 └──────────────────┘
-         │
-         ▼
-    [future: type checking → codegen → EXRAIL output]
+    │ Token stream
+    ▼
+┌──────────────────┐
+│   Parser         │  chumsky combinator parser (14 files under parser/)
+│                  │  → arena-allocated AST (bumpalo)
+└──────────────────┘
+    │ Program<'bump>
+    ▼
+┌──────────────────┐
+│  Name Resolution │  Two-phase, rustc-style rib stacks,
+│  (semantic/)     │  3 namespaces (type/value/state)
+│                  │  → resolutions + typed_defs
+└──────────────────┘
+    │ resolutions: HashMap<NodeId, ResolvedDef>
+    │ typed_defs: HashMap<NodeId, DefKind>
+    ▼
+┌──────────────────┐
+│  Type Checker    │  Type inference + HIR production
+│  (semantic/)     │  → HirProgram (fully typed, inline types)
+└──────────────────┘
+    │ HirProgram (proc_table + binding_table + startup_items)
+    ▼
+┌──────────────────┐
+│  MIR Lowering    │  HIR → CFG-based MIR
+│  (optimizer/mir.rs)
+│                  │  → MirProgram (per-proc CFGs + startup CFG)
+└──────────────────┘
+    │ MirProgram
+    ▼
+┌──────────────────┐
+│  Optimizer       │  Intra/inter-procedural passes to fixpoint
+│  (optimizer/passes/)
+│                  │  → Optimized MirProgram
+└──────────────────┘
+    │ MirProgram (optimized)
+    ▼
+┌──────────────────┐
+│  EXRAIL Codegen  │  MIR → ExrailProgram → myAutomation.h
+│  (codegen/exrail/)
+│                  │  → C++ header output
+└──────────────────┘
+    │
+    ▼
+   EXRAIL (DCC-EX CommandStation)
 ```
 
-## rail-core — Module-by-Module Walkthrough
+---
 
-### `interner.rs` — Global String Interning
+## Compilation Pipeline Orchestration
 
-A single global `LazyLock<ThreadedRodeo>` (from the `lasso` crate) interns all identifiers and string literals. Returns `Spur` handles (u32-sized keys).
-
-```rust
-pub fn intern(s: &str) -> Spur;   // intern a string, return handle
-pub fn resolve(spur: Spur) -> &'static str;  // resolve handle back to &str
-```
-
-**Key design decision**: Global singleton, not threaded through passes. This is simpler to use across the codebase but means interning persists for the process lifetime (fine for a compiler).
-
-### `lexer.rs` — Tokenization
-
-Uses the `logos` crate for zero-allocation lexing. The `Token<'src>` enum is annotated with `#[token("...")]` and `#[regex("...")]` attributes:
-
-```rust
-pub enum Token<'src> {
-    // Keywords: Actor, Automation, Composite, Do, Else, False, Const, Let,
-    //           New, Not, Proc, Start, Startup, For, If, Impl, Import,
-    //           Layout, On, Or, And, Pin, Pub, State, True
-    // Punctuation: { } ( ) , : = . => :: ; + - == != < > <= >=
-    // Literals: Int(u64), String(&'src str)
-    // Identifiers: Ident(&'src str)
-    // Error: unrecognized character
-}
-```
-
-Key functions:
-- `lex(source)` — returns `impl Iterator<Item = (Token, SimpleSpan)>`
-- `lex_to_vec(source)` — collects into `Vec`
-- `token_stream(source)` — wraps into `chumsky::input::Stream` for the parser
-
-**Error handling**: Unrecognized characters produce `Token::Error` instead of failing, so the lexer never panics.
-
-### `ast.rs` — AST Type Definitions
-
-All AST nodes are generic over a span type `S` (defaults to `chumsky::span::SimpleSpan`). Most nodes carry a `NodeId` assigned during parsing, enabling later passes to build side-tables keyed by node identity.
-
-**Arena allocation**: All AST nodes are allocated into a `bumpalo::Bump` arena. Expressions use the "handle" pattern from rustc — `Expr` is a small `Copy` struct containing a `&'bump ExprKind<'bump, S>` pointer into the arena.
-
-Key types:
+The pipeline is orchestrated by `Session::compile()` in `rail-core/src/semantic/session.rs`. Each phase is decoupled: `Session` calls into dedicated passes that know nothing about `Session`.
 
 ```
-Program
-├── items: &[ProgramItem]
-│   ├── ProgramItem::Proc(&ProcDef)       — [pub] proc name(params) [-> Ret] { body }
-│   ├── ProgramItem::Composite(&CompositeDef)  — composite Name { fields items }
-│   ├── ProgramItem::Import(&ImportDecl)  — import path or path::{Names}
-│   ├── ProgramItem::Binding(&BindingDecl) — let name = const expr | new Type(...)
-│   └── ProgramItem::Startup(&Block)      — startup { ... }
-
-ProcDef      — { pub, name, params, ret_ty, body, span, id }
-CompositeDef — { name, fields, items (proc | actor), span, id }
-  CompositeField — { name: Ident, ty: Type, span }
-  CompositeItem — Proc(&ProcDef) | Actor(&ActorDef)
-    ActorDef — { states: &[ActorState], span }
-      ActorState — { initial, name, transitions, span, id }
-        ActorTransition — { target, condition?, action?, span }
-
-BindingDecl — { name, value: BindingKind, span, id }
-  BindingKind::Const(Expr)
-  BindingKind::Init(InitExpr)  — new Type(args) or new Type { fields }
-    InitExpr — { ty, kind: InitKind::Positional(args) | InitKind::Named(fields) }
-
-Expr — { kind: &ExprKind, span, id }  (Copy handle)
-  ExprKind::Lit(Literal)      — Int, Float, Bool, String
-  ExprKind::Path(PathIdent)   — foo or foo::bar (name reference)
-  ExprKind::Block(&Block)     — { stmts }
-  ExprKind::Field { receiver, name }     — .field (postfix)
-  ExprKind::Call { callee, args }        — ...(args) (postfix)
-  ExprKind::MethodCall { callee, method, args } — .method(args) (postfix)
-  ExprKind::Binary { lhs, rhs, op }      — binary ops
-  ExprKind::Unary { op, expr }           — unary ops
-  ExprKind::If { cond, then, else_ }     — if-expression
-  ExprKind::Paren(inner)                 — (expr)
-
-Block — { stmts: &[Stmt] }
-  Stmt::Expr(Expr)
-  Stmt::Block(&Block)
-  Stmt::Binding { name: Ident, value: Expr, span }
-
-Ident — { name: Spur, span, id: NodeId }
-
-ImportDecl
-  Wildcard { path, span }
-  Selected { path, names: &[Spur] }
+Phase 1:  Parse main.rail                           → Program<'bump>
+Phase 2:  Load + parse stdlib modules (prelude,     → register virtual modules
+          turnout, sensor, signal, loco)
+Phase 3:  Name resolution                            → resolutions + typed_defs
+Phase 4:  Type checking                              → HirProgram
+Phase 5:  MIR lowering                               → MirProgram
+Phase 6:  EXRAIL codegen                             → ExrailProgram
 ```
 
-**Key design decisions**:
-1. **Postfix operations are separate variants** (Field, Call, MethodCall). Name resolution skips them — they are deferred to type checking (matching rustc's approach).
-2. **`Block` does not have its own `NodeId`** because blocks are not directly referenced in name resolution.
-3. **`Expr` is Copy-sized** — a pointer + span + NodeId, freely passable without allocations.
+Output is packaged into `CompileOutput` (`session.rs:45-58`):
+- `program` — parsed AST
+- `modules` — all loaded `.rail` files
+- `resolutions` — `NodeId → ResolvedDef` map from name resolution
+- `typed_defs` — `NodeId → DefKind` map from resolution
+- `hir` — typed `HirProgram`
+- `mir` — lowered `MirProgram`
+- `exrail` — generated `ExrailProgram`
 
-### `parser/` — Parser Combinators (chumsky)
+Errors are collected per-phase into `CompileError` (3 variants: `Resolution`, `TypeCheck`, `Lower`) — the pipeline does NOT short-circuit on first error.
 
-11 files, each handling one grammar production. All return `BoxedParser` types with the project-specific `Extra` state.
+---
 
-#### `parser/mod.rs` — Foundation
+## Major Components
 
-Defines the plumbing for chumsky-based parsing:
+### 1. `rail-core` — Compiler Library
 
-```rust
-pub type Extra<'tok, 'src, 'bump> = extra::Full<Error<'tok, 'src>, ParseState<'bump>, ()>;
-pub type BoxedParser<'tok, 'src, 'bump, I, O> = chumsky::Boxed<'tok, 'tok, I, O, Extra<..>>;
-```
+#### 1.1 Lexer (`rail-core/src/lexer.rs`)
+- Tokenizes Rail source using **logos** 0.16.1, a lexer-generator crate
+- Produces `Token<'src>` values (32 keyword tokens, 19 punctuation tokens, 4 literal types, identifiers)
+- Uses `logos(skip(...))` for whitespace and `//` comments
+- Unrecognized characters produce `Token::Error` instead of failing (enables error recovery)
+- Exports: `lex()`, `lex_to_vec()`, `lex_with_errors()`, `token_stream()`
+- `token_stream()` wraps lex output into a chumsky-compatible `ValueInput` for the parser
+- `LexError` type carries `span` and `LexErrorKind::InvalidCharacter`
 
-**`ParseState`** — custom chumsky state implementing `Inspector`:
-- `arena: &'bump Bump` — bump allocator for AST nodes
-- `id_gen: NodeIdGen` — monotonically increasing `NodeId` counter
-
-The `Inspector` trait implementation has no-op `on_token`, `on_save`, `on_rewind` methods because chumsky needs them but we don't need special rewind logic (id generation is monotonic).
-
-**`NodeId(pub u32)`** — stable unique ID for each AST node, assigned during parsing.
-**`NodeIdGen`** — wraps `Cell<u32>` (chosen over `Arc<AtomicU32>` because parsing is single-threaded and `Cell` is `Clone` + cheaper).
-
-#### `parser/expr.rs` — Expression Parsing
-
-Expression parser uses **Pratt parsing** (operator precedence via chumsky's `pratt` feature):
-
-- `literal_parser` — integers, `true`, `false`
-- `ident_parser` — single identifier (used everywhere)
-- `path_expr_parser` — `foo::bar::Baz` multi-segment path
-- `atom_parser_inner` — literal | path | `(expr)` | `{ block }`
-- `postfix_parser_inner` — atom followed by `.field`, `.method(args)`, or `(args)`
-- `unary_parser_inner` — `not expr`, `-expr`
-- `pratt_parser` — all of the above wired with operator precedence:
-
-| Precedence | Operators | Associativity |
-|-----------|-----------|---------------|
-| 0 (lowest) | `or` | left |
-| 1 | `and` | left |
-| 2 | `==`, `!=`, `<`, `>`, `<=`, `>=` | left |
-| 3 (highest) | `+`, `-` | left |
-
-#### `parser/stmt.rs` — Statement & Block Parsing
-
-`block_parser` handles `{ stmt1; stmt2; ... }` with three statement types:
-- `let name = expr;` — let binding
-- `{ ... }` — nested block
-- `expr;` — expression statement
-
-The statement parser uses `chumsky::recursive` because blocks can nest.
-
-#### `parser/program.rs` — Top-Level Parser
-
-`program_parser` combines all top-level items:
-```
-proc → Composite → import → let = const/new → startup { }
-```
-
-Uses `chumsky::choice` to try each item parser in order. Items are collected into `Program` via `repeated()`.
-
-#### Other parser files:
+#### 1.2 Parser (`rail-core/src/parser/`, 14 files)
+- Chumsky 0.13.0 combinator-based parser with PRATT expression parsing
+- Arena-allocated AST via `bumpalo::Bump` — no individual deallocation overhead
+- Every AST node carries a `NodeId` (monotonic `Cell<u32>`, cheaper than `AtomicU32` since parsing is single-threaded)
+- `ParseState` bundles the bump arena + `NodeIdGen` — implements chumsky's `Inspector` trait
+- Sub-modules per grammar production:
 
 | File | Parses |
 |------|--------|
-| `import.rs` | `import path` or `import path::{Name1, Name2}` |
-| `proc.rs` | `[pub] proc name(params) [-> RetType] { body }` |
-| `types.rs` | Type references: path-based type names; shared `path_ident_parser` |
-| `composite.rs` | `composite Name { fields-and-items }` |
-| `actor.rs` | `actor { states }` with conditional/unconditional transitions |
-| `binding.rs` | `let name = const expr` or `let name = new Type(args)` |
-| `startup.rs` | `startup { block }` |
+| `program.rs` | Top-level `Program` (list of `ProgramItem`) |
+| `expr.rs` | Expressions with precedence climbing |
+| `stmt.rs` | Statements (`let`, `launch`, `fork`, `send`, blocks) |
+| `proc.rs` | Procedure definitions (`proc name(params) -> Ret { body }`) |
+| `composite.rs` | Composite type definitions (`composite Name { ... }`) |
+| `actor.rs` | Actor state machine definitions |
+| `binding.rs` | Top-level binding declarations (`let name = ...`) |
+| `route.rs` | Route definitions (`route name = "desc" { ... }`) |
+| `automation.rs` | Automation definitions (`automation name = "desc" { ... }`) |
+| `startup.rs` | Startup blocks (`startup { ... }`) |
+| `types.rs` | Type annotations |
+| `import.rs` | Import declarations (`import path::*` or `import path::{Name}`) |
+| `util.rs` | Shared parser utilities |
 
-### `semantic/resolution.rs` — Name Resolution
+#### 1.3 AST Types (`rail-core/src/ast.rs`, 801 lines)
+- Generic over span type `S` (defaults to `SimpleSpan`)
+- Arena-allocated: inner enum data is `&'bump` into arena; `Expr` handle is `Copy`-sized
+- Key types:
 
-Architecture follows rustc's approach:
+| Type | Purpose |
+|------|---------|
+| `Program<'bump>` | Root — list of `ProgramItem` |
+| `ProgramItem<'bump>` | Enum: `Automation`, `Binding`, `Composite`, `Import`, `Proc`, `Route`, `Startup` |
+| `Expr<'bump>` / `ExprKind<'bump>` | Expression handle + expr variant (14 variants) |
+| `Stmt<'bump>` | Statement: `Expr`, `Block`, `Binding`, `Launch`, `Fork`, `Send` |
+| `Block<'bump>` | Braced statement sequence |
+| `ProcDef<'bump>` | Procedure: name, params, return type, optional intrinsic, body |
+| `CompositeDef<'bump>` | Composite type: name, fields, items (proc + actor) |
+| `ActorDef<'bump>` | State machine: list of states with transitions |
+| `BindingDecl<'bump>` | Top-level `let` binding |
+| `RouteDef<'bump>` / `AutomationDef<'bump>` | Named action blocks |
+| `Ident<S>` | Interned name + span + NodeId |
+| `PathIdent<'bump>` | Qualified path (`foo::bar::Baz`) |
 
-**Two-phase resolution:**
-- **Phase 1**: Load all imported modules recursively. Parse each file, collect exports, store in `self.modules`. Detects circular imports via a `loading` HashSet.
-- **Phase 2**: Walk the AST top-down, resolve every name reference to its definition.
+#### 1.4 Name Resolution (`rail-core/src/semantic/`, split across 4 files)
 
-**Per-namespace scope stacks (Ribs):**
-- `type_ribs: Vec<Rib>` — type namespace (procs, composites, builtins)
-- `value_ribs: Vec<Rib>` — value namespace (bindings, params, composite fields)
-- `state_ribs: Vec<Rib>` — state namespace (actor state names)
+**Architecture** (from `resolution.rs:1-35`):
+- Follows rustc's approach: **two-phase resolution**
+  - Phase 1: Load all imported modules, collect their exports
+  - Phase 2: Walk AST top-down, resolve every name use
+- **Per-namespace ribs**: separate scope stacks for types, values, and state names
+  - `type_ribs`, `value_ribs`, `state_ribs` in `Resolver` struct
+  - A name in the type namespace (`Signal`) does not clash with values (`let signal`)
+- **Rib = a single scope**: every scope boundary (block, proc, composite, actor) pushes a new `Rib`
 
-A `Rib` is a single scope level: `HashMap<Spur, ResolvedDef>`. Name lookup walks from innermost to outermost, stopping at the first match. Shadowing is automatic.
+**Resolver** (`resolver.rs`, 918 lines):
+- Owns 3 rib stacks, module cache, resolution maps
+- Registers virtual modules (stdlib) via `register_virtual_module()`
+- Output: `HashMap<NodeId, ResolvedDef>` + `HashMap<NodeId, DefKind>` + `Vec<ResolutionError>`
+- Also generates slotmap-based `ProcId`, `BindingId`, `DefId` for typed definitions
 
-**`ResolvedDef`** — what a name resolves to:
+**ResolvedDef** (`resolution_error.rs:25-33`): enum with variants `Proc`, `Composite`, `Binding`, `Param`, `CompositeField`, `State`, `Builtin`
 
-```rust
-enum ResolvedDef {
-    Proc(NodeId),
-    Composite(NodeId),
-    Binding(NodeId),
-    Param(NodeId),
-    CompositeField(NodeId),
-    State(NodeId),
-    Builtin,
-}
+**ResolutionErrorKind** (`resolution_error.rs:46-57`): `UnresolvedName`, `CircularImport`, `ModuleNotFound`, `ParseError`, `PrivateImport`
+
+#### 1.5 Type Checker (`rail-core/src/semantic/type_check.rs` + `checker.rs`)
+- Walks AST after name resolution, checks type consistency
+- Produces `HirProgram` with types embedded inline (hash-consing interner for deduplication)
+- `ProcTable` and `BindingTable` as slotmap-based lookup tables
+- Registers foreign (stdlib) module proc signatures for intrinsic recognition
+- Reports `Vec<TypeError>`, each typed error variant
+
+#### 1.6 HIR (`rail-core/src/semantic/hir.rs`)
+
+```
+HirProgram
+├── proc_table: ProcTable (slotmap: ProcId → ProcData)
+├── binding_table: BindingTable (slotmap: BindingId → BindingData)
+└── startup_items: Vec<HirItem>
 ```
 
-**Output**: `HashMap<NodeId, ResolvedDef>` mapping every name-use `NodeId` to its definition. The type checker will later consume this.
+- **Owned**, recursive tree (not arena-allocated like AST)
+- Types embedded directly on each `HirExpr` node via the `ty: Ty<'tcx>` field
+- `HirExprKind` variants: `Lit`, `Path(DefKind, Spur)`, `Binary`, `Unary`, `If`, `Block`, `Call`, `MethodCall`, `Field`, `Paren`, `MakeComposite`
+- `HirStmt` variants: `Expr`, `Block`, `Binding`, `Launch`, `Fork`, `Send`
 
-**Module exports**: Composites are always exported. Only `pub proc` and all `let` bindings are exported. Imported names are partitioned by variant: procs/composites go into the type rib, bindings go into the value rib.
+**DefKind** (`ir.rs:45-56`): enum identifying what a resolved name refers to — `Proc(ProcId)`, `Binding(BindingId)`, `Composite(DefId)`, `Field(DefId)`, `Builtin`
 
-**Key types:**
-- `Resolver` — main pass struct with rib stacks, module cache, resolution map, error list
-- `ModuleData` — cached parsed program + its exports + export defs
-- `ResolutionError` / `ResolutionErrorKind` — error variants (UnresolvedName, CircularImport, ModuleNotFound, ParseError, PrivateImport)
-- `parse_file` — shared helper for reading and parsing `.rail` files from disk
+#### 1.7 MIR (`rail-core/src/optimizer/`)
 
-### `semantic/session.rs` — Compilation Orchestrator
+**Types** (`types.rs`):
+- `MirProgram` — full program: `HashMap<ProcId, Cfg>` for procs + optional startup `Cfg` + proc name map
+- `Cfg` — per-procedure control flow graph: entry `BlockId` + `SlotMap<BlockId, BasicBlock>` + return type
+- `BasicBlock` — linear sequence of `Instruction`s + a `Terminator`
+- `Instruction` — `dst: TempId` + `op: Op`
+- `Op` — `Binary`, `Unary`, `Call`, `MethodCall`, `Field`, `Copy`, `MakeComposite`, `Launch`, `Fork`, `Send`, `IntrinsicCall`
+- `Value` — `Const(Literal)` or `Temp(TempId, Ty)`
+- `Terminator` — `Return`, `Jump(BlockId)`, `Branch { cond, then, else }`
+- `TempId` / `BlockId` — key-generating newtypes
 
-`Session::compile(source_dir, arena)` — the top-level entry point:
+**Lowering** (`mir.rs`, 1492 lines):
+- `MirLower` — stateful lowering engine
+  - `locals` map: `Spur → TempId` for binding/param references
+  - `intrinsic_map`: `ProcId → ExrailIntrinsic` for recognized EXRAIL built-ins
+  - `binding_proxies`: top-level bindings get proxy `ProcId` CFGs
+- Diamond CFG pattern for if-expressions: `if cond { then } else { else }` → Branch block + then/else blocks + merge block
+- Pre-allocated result temps in merge blocks (no phi nodes)
+- Verification pass: `MirVerify` checks well-typedness of the CFG
 
-1. Parse `main.rail` from the source directory
-2. Run `Resolver::resolve()` (both phases)
-3. Convert resolution errors to strings
-4. Return `CompileOutput { program, modules, resolutions }`
+**Intrinsics** (`intrinsic.rs`, 542 lines):
+- `ExrailIntrinsic` enum: `Define(def)`, `Throw`, `Close`, `Toggle`, `Fwd`, `Rev`, `Speed`, `Red`, `Green`, `Amber`, `Set`, `Reset`, `Delay`, `Wait`
+- `ExrailDefinition` enum: `Turnout`, `ServoTurnout`, `PinTurnout`, `Sensor`, `Signal`, `Route`, `Roster`
+- `from_name(name: Spur)` — maps interned name to intrinsic variant
+- `lower(&self, args)` — produces one or more `Inst` values from call-site args
+- Validates argument ranges (e.g. speed ≤ u8::MAX)
 
-```rust
-pub struct CompileOutput<'bump> {
-    pub program: &'bump Program<'bump>,
-    pub modules: HashMap<PathBuf, ModuleData<'bump>>,
-    pub resolutions: HashMap<NodeId, ResolvedDef>,
-}
+**Optimization Passes** (`passes/`):
+
+| File | Pass | Description |
+|------|------|-------------|
+| `mod.rs` | Orchestrator | Top-level loop: intra-procedural → call graph → IP folding → branch elim → jump chain → re-run intra → program DCE, to fixpoint (max 10 iterations) |
+| `cfg.rs` | CFG utilities | Block manipulation helpers |
+| `fold.rs` | Constant folding | Fold binary/unary ops on const operands, fold `MakeComposite` of consts |
+| `dce.rs` | Dead code elimination | Remove unused temps and unreachable blocks |
+| `ip.rs` | Inter-procedural | Cross-procedure constant propagation, inline constant calls |
+| `visit.rs` | Visitor | CFG walker infrastructure |
+
+`CallGraph` (`passes/mod.rs`): `HashMap<ProcId, HashSet<ProcId>>` for calls + `called_by`, builds with Kahn's topological sort, reachability analysis via BFS.
+
+#### 1.8 EXRAIL Codegen (`rail-core/src/codegen/exrail/`)
+
+**IR types** (`ir.rs`, 340 lines):
+- `ExrailProgram` — top-level: `definitions`, `sequences`, `event_handlers`
+- `Definition` — layout declarations: `Turnout`, `Signal`, `ServoTurnout`, `PinTurnout`, `SignalH`, `DccSignal`, `ServoSignal`, `Route`, `Roster`, `Automation`
+- `Sequence` — `id: SequenceId` + optional `name` + `body: Vec<Inst>`
+- `EventHandler` — `trigger: EventTrigger` + `handler: SequenceId`
+- `EventTrigger` — `OnChange`, `OnButton`, `OnClose`, `OnThrow`, `OnActivate`, `OnDeactivate`, `OnRed`, `OnTime`, `OnClockTime`, `OnSensor`, `OnBitmap`
+- `Inst` — EXRAIL instructions (40+ variants covering turnout, loco, signal, output, sensor wait, timing, control flow, subroutine, task, power)
+- `IfCondition` — conditional expressions with composite `All`/`Any` combinators
+
+**Opcodes** (`mod.rs`): `Opcode` enum with 83 meaningful variants (0-82), `#[repr(u8)]`. Reserved padding variants 83-255 exist to fill the discriminant space.
+
+**Lowering** (`lower.rs`, 743 lines):
+- `MirToExrail` — stateful engine: maps CFG blocks to EXRAIL sequences/flattened instructions
+- Phase 1: Extract layout definitions from all procs + startup
+- Phase 2: Convert each proc CFG into an EXRAIL sequence
+- Phase 3: Convert startup CFG into a sequence
+- Flattens nested CFGs into linear instruction streams; if-expressions become IF blocks
+
+**Renderer** (`render.rs`, 326 lines):
+- `ExrailProgram::render()` → C++ header string (`myAutomation.h`)
+- Preamble: `#ifndef` / `#define` / `#include "EXRAIL2.h"`
+- Definition declarations, SEQUENCE blocks, event handlers
+- IF / ELSE / ENDIF nested blocks
+- Closing `#endif`
+
+**Verifier** (`verify.rs`, 469 lines):
+- 4-pass verification:
+  - Pass 1: Collect defined entities, detect duplicates
+  - Pass 2: Walk sequences — validate references, operand ranges, structure
+  - Pass 3: Walk event handlers — validate handler sequence references
+  - Pass 4: Check program size against bytecode limits (8KB, ~2730 instructions)
+
+#### 1.9 Global String Interner (`rail-core/src/interner.rs`)
+- Singleton `LazyLock<ThreadedRodeo>` from `lasso` 0.7.3
+- `intern(s: &str) -> Spur` — cheap copyable key
+- `resolve(spur: Spur) -> &str` — recover original string
+- Used throughout: AST identifiers, type names, proc names, error messages
+
+#### 1.10 Diagnostic Types (`rail-core/src/diagnostic.rs`)
+- `Diagnostic` — lightweight: `span: Range<usize>`, `message: String`, `notes: Vec<String>`
+- `From<ResolutionError>`, `From<TypeError>`, `From<LowerError>`, `From<LexError>` conversions
+- Bridges compiler errors to CLI rendering (ariadne)
+
+#### 1.11 Pretty Printer (`rail-core/src/pretty/`)
+- AST pretty-printing: `decl.rs` (declarations), `expr.rs` (expressions), `stmt.rs` (statements)
+- Used for debugging/testing AST structure
+
+#### 1.12 Standard Library (`rail-core/src/stdlib/`)
+Embedded `.rail` source files compiled as virtual modules:
+
+| File | Module Name | Purpose |
+|------|-------------|---------|
+| `stdlib/prelude.rail` | `prelude` | 12 intrinsic EXRAIL procs (`throw`, `close`, `toggle`, `fwd`, `rev`, `speed`, `red`, `green`, `amber`, `set`, `reset`, `delay`, `wait`) + 3 non-intrinsic |
+| `stdlib/turnout.rail` | `turnout` | Turnout composite type definition |
+| `stdlib/signal.rail` | `signal` | Signal composite type definition |
+| `stdlib/sensor.rail` | `sensor` | Sensor composite type definition |
+| `stdlib/loco.rail` | `loco` | Locomotive composite type definition |
+
+Each is embedded at compile time via `include_str!()` in `stdlib.rs` and referenced as `PRELUDE_SOURCE`, `TURNOUT_SOURCE`, etc.
+
+Integration in `Session::compile()`:
+1. Each stdlib source is parsed via `import_loader::parse_string()`
+2. Parsed programs are registered as virtual modules on the `Resolver`
+3. Type checker registers them as foreign modules (twice for prelude: once before composite methods, once after, so free-function intrinsics take priority over composite methods with the same name)
+
+#### 1.13 Unit (`rail-core/src/unit.rs`)
+- Placeholder module for runtime representation of Rail's `Unit` type (equivalent to Rust's `()`)
+- Currently just documentation — type checker handles `Unit` internally
+
+---
+
+### 2. `railc` — CLI Binary (`railc/src/`, 3 source files)
+
+| File | Purpose |
+|------|---------|
+| `main.rs` | Entrypoint: parse args, call `Session::compile()`, handle output/errors |
+| `lib.rs` | Re-exports (currently minimal, placeholder) |
+| `render.rs` | Converts `Diagnostic` → `ariadne::Report` for terminal output |
+
+Usage: `railc <source-file>`
+
+Flow:
+1. Parse args, determine source directory (parent of source file)
+2. Create `bumpalo::Bump` arena + `Session`
+3. Call `session.compile(&source_dir, &arena)`
+4. On success: print summary (`N procedures, M resolutions, K MIR blocks, L EXRAIL sequences`)
+5. On error: convert `CompileError` to diagnostics, render via `render::render_diagnostics()` (ariadne error reports to stderr)
+
+---
+
+### 3. `recode` Module — In-Progress Semantic Rewrite
+
+`rail-core/src/recode/` (12 files) is an **in-progress rewrite** of the semantic analysis layer (name resolution + type checking). It co-exists alongside the current `semantic/` module.
+
+| File | Purpose |
+|------|---------|
+| `mod.rs` | Module exports |
+| `env.rs` | `Env` — build environment, walks directories, parses modules, runs resolution pipeline |
+| `ctx.rs` | `ModuleCtx` — per-module type checking context wraps store + modules + namespace + binds |
+| `store.rs` | `DefStore` — definition storage for types, procs, composites, bindings |
+| `ty.rs` | `Ty` type enum, `ProcDef`, `CompDef`, `BindDef`, `Param`, `Field` definitions (using `SmolVec`) |
+| `namespace.rs` | `Namespace` — module-level name registry, import resolution |
+| `module_tree.rs` | `ModuleId`, `ModuleKind` (File/Folder), file-level module representation |
+| `resolve.rs` | `Resolve` — name resolution using the new `RibStack` infrastructure |
+| `rib.rs` | `Rib<T>` / `RibStack<T>` — scope stacks (same pattern as current semantic but simplified) |
+| `id_vec.rs` | `Id<T>` / `IdVec<T>` — typed index-based storage |
+| `hir.rs` | HIR types (currently skeleton — 8 lines) |
+| `typechecker.rs` | Type checker (wip) |
+
+Key differences from current `semantic/`:
+- Simpler type system (uses SmolVec instead of Vec where possible)
+- Different store pattern (centralized `DefStore` with typed IDs)
+- File-per-module approach (walks directory tree instead of single-file + imports)
+
+---
+
+## External Dependencies Architecture
+
+```
+railc
+ ├── rail-core (path dependency)
+ ├── ariadne 0.4       →  CLI error rendering
+ └── bumpalo 3         →  arena allocation
+
+rail-core
+ ├── logos 0.16.1      →  lexer generation
+ ├── chumsky 0.13.0    →  parser combinators (features: pratt, either)
+ ├── lasso 0.7.3       →  string interning (features: multi-threaded)
+ ├── bumpalo 3.20.3    →  arena allocation (features: collections)
+ ├── either 1.16.0     →  Either type
+ ├── slotmap 1.1.1     →  key-generating maps (ProcId, BindingId, BlockId, etc.)
+ ├── smolvec 1.0.0     →  small-vector optimization (used in recode)
+ └── ariadne 0.6.0     →  span types (SimpleSpan), unused for rendering in core
 ```
 
-The session is deliberately stateless — it's essentially a namespace for the compile function.
+---
 
-### `pretty.rs` — AST Pretty Printer
+## Module Dependency Graph (within rail-core)
 
-Implements a `DisplayWith` trait (analogous to `Display` but with a `PrettyCtx` for indentation). A wrapper `Ast<'a, 'bump>(&'a Program<'bump>)` implements `Display` for convenient printing.
-
-```rust
-pub trait DisplayWith {
-    type Ctx;
-    fn fmt_with(&self, f: &mut fmt::Formatter<'_>, ctx: &mut Self::Ctx) -> fmt::Result;
-}
+```
+lib.rs (root)
+ ├── lexer.rs          — no dependencies on other rail-core modules
+ ├── parser/           — depends on: lexer (Token type), ast (types), interner
+ ├── ast.rs            — depends on: interner (Spur), parser (NodeId)
+ ├── interner.rs       — standalone (lasso singleton)
+ ├── semantic/         — depends on: ast, parser, interner, diagnostic
+ │   ├── session.rs    — orchestrates: resolver, type_check, optimizer, codegen
+ │   ├── resolver.rs   — depends on: ast, parser, interner, scope (ribs)
+ │   ├── type_check.rs — depends on: ast, semantic/ir, semantic/hir
+ │   ├── checker.rs    — type checker implementation
+ │   ├── hir.rs        — HIR types (owns ProcTable, BindingTable)
+ │   ├── ir.rs         — DefKind, ProcData, BindingData, ProcTable, BindingTable
+ │   ├── scope.rs      — Rib type for name resolution
+ │   ├── import_loader — file I/O + parsing for imports
+ │   └── resolution.rs — re-exports Resolver, ResolvedDef, ResolutionError
+ ├── optimizer/        — depends on: ast (BinaryOp, Literal), semantic/ir (ProcId), codegen (Inst)
+ │   ├── mir.rs        — MirLower + MirVerify
+ │   ├── types.rs      — MirProgram, Cfg, BasicBlock, Op, Value, Terminator
+ │   ├── intrinsic.rs  — ExrailIntrinsic → codegen::exrail::Inst
+ │   └── passes/       — mod.rs + cfg/fold/dce/ip/visit — depends on: optimizer/types, optimizer/mir
+ ├── codegen/          — depends on: optimizer (MirProgram, intrinsic types)
+ │   └── exrail/
+ │       ├── ir.rs     — ExrailProgram, Inst, Definition, Sequence, etc.
+ │       ├── lower.rs  — MirToExrail lowering engine
+ │       ├── render.rs — ExrailProgram::render() → C++ string
+ │       ├── verify.rs — ExrailProgram verification (4 passes)
+ │       └── tests.rs  — 1514 lines of tests
+ ├── diagnostic.rs     — depends on: resolution_error, type_check error, lower error types
+ ├── pretty/           — depends on: ast
+ ├── stdlib.rs         — standalone (include_str! wrappers)
+ ├── stdlib/prelude.rail — embedded Rail sources (independent)
+ └── unit.rs           — standalone placeholder
 ```
 
-`PrettyCtx` tracks indentation level and provides `nest()` for scope-based indentation.
-
-### `unit.rs` — Placeholder
-
-Empty file (2 blank lines). Likely reserved for a future unit/type representation.
-
-## railc — CLI Crate
-
-Currently a **stub** (`railc/src/lib.rs` contains a placeholder `add` function and a trivial test). Not yet wired to `rail-core`. Will eventually be the CLI binary that calls `Session::compile()` and produces output.
+---
 
 ## Key Design Decisions
 
-| Decision | Rationale | Code Location |
-|----------|-----------|---------------|
-| **Arena allocation** (bumpalo) | Zero-cost allocation, no individual deallocation, entire AST freed at once | `ast.rs` patterns, `ParseState.arena` |
-| **NodeId assigned during parsing** | Later passes build side-tables (resolution maps, type annotations) without mutating the AST | `parser/mod.rs:NodeIdGen` |
-| **Expr as Copy handle** | Thread expression references without allocations; follows rustc pattern | `ast.rs:49-53` |
-| **Cell<u32> over Arc<AtomicU32> for IDs** | Parsing is single-threaded; Cell is Clone and cheaper | `parser/mod.rs:66-68` |
-| **Postfix variants deferred from name resolution** | Field access, method calls, and function calls resolved during type checking with receiver type knowledge | `ast.rs:91-108`, `resolution.rs:544-576` |
-| **Per-namespace ribs** | Types, values, and state names are separate namespaces — no clashes | `resolution.rs:132-137` |
-| **Two-phase name resolution** | Phase 1 loads modules, phase 2 resolves — circular import detection and module caching | `resolution.rs:152-179` |
-| **Global string interner** | Simpler than threading through all passes; lifetime is process-wide | `interner.rs` |
-| **AST generic over span type** | Downstream passes can swap in richer span types (e.g., for diagnostics) | `ast.rs` type signatures |
-| **chumsky parser combinators** | Recursive descent with ergonomic combinators, Pratt support, and custom state | All `parser/*.rs` files |
-| **logos lexer** | Zero-allocation, token attributes on enum, automatic regex generation | `lexer.rs` |
-
-## Grammar Overview (EBNF)
-
-```
-program          = { item } ;
-item             = proc_def | composite_def | import_decl | binding_decl | startup_block ;
-
-proc_def         = ["pub"] "proc" ident "(" [param { "," param }] ")" ["->" type] block ;
-param            = ident ":" type ;
-
-composite_def    = "composite" ident "{" { composite_field | composite_item } "}" ;
-composite_field  = ident ":" type ;
-composite_item   = proc_def | actor_def ;
-
-actor_def        = "actor" "{" { state_entry } "}" ;
-state_entry      = ["start"] "state" ident (uncond_trans | { cond_trans }) ;
-uncond_trans     = "=>" ident ["do" expr] ;
-cond_trans       = "on" expr "=>" ident ["do" expr] ;
-
-import_decl      = "import" path_ident ["::" "{" ident { "," ident } "}"] ;
-binding_decl     = "let" ident "=" ("const" expr | init_expr) ;
-startup_block    = "startup" block ;
-
-block            = "{" { stmt } "}" ;
-stmt             = "let" ident "=" expr ";" | block | expr ";" ;
-
-expr             = unary_expr { binary_op unary_expr } ;
-unary_expr       = {"not" | "-"} postfix_expr ;
-postfix_expr     = atom { "." ident ["(" [expr { "," expr }] ")"] | "(" [expr { "," expr }] ")" } ;
-atom             = literal | path_ident | "(" expr ")" | block ;
-
-literal          = int_literal | "true" | "false" ;
-path_ident       = ident {"::" ident} ;
-type             = path_ident ;
-
-init_expr        = "new" type "(" [expr { "," expr }] ")" | "new" type "{" field_init { "," field_init } "}" ;
-field_init       = ident ":" (ident | init_expr) ;
-```
-
-## Dependency Relationships
-
-```
-railc (lib.rs) ──[not yet wired]──┐
-                                   │
-rail-core (lib.rs) ────────────────┤
-  ├── interner.rs                  │
-  │     └── lasso (Spur)           │
-  ├── lexer.rs                     │
-  │     ├── logos                  │
-  │     └── chumsky (Stream)       │
-  ├── ast.rs                       │
-  │     └── bumpalo                │
-  ├── parser/                      │
-  │     ├── chumsky (combinators)  │
-  │     ├── bumpalo                │
-  │     └── lasso (Spur)           │
-  ├── semantic/                    │
-  │     ├── resolution.rs          │
-  │     │   ├── chumsky (Parser)   │
-  │     │   ├── bumpalo            │
-  │     │   ├── lasso (Spur)       │
-  │     │   └── [parser/*.rs]      │
-  │     └── session.rs             │
-  │         └── resolution.rs      │
-  ├── pretty.rs                    │
-  │     └── [ast.rs + interner]    │
-  └── unit.rs (empty)              │
-```
-
-## Future Architecture (Planned)
-
-The module structure at `semantic/session.rs:4-8` describes the intended full pipeline:
-
-```
-parse → resolve → type-check → monomorphize → codegen
-```
-
-Currently only **parse** and **resolve** are implemented. The `ResolvedDef` enum and `CompileOutput::resolutions` map are designed to be consumed by a future type checker pass.
-
-The eventual target output is **EXRAIL** (the scripting language for DCC-EX CommandStation model railroad controllers).
+| # | Decision | Detail |
+|---|----------|--------|
+| D-01 | **Eager evaluation** | Correct default for imperative DSL with effects (model railroad control) |
+| D-02 | **Three namespaces** | Type / value / state — rustc-style rib stacks, separate scope stacks per namespace |
+| D-03 | **Arena allocation** | `bumpalo` — no individual deallocation, all AST nodes freed at once after compilation |
+| D-04 | **Two-phase name resolution** | Phase 1 loads modules + exports; Phase 2 resolves names against rib stacks |
+| D-05 | **Spans on all nodes** | Every AST/HIR/error node carries source location |
+| D-06 | **Multi-error pipeline** | Collects ALL errors per stage, does not abort on first error |
+| D-07 | **NodeId via Cell<u32>** | Cheaper than AtomicU32, safe because parsing is single-threaded |
+| D-08 | **Pre-allocated result temps** | If-expression CFG uses merge blocks with pre-allocated temps (no phi nodes) |
+| D-09 | **Intrinsic annotation** | `#[intrinsic(Name)]` on proc defs maps to EXRAIL built-in operations |
+| D-10 | **Fixpoint optimization** | Runs intra/inter-procedural passes until no change (max 10 outer iterations) |
+| D-11 | **Stdlib as virtual modules** | Standard library is embedded `.rail` source, parsed and registered as modules |

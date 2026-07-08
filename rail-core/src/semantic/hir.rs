@@ -8,7 +8,7 @@ use chumsky::span::SimpleSpan;
 use lasso::Spur;
 
 use crate::ast::{BinaryOp, Literal, UnaryOp};
-use crate::semantic::ir::{BindingTable, DefKind, ProcTable};
+use crate::semantic::ir::{BindingTable, DefKind, ProcId, ProcTable};
 use crate::semantic::type_check::Ty;
 
 /// The HIR program — fully owned output of the type-checking pass.
@@ -58,6 +58,31 @@ pub enum HirStmt<'tcx> {
         /// Source span of the binding.
         span: SimpleSpan,
     },
+    /// A `launch proc(args)` statement — spawns a proc as a concurrent task.
+    Launch {
+        /// The callee expression.
+        callee: HirExpr<'tcx>,
+        /// The argument expressions.
+        args: Vec<HirExpr<'tcx>>,
+    },
+    /// A `fork callee(args)` statement — spawns a proc/route/automation
+    /// as a concurrent task sharing the current loco.
+    Fork {
+        /// The callee expression.
+        callee: HirExpr<'tcx>,
+        /// The argument expressions.
+        args: Vec<HirExpr<'tcx>>,
+    },
+    /// A `send loco callee(args)` statement — spawns a proc/route/automation
+    /// with a specific loco.
+    Send {
+        /// The loco expression.
+        loco: HirExpr<'tcx>,
+        /// The callee expression.
+        callee: HirExpr<'tcx>,
+        /// The argument expressions.
+        args: Vec<HirExpr<'tcx>>,
+    },
 }
 
 /// A single HIR expression with its type embedded directly.
@@ -104,6 +129,8 @@ pub enum HirExprKind<'tcx> {
     MethodCall {
         callee: Box<HirExpr<'tcx>>,
         method: Spur,
+        /// The [`ProcId`] of the resolved method procedure.
+        method_id: ProcId,
         args: Vec<HirExpr<'tcx>>,
     },
     /// A field access.

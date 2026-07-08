@@ -15,8 +15,10 @@
 ## Phase 12 — TOML config + auto pin allocator     ✅ done
 ## Phase 13 — Full codebase refactor               ✅ done
 ## Phase 14 — Improve diagnostic quality           ✅ done
-## Phase 15 — Stabilize MIR (Spec + Display Impls) ✅ done
-## Phase 16 — Intrinsic system (@intrinsic + IntrinsicKind) ✅ done
-## Phase 17 — Fill test coverage gaps              ✅ done
-## Phase 18 — Testing infrastructure               ✅ done
-## Phase 19 — Fix deep test coverage gaps          ✅ done
+## Phase 15 — EXRAIL language research & documentation  ✅ done
+## Phase 16 — EXRAIL IR types, renderer, and verifier  ✅ done
+## Phase 17 — MIR→EXRAIL lowering (intrinsics, CFG flattening)  ✅ done
+## Phase 18 — Intrinsic Emission Wiring            ✅ done
+## Phase 19 — E2E Compilation Tests from Real EXRAIL Examples  ✅ done
+## Phase 20 — MVP EXRAIL Code Generator              ✅ done
+## Phase 21 — DeviceDef Builtin System                ✅ done

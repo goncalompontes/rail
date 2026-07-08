@@ -45,7 +45,10 @@ impl Cfg<'_> {
         let mut changed = false;
         for block in self.blocks.values_mut() {
             for instr in &mut block.instructions {
-                if let Op::Call { callee, .. } = &instr.op
+                if let Op::Call { callee, .. }
+                    | Op::Launch { callee, .. }
+                    | Op::Fork { callee, .. }
+                    | Op::Send { callee, .. } = &instr.op
                     && let Some(Some(result)) = const_results.get(callee)
                 {
                     instr.op = Op::Copy(Value::Const(result.clone()));

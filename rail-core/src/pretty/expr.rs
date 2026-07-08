@@ -47,6 +47,7 @@ impl DisplayWith for Literal {
                 let s = resolve(*spur);
                 write!(f, "\"{s}\"")
             }
+            Literal::Char(c) => write!(f, "'{c}'"),
             Literal::Unit => f.write_str("Unit"),
         }
     }
@@ -106,7 +107,7 @@ impl<S> DisplayWith for Expr<'_, S> {
                 f.write_str(")")
             }
             ExprKind::MethodCall {
-                callee,
+                proc: callee,
                 method,
                 args,
             } => {

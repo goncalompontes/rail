@@ -5,10 +5,12 @@ use crate::{
     lexer::Token,
 };
 
+use super::automation::automation_def_parser;
 use super::binding::binding_decl_parser;
 use super::composite::composite_def_parser;
 use super::import::import_parser;
 use super::proc::proc_def_parser;
+use super::route::route_def_parser;
 use super::startup::startup_parser;
 use super::{BoxedParser, Extra, MapExtra};
 
@@ -24,14 +26,16 @@ where
     'bump: 'tok,
 {
     choice((
-        proc_def_parser(expr_parser.clone()).map(ProgramItem::Proc),
+        automation_def_parser(expr_parser.clone()).map(ProgramItem::Automation),
+        binding_decl_parser(expr_parser.clone()).map(ProgramItem::Binding),
         composite_def_parser(expr_parser.clone()).map(ProgramItem::Composite),
         import_parser().map_with(
             |import, e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
                 ProgramItem::Import(e.state().arena.alloc(import))
             },
         ),
-        binding_decl_parser(expr_parser.clone()).map(ProgramItem::Binding),
+        proc_def_parser(expr_parser.clone()).map(ProgramItem::Proc),
+        route_def_parser(expr_parser.clone()).map(ProgramItem::Route),
         startup_parser(expr_parser).map(ProgramItem::Startup),
     ))
     .boxed()
@@ -154,36 +158,6 @@ mod tests {
         parse_err("proc foo()");
     }
 
-    #[test]
-    fn proc_intrinsic_annotated() {
-        parse_ok(r#"@intrinsic("pin_on") pub proc foo(x: Int) { }"#);
-    }
-
-    #[test]
-    fn proc_intrinsic_no_params() {
-        parse_ok(r#"@intrinsic("loco_stop") proc stop() { }"#);
-    }
-
-    #[test]
-    fn proc_intrinsic_no_pub() {
-        parse_ok(r#"@intrinsic("wait") proc wait(ms: Int) { }"#);
-    }
-
-    #[test]
-    fn proc_intrinsic_typed_query() {
-        parse_ok(r#"@intrinsic("sensor_active") proc active(x: Int) -> Bool { true; }"#);
-    }
-
-    #[test]
-    fn proc_intrinsic_empty_name() {
-        parse_ok(r#"@intrinsic("") proc foo() { }"#);
-    }
-
-    #[test]
-    fn proc_without_intrinsic() {
-        parse_ok("proc foo(x: Int, y: Bool) { }");
-    }
-
     // ── Composite ────────────────────────────────────────
 
     #[test]
@@ -298,6 +272,45 @@ mod tests {
     fn startup_with_body() {
         let source = "startup { 42; true; }";
         parse_ok(source);
+    }
+
+    // ── Route ────────────────────────────────────────────
+
+    #[test]
+    fn route_empty_body() {
+        parse_ok(r#"route r = "test" { }"#);
+    }
+
+    #[test]
+    fn route_with_body() {
+        parse_ok(r#"route r = "test" { 42; true; }"#);
+    }
+
+    #[test]
+    fn route_missing_equals() {
+        parse_err(r#"route "test" { }"#);
+    }
+
+    #[test]
+    fn route_missing_body() {
+        parse_err(r#"route r = "test""#);
+    }
+
+    // ── Automation ───────────────────────────────────────
+
+    #[test]
+    fn automation_empty_body() {
+        parse_ok(r#"automation a = "test" { }"#);
+    }
+
+    #[test]
+    fn automation_with_body() {
+        parse_ok(r#"automation a = "test" { 42; true; }"#);
+    }
+
+    #[test]
+    fn automation_missing_body() {
+        parse_err(r#"automation a = "test""#);
     }
 
     // ── Full program ─────────────────────────────────────

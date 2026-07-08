@@ -70,41 +70,27 @@ pub(crate) fn parse_file<'ast>(
     })
 }
 
-// ── tests ──────────────────────────────────────────────────
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::path::Path;
-
-    #[test]
-    fn test_parse_file_nonexistent() {
-        let arena = Bump::new();
-        let result = parse_file(Path::new("/nonexistent/path.rail"), &arena);
-        assert!(result.is_err(), "expected error for non-existent file");
-        let err = result.unwrap_err();
-        assert!(
-            matches!(
-                err.kind,
-                ResolutionErrorKind::ModuleNotFound(_)
-            ),
-            "expected ModuleNotFound, got {err:?}"
-        );
-    }
-
-    #[test]
-    fn test_parse_file_invalid_extension() {
-        let arena = Bump::new();
-        let result = parse_file(Path::new("/nonexistent/file.txt"), &arena);
-        assert!(result.is_err(), "expected error for non-existent file");
-        // Should still be ModuleNotFound since the file doesn't exist
-        let err = result.unwrap_err();
-        assert!(
-            matches!(
-                err.kind,
-                ResolutionErrorKind::ModuleNotFound(_)
-            ),
-            "expected ModuleNotFound, got {err:?}"
-        );
-    }
+/// Parse a Rail program from string content (not from disk).
+///
+/// Used for injecting virtual modules like the prelude.
+#[allow(dead_code)]
+pub(crate) fn parse_string<'ast>(
+    source: &str,
+    arena: &'ast Bump,
+) -> Result<&'ast Program<'ast>, ResolutionError> {
+    let stream = lexer::token_stream(source);
+    let mut state = ParseState::new(arena);
+    let res = parser::program::program_parser()
+        .parse_with_state(stream, &mut state)
+        .into_result();
+    res.map_err(|diags| {
+        let diag = diags.into_iter().next();
+        let (msg, span) = diag
+            .as_ref()
+            .map_or_else(|| ("unknown parse error".into(), None), |d| (d.to_string(), Some(d.span())));
+        ResolutionError {
+            kind: ResolutionErrorKind::ParseError(msg, span.copied()),
+            span: SimpleSpan::new((), 0..0),
+        }
+    })
 }

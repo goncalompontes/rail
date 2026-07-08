@@ -1,423 +1,550 @@
 # Coding Conventions
 
-> Derived from source files, Cargo.toml, and `.mise.toml`.
+## Rust Version & Toolchain
 
-## Rust Edition & Toolchain
+- **Edition**: 2024 (defined in workspace `Cargo.toml`)
+- **Channel**: `nightly` (pinned in `rust-toolchain.toml`)
+- **Components**: `rustfmt`, `clippy` required
+- **Resolver**: v3 (workspace `Cargo.toml`)
 
-| Property | Value | Source |
-|----------|-------|--------|
-| Edition | `2024` | `rail-core/Cargo.toml:4`, `railc/Cargo.toml:4` |
-| Toolchain | `nightly` (via mise) | `.mise.toml:2` |
-| No rust-toolchain.toml | Not present | Glob found none |
+## Lint Configuration
 
-## Build System
+### Crate-level (`rail-core/src/lib.rs`)
 
-- **Workspace root**: `Cargo.toml` with members `["rail-core", "railc"]`
-- **No rustfmt config**: No `.rustfmt.toml` at any level in the project
-- **No clippy config**: No `clippy.toml` at any level in the project
-- **No `.editorconfig`**: Not present
+```rust
+// Enable pedantic clippy lints for high code quality
+#![warn(clippy::pedantic)]
+// Suppress lints that are too noisy for compiler code
+#![allow(
+    clippy::too_many_lines,          // compiler functions are inherently long
+    clippy::module_name_repetitions, // rail-core naming is fine
+    clippy::similar_names,           // overly strict for short variables
+    clippy::cast_possible_truncation, // necessary for usize→u32 conversions
+    clippy::cast_sign_loss,          // necessary for some conversions
+    clippy::cast_precision_loss,     // necessary for int→float conversions
+)]
+```
+Source: `rail-core/src/lib.rs:25-35`
 
-## Dependency Style
+### File-level suppressions
 
-Dependencies use exact semver versions with optional features enabled inline:
+Used sparingly for domain-specific lints:
 
-```toml
-# rail-core/Cargo.toml:7-15
-lasso = { version = "0.7.3", features = ["multi-threaded"] }
-logos = "0.16.1"
-chumsky = { version = "0.13.0", features = ["pratt", "either"] }
-bumpalo = { version = "3.20.3", features = ["collections"] }
+```rust
+// codegen/exrail/lower.rs
+#![allow(
+    clippy::collapsible_if,
+    clippy::collapsible_match,
+    clippy::single_match
+)]
 ```
 
-Dev-dependencies are co-located (no `[dev-dependencies]` section found yet).
+```rust
+// recode/env.rs
+#[allow(clippy::missing_errors_doc)]
+```
+Source: `rail-core/src/codegen/exrail/lower.rs:7-11`, `rail-core/src/recode/env.rs:36`
 
-## Naming Conventions
+## Naming Patterns
 
 | Category | Convention | Example | Source |
 |----------|-----------|---------|--------|
-| Types / structs / enums | `PascalCase` | `Ident`, `ExprKind`, `ParseState`, `NodeId` | `ast.rs:29`, `parser/mod.rs:58` |
-| Enum variants | `PascalCase` | `ExprKind::Lit`, `Token::LeftBrace`, `Stmt::Binding` | `ast.rs:82`, `lexer.rs:16` |
-| Functions | `snake_case` | `intern()`, `resolve()`, `lex()`, `lex_to_vec()` | `interner.rs:6`, `lexer.rs:128` |
-| Public functions | `snake_case` | `lex_to_vec()`, `token_stream()`, `program_parser()` | `lexer.rs:135`, `program.rs:51` |
-| Module-level functions | `snake_case` with `_parser` suffix for sub-parsers | `literal_parser()`, `ident_parser()`, `block_parser()` | `expr.rs:25`, `stmt.rs:19` |
-| Fields | `snake_case` | `pub name: Spur`, `pub span: S`, `id_gen: NodeIdGen` | `ast.rs:30-32`, `parser/mod.rs:91` |
-| Constants / statics | `SCREAMING_SNAKE_CASE` | `static INTERNER: LazyLock<ThreadedRodeo<Spur>>` | `interner.rs:4` |
-| Type aliases | `PascalCase` | `pub type Span`, `pub type Error`, `pub type Extra`, `pub type BoxedParser` | `lexer.rs:11`, `parser/mod.rs:27` |
-| Lifetimes | single lowercase letter | `'bump`, `'src`, `'tok` | `ast.rs:49`, `lexer.rs:128` |
-| Generic type params | single uppercase letter | `S` (span), `I` (input), `P` (parser) | `ast.rs:29`, `expr.rs:25` |
+| Crates | kebab-case | `rail-core`, `railc` | `Cargo.toml` |
+| Modules | snake_case | `pub mod lexer;` | `lib.rs:46` |
+| Sub-module dirs | snake_case | `pub mod passes;` | `optimizer/mod.rs:8` |
+| Structs | PascalCase | `NodeIdGen`, `ParseState` | `parser/mod.rs` |
+| Enums | PascalCase | `Token`, `ExprKind`, `Op` | `lexer.rs:16`, `ast.rs:85`, `optimizer/mir.rs` |
+| Enum variants | PascalCase | `Token::Let`, `Op::Binary` | `lexer.rs`, `optimizer/mir.rs` |
+| Functions | snake_case | `lex()`, `intern()`, `resolve()` | `lexer.rs:175`, `interner.rs:17,26` |
+| Methods | snake_case | `compile()`, `resolve()`, `check_program()` | `session.rs`, `resolver.rs`, `checker.rs` |
+| Constants | UPPER_SNAKE_CASE | `MAX_ITERATIONS`, `VPIN_MAX` | `passes/mod.rs:178`, `verify.rs:27` |
+| Type aliases | PascalCase | `Ty<'tcx>`, `Span`, `Diagnostics` | `type_builder.rs`, `lexer.rs:11`, `env.rs:26` |
+| Error types | PascalCase + Error suffix | `LexError`, `TypeError`, `LowerError` | Various |
+| Test helpers | snake_case | `parse_ok()`, `parse_err()` | `parser/program.rs:83,97` |
+| Lifetime params | `'bump`, `'tcx`, `'src`, `'tok`, `'prog` | distinct per phase | Various |
+| Error kind inner enums | PascalCase + Kind suffix | `LexErrorKind`, `TypeErrorKind`, `ResolutionErrorKind` | Various |
 
-### File and Directory Naming
+### Consistent enum pattern for errors
 
-- Source files use `snake_case.rs`: `ast.rs`, `lexer.rs`, `interner.rs`, `pretty.rs`
-- Directory modules use `mod.rs` inside `snake_case/` directories: `parser/mod.rs`, `semantic/mod.rs`
-- Sub-directories: `parser/`, `semantic/`
-
-## Module Organization
-
-### Crate Structure
-
-```
-rail-core/           # Library crate
-  src/
-    lib.rs           # Top-level: declares public modules
-    ast.rs           # AST type definitions
-    interner.rs      # Global string interner
-    lexer.rs         # Token definitions + lexing functions
-    parser/          # Parser combinator sub-modules
-      mod.rs         # ParseState, NodeId, type aliases
-      actor.rs       # Actor definition parser
-      binding.rs     # Binding declaration parser
-      composite.rs   # Composite definition parser
-      expr.rs        # Expression and identifier parsers
-      import.rs      # Import declaration parser
-      proc.rs        # Procedure definition parser
-      program.rs     # Top-level program parser
-      startup.rs     # Startup block parser
-      stmt.rs        # Block and statement parsers
-      types.rs       # Type and path identifier parsers
-    pretty.rs        # AST pretty-printer (DisplayWith trait)
-    semantic/
-      mod.rs         # Public module declarations
-      resolution.rs  # Name resolution (Resolver, Rib)
-      session.rs     # Compilation session orchestrator
-    unit.rs          # Empty placeholder
-
-railc/               # Binary crate
-  src/
-    lib.rs           # Single function + tests (placeholder)
-```
-
-### Module Declaration Pattern
-
-Modules are declared in `lib.rs` (or the parent `mod.rs`) and defined in separate files — no inline module bodies:
+Errors are split into a `Kind` inner enum and a wrapper struct:
 
 ```rust
-// lib.rs:1-7
-pub mod ast;
-pub mod interner;
-pub mod lexer;
-pub mod parser;
-pub mod pretty;
-pub mod semantic;
-pub mod unit;
-```
-
-### Sub-module Pattern
-
-Parser sub-modules are `pub(super)` — only accessible within the `parser` module:
-
-```rust
-// parser/mod.rs:40-50
-pub mod expr;
-pub mod stmt;
-pub mod actor;
-pub mod binding;
-pub mod composite;
-pub mod import;
-pub mod proc;
-pub mod program;
-pub mod startup;
-pub mod types;
-```
-
-## Import Style
-
-Imports are grouped with blank lines between: (1) standard library, (2) external crates, (3) crate-internal.
-
-```rust
-// resolution.rs:23-29
-use std::{
-    collections::{HashMap, HashSet},
-    fs::File,
-    io::Read,
-    path::{Path, PathBuf},
-};
-
-use bumpalo::Bump;
-use chumsky::{Parser, span::SimpleSpan};
-use lasso::Spur;
-
-use crate::{
-    ast::*,
-    interner,
-    lexer,
-    parser::{self, NodeId, ParseState},
-};
-```
-
-- Asterisk (`*`) imports are used for `crate::ast::*` in parser and resolution code
-- Otherwise, explicit imports are preferred
-- `super::` used for intra-module imports (`use super::{BoxedParser, Extra, MapExtra}`)
-
-## Error Handling Pattern
-
-The project does **not** use `thiserror` or `anyhow` (not listed in dependencies). Instead, custom error enums with a `kind` field are used:
-
-```rust
-// resolution.rs:76-92
+// ResolutionError wraps ResolutionErrorKind
 pub struct ResolutionError {
     pub kind: ResolutionErrorKind,
+    pub span: SimpleSpan,
 }
 
-#[derive(Debug)]
 pub enum ResolutionErrorKind {
     UnresolvedName(Spur),
     CircularImport(PathBuf),
-    ModuleNotFound(PathBuf),
-    ParseError(String),
-    PrivateImport(Spur),
+    // ...
+}
+
+impl fmt::Display for ResolutionError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match &self.kind { /* ... */ }
+    }
 }
 ```
+Source: `rail-core/src/semantic/resolution_error.rs:40-97`
 
-- Function results propagate with `Result<T, E>`, never `unwrap()` in production code
-- `?` operator is used for propagation (see `resolution.rs:677`, `session.rs:76`)
-- Errors are collected in `Vec` during passes, then checked at the end (resolution.rs pattern):
-  ```rust
-  // session.rs:92-114
-  if !errors.is_empty() {
-      let msg = errors.into_iter().map(|e| /* format */).join("\n");
-      return Err(CompileError { message: msg });
-  }
-  ```
-- `std::mem::take()` is used to move results out of `&mut self`:
-  ```rust
-  // resolution.rs:174-178
-  (std::mem::take(&mut self.resolutions), std::mem::take(&mut self.modules), std::mem::take(&mut self.errors))
-  ```
-- No `panic!` in library code — only `expect()` in test code
+## Module Organization
 
-## Code Patterns
+### Crate root (`lib.rs`)
 
-### Arena Allocation (bumpalo)
+- Module-level doc comment (`//!`) describing the pipeline (7 stages)
+- Clippy attributes at the top
+- `pub mod` declarations with one-line doc comments
+- No `pub use` re-exports — modules accessed by path
+- Source: `rail-core/src/lib.rs:1-58`
 
-All AST nodes are arena-allocated via `bumpalo::Bump`. Types use `&'bump` references:
+### Sub-module pattern
+
+Each sub-module follows the pattern:
+- `mod.rs` declares sub-modules with `pub mod`
+- Individual concerns in separate files under the same directory
+- Files import each other via `super::`
+
+```
+semantic/
+├── mod.rs          # re-exports from sub-modules
+├── checker.rs      # TypeChecker struct
+├── error.rs        # TypeError, TypeErrorKind
+├── hir.rs          # HIR types
+├── ir.rs           # ProcTable, BindingTable
+├── resolution.rs   # name resolution
+├── resolution_error.rs # ResolutionError
+├── session.rs      # Session orchestrator
+├── type_builder.rs # Ty, TyKind, TypeInterner
+└── type_check.rs   # re-export shim
+```
+Source: `rail-core/src/semantic/mod.rs` (re-exports from `checker`, `type_builder`, `error`)
+
+### re-export shim pattern
+
+Modules that split concerns across files use a thin `mod.rs` that just re-exports:
 
 ```rust
-// ast.rs:49-53
+// semantic/type_check.rs — re-exports from submodules
+pub use super::checker::*;
+pub use super::error::*;
+pub use super::type_builder::*;
+```
+Source: `rail-core/src/semantic/type_check.rs:1-10`
+
+### Separator comments
+
+Sections within files are visually separated with `// ── Section Name ──`:
+
+```rust
+// ── Type checker ────────────────────────────────────────────
+// ── Error types ─────────────────────────────────────────────
+// ── Tests ───────────────────────────────────────────────────
+```
+Source: `rail-core/src/semantic/checker.rs:35`, `rail-core/src/semantic/resolution_error.rs:25`, `rail-core/src/parser/program.rs:71`
+
+## Import Style
+
+```rust
+// Standard library first
+use std::collections::HashMap;
+use std::path::Path;
+
+// External crates grouped (alphabetical)
+use bumpalo::Bump;
+use chumsky::span::{SimpleSpan, Span};
+use lasso::Spur;
+
+// Internal crate imports with `crate::` prefix
+use crate::ast::{Expr, Program, ProgramItem};
+use crate::lexer::Token;
+use crate::parser::NodeId;
+
+// Super-module imports for sub-modules
+use super::ir::DefKind;
+use super::resolution::{ModuleData, ResolutionError, ResolvedDef};
+```
+Source: `rail-core/src/semantic/checker.rs:10-33`, `rail-core/src/semantic/session.rs:11-30`
+
+- Groups separated by blank lines
+- Within groups, items sorted alphabetically
+- Star imports (`use super::*`) used only in re-export shims and test modules
+
+## Error Handling Patterns
+
+### Custom error enums (no thiserror/anyhow)
+
+All error types are hand-written with manual `Display` impls. No `thiserror` or `anyhow` in dependencies.
+
+```rust
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum VerifyError {
+    UndefinedSequence(SequenceId),
+    UndefinedTurnout(TurnoutId),
+    DuplicateSequence(SequenceId),
+    VpinOutOfRange(VPin, u16, u16),
+    DeadCodeAfterReturn,
+    // ...
+}
+```
+Source: `rail-core/src/codegen/exrail/verify.rs:50-79`
+
+### Error collection (not early abort)
+
+All errors from a phase are collected into a `Vec`:
+
+```rust
+pub enum CompileError<'bump> {
+    Resolution(Vec<ResolutionError>),
+    TypeCheck(Vec<TypeError<'bump>>),
+    Lower(Vec<LowerError>),
+}
+```
+Source: `rail-core/src/semantic/session.rs:60-64`
+
+### Error → Diagnostic conversion
+
+Each error type implements `From<ErrorType> for Diagnostic`:
+
+```rust
+impl From<ResolutionError> for Diagnostic { /* ... */ }
+impl From<TypeError<'_>> for Diagnostic { /* ... */ }
+impl From<LowerError> for Diagnostic { /* ... */ }
+impl From<LexError> for Diagnostic { /* ... */ }
+```
+Source: `rail-core/src/diagnostic.rs:27-64`
+
+### std::error::Error impl
+
+Errors that need it implement `std::error::Error` with an empty body:
+
+```rust
+impl std::error::Error for ResolutionError {}
+impl std::error::Error for OptimizeError {}
+```
+Source: `rail-core/src/semantic/resolution_error.rs:99`, `rail-core/src/optimizer/passes/mod.rs:154`
+
+### No unwrap() in library code
+
+- `unwrap()` is only used in test code
+- Library code returns `Result` or uses `expect()` with descriptive messages
+- Interner functions document panic invariants in doc comments:
+  ```rust
+  /// # Panics
+  /// Panics if `spur` was not produced by [`intern`] (should never happen in
+  /// correct usage of the compiler pipeline).
+  ```
+  Source: `rail-core/src/interner.rs:26-28`
+
+### `#[must_use]` on pure functions
+
+Functions that return a value without side effects are annotated `#[must_use]`:
+
+```rust
+#[must_use]
+pub fn new() -> Self { /* ... */ }
+
+#[must_use]
+pub const fn as_u32(self) -> u32 { self.0 }
+```
+Source: `rail-core/src/parser/mod.rs:66-76`, `rail-core/src/semantic/ir.rs:95-96`
+
+## Arena Allocation Pattern
+
+All AST nodes are allocated in a `bumpalo::Bump` arena:
+
+```rust
+// ParseState bundles arena + NodeIdGen
+pub struct ParseState<'bump> {
+    pub arena: &'bump Bump,
+    id_gen: NodeIdGen,
+}
+```
+Source: `rail-core/src/parser/mod.rs:115-118`
+
+### rustc-style arena pattern
+
+The expression handle is `Copy`-sized, pointing into the arena:
+
+```rust
 pub struct Expr<'bump, S = SimpleSpan> {
     pub kind: &'bump ExprKind<'bump, S>,
     pub span: S,
     pub id: NodeId,
 }
 ```
+Source: `rail-core/src/ast.rs:59-63`
 
-### Parser Combinator Pattern (chumsky)
+Doc comment explicitly notes this: "this is the standard rustc pattern: the enum data is behind a `&` into the arena, and the handle is what you thread through visitors and transformers."
 
-Parsers follow a consistent pattern with type parameters and `BoxedParser` return type:
+## NodeId Pattern
 
-```rust
-// parser/expr.rs:25-31
-pub(super) fn literal_parser<'tok, 'src, 'bump, I>()
--> BoxedParser<'tok, 'src, 'bump, I, Expr<'bump>>
-where
-    I: ValueInput<'tok, Token = Token<'src>, Span = SimpleSpan>,
-    'src: 'tok,
-    'bump: 'tok,
-```
-
-The `MapExtra` alias is used consistently in closures passed to `.map_with()`:
+Every AST node carries a `NodeId` (newtype over `u32`) assigned during parsing:
 
 ```rust
-select! { Token::Int(n) => n as i64 }.map_with(
-    |n, e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
-        let id = e.state().next_id();
-        ExprKind::literal(e.state().arena, e.span(), Literal::Int(n), id)
-    },
-);
-```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct NodeId(u32);
 
-### Type Aliases for Common Types
-
-Frequently repeated type combinations have aliases:
-
-```rust
-// parser/mod.rs:27-37
-pub type Error<'tok, 'src> = Rich<'tok, Token<'src>>;
-pub type Extra<'tok, 'src, 'bump> = extra::Full<Error<'tok, 'src>, ParseState<'bump>, ()>;
-pub type MapExtra<'a, 'b, I, E> = chumsky::input::MapExtra<'a, 'b, I, E>;
-pub type BoxedParser<'tok, 'src, 'bump, I, O> =
-    chumsky::Boxed<'tok, 'tok, I, O, Extra<'tok, 'src, 'bump>>;
-```
-
-### Single-Threaded Cell-based ID Generation
-
-```rust
-// parser/mod.rs:66-68
+// Generated by NodeIdGen (Cell<u32> — cheaper than AtomicU32)
 pub struct NodeIdGen {
     next: Cell<u32>,
 }
 ```
+Source: `rail-core/src/parser/mod.rs:58-106`
 
-### Global Interner with LazyLock
+## Type System Patterns
 
-```rust
-// interner.rs:4-11
-static INTERNER: LazyLock<ThreadedRodeo<Spur>> = LazyLock::new(ThreadedRodeo::new);
+### Hash-consed types
 
-pub fn intern(s: &str) -> Spur { INTERNER.get_or_intern(s) }
-pub fn resolve(spur: Spur) -> &'static str { INTERNER.resolve(&spur) }
-```
-
-### DisplayWith Trait (Alternative to Display)
-
-Rather than implementing `std::fmt::Display` on AST types, a custom `DisplayWith` trait with context is used:
+Types are interned via a `TypeInterner` that uses a `Bump` arena + dedup HashMap:
 
 ```rust
-// pretty.rs:12-15
-pub trait DisplayWith {
-    type Ctx;
-    fn fmt_with(&self, f: &mut fmt::Formatter<'_>, ctx: &mut Self::Ctx) -> fmt::Result;
+pub type Ty<'tcx> = &'tcx TyKind<'tcx>;
+
+pub struct TypeInterner<'tcx> {
+    arena: &'tcx Bump,
+    types: HashMap<u64, Ty<'tcx>>, // hash → type ref
 }
 ```
+Source: `rail-core/src/semantic/type_builder.rs`
 
-### Section Marker Comments
+### SlotMap key pattern
 
-Section dividers use `// ── name ─────────────────────────────` pattern:
-
-```rust
-// resolution.rs:41
-// ── data types ─────────────────────────────────────────────
-
-// parser/mod.rs:39
-// sub-modules, one per grammar production:
-```
-
-Constructor grouping comments use `// -- comment --`:
+Procedure and binding IDs are `slotmap` newtype keys:
 
 ```rust
-// ast.rs:131
-// ── Expr constructors (on ExprKind, return the Copy handle) ─────────
-
-// ast.rs:143
-// -- one constructor per variant, all accepting a NodeId -------------
+new_key_type! {
+    pub struct ProcId;
+    pub struct BindingId;
+    pub struct DefId;
+}
 ```
+Source: `rail-core/src/semantic/ir.rs`
 
-## Documentation Conventions
+### Newtype ID macro
+
+The EXRAIL codegen defines IDs with a local macro:
+
+```rust
+macro_rules! id_newtype_u32 {
+    ($name:ident) => {
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        pub struct $name(pub u32);
+        impl From<u32> for $name { /* ... */ }
+    };
+}
+```
+Source: `rail-core/src/codegen/exrail/mod.rs:15-26`
+
+## Optimization Pass Pattern
+
+### Visitor / fold pattern
+
+MIR optimization uses visitor functions on enums and fold passes that iterate to fixpoint:
+
+```rust
+impl<'tcx> Op<'tcx> {
+    // Walk all value operands mutably, calling f for each
+    pub fn walk_operands_mut(&mut self, f: &mut impl FnMut(&mut Value<'tcx>) -> bool) -> bool {
+        let mut changed = false;
+        match self { /* ... */ }
+        changed
+    }
+}
+```
+Source: `rail-core/src/optimizer/passes/visit.rs:15-48`
+
+### Fixpoint iteration with limit
+
+```rust
+const MAX_ITERATIONS: usize = 10;
+
+// loops: changed = f(); if !changed { break; } iterations += 1; if iterations > MAX_ITERATIONS { break; }
+```
+Source: `rail-core/src/optimizer/passes/mod.rs:178`
+
+### Call graph analysis
+
+Kahn's algorithm for topological sort, BFS for reachability analysis:
+Source: `rail-core/src/optimizer/passes/mod.rs:25-131`
+
+## Doc Comment Conventions
 
 ### Module-level (`//!`)
 
-Every module file has a doc comment explaining its purpose:
+Describe purpose, sub-modules, and usage:
 
 ```rust
-// ast.rs:1-12
-//! ast types for rail programs.
+//! # Rail Core
 //!
-//! every ast node is generic over a span type `S` (defaults to [`SimpleSpan`]).
+//! A compiler for the Rail DSL, targeting DCC-EX `CommandStation` EXRAIL.
+//!
+//! The compilation pipeline:
+//! 1. **Lexer** — tokenizes Rail source into tokens
+//! 2. **Parser** — parses tokens into an arena-allocated AST
 //! ...
 ```
+Source: `rail-core/src/lib.rs:1-13`
 
 ### Item-level (`///`)
 
-Public types, functions, and fields have doc comments:
+- All public items have doc comments
+- Struct fields documented inline with `///` on the field
+- `# Errors` section for functions returning `Result`
+- `# Panics` section for functions that can panic (e.g., `interner::resolve`)
+- `#[must_use]` for pure functions
 
 ```rust
-// ast.rs:23-28
-/// a named identifier: the interned name + source location + node id.
+/// Compile a rail program from a source directory.
 ///
-/// `Ident` is the smallest unit of name resolution. every use of an
-/// identifier in the source (variable, type, function, state, field)
-/// produces an `Ident` with a unique `NodeId`.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Ident<S = SimpleSpan> { ... }
+/// # Errors
+/// Returns `CompileError` if parsing or resolution fails.
 ```
+Source: `rail-core/src/semantic/session.rs`
 
-### Private Functions — Minimal or No Docs
+### No boilerplate file headers
 
-Private functions and module-internal helpers may omit doc comments or use only an inline comment.
+No copyright headers or license blocks. Files start directly with doc comments or code. The first line of a source file is either `//!` (module doc) or a `use` statement (for non-module files).
 
-### Comments
+## Test Patterns
 
-- Lowercase sentences with period at end
-- Multi-line comments start with lowercase
-- Implementation notes and rationale are included (e.g., why `Cell<u32>` over `Arc<AtomicU32>`)
-- No boilerplate file headers (copyright, license)
-- No `// SAFETY:` comments found (no `unsafe` blocks were observed in production code)
+### Co-located tests
 
-## Testing Conventions
-
-### Location
-
-Unit tests are co-located inside the source file in a `#[cfg(test)] mod tests { }` block:
+Unit tests live in `#[cfg(test)] mod tests { use super::*; }` at the bottom of the source file they test:
 
 ```rust
-// lexer.rs:200-406
+// parser/program.rs
 #[cfg(test)]
 mod tests {
-    use super::*;
-    // ...
+    use bumpalo::Bump;
+    use chumsky::Parser;
+    use crate::lexer::lex;
+    use crate::parser::ParseState;
+    use super::program_parser;
+
+    fn parse_ok(source: &str) { /* ... */ }
+    fn parse_err(source: &str) { /* ... */ }
+
+    #[test]
+    fn proc_empty() { parse_ok("proc foo() { }"); }
+
+    #[test]
+    fn proc_missing_body() { parse_err("proc foo()"); }
 }
 ```
+Source: `rail-core/src/parser/program.rs:73-158`
 
-No separate `tests/` integration test directory found yet.
+### Test helper functions
 
-### Test Helpers
+Dedicated helpers build up the common arrange step:
 
-Each module defines module-level test helpers. Common patterns:
+- `parse_ok(source)` — asserts successful parsing
+- `parse_err(source)` — asserts parse failure
+- Helpers use `Bump::new()` and `ParseState::new(&arena)` in each call
+
+### Test naming
+
+Tests are named `snake_case` describing behavior:
+
+```
+import_wildcard, import_selected, import_empty_path
+proc_empty, proc_with_params, proc_with_ret, proc_pub, proc_with_body
+composite_empty, composite_with_field, composite_with_proc
+actor_empty, actor_start_state
+```
+Source: `rail-core/src/parser/program.rs:113-218`
+
+### Ignored tests
+
+Tests for unimplemented features use `#[ignore = "reason"]`:
 
 ```rust
-// lexer.rs:204-206
-fn collect(source: &str) -> Vec<Token<'_>> {
-    lex(source).map(|(tok, _)| tok).collect()
-}
-
-// parser/program.rs:87-99
-fn parse_ok(source: &str) { ... }
-fn parse_err(source: &str) { ... }
-
-// semantic/resolution.rs:719-731
-fn resolve_source(source: &str) -> (HashMap<NodeId, ResolvedDef>, Vec<ResolutionError>) { ... }
-
-// pretty.rs:542-585
-fn s() -> SimpleSpan { (0..0).into() }
-fn nid() -> crate::parser::NodeId { crate::parser::NodeId(0) }
-fn ident(name: &str) -> Ident<SimpleSpan> { ... }
-fn es(arena, kind) -> Expr { ... }
+#[ignore = "if-expression parser not implemented yet"]
+fn test_mir_if_diamond() { /* ... */ }
 ```
+Source: `rail-core/src/optimizer/mir.rs` (reference from existing ARCHITECTURE docs)
 
-### Test Naming
+### AAA pattern consistently
 
-Test functions use the `test_` prefix with `snake_case`:
+Arrange-Act-Assert is used in all tests, with some multi-test files using arrange within helpers.
+
+## String Interning
+
+Global interner via `lasso::ThreadedRodeo<Spur>`:
 
 ```rust
-#[test]
-fn test_keywords() { ... }
-#[test]
-fn test_punctuation() { ... }
-#[test]
-fn test_spans() { ... }
+static INTERNER: LazyLock<ThreadedRodeo<Spur>> = LazyLock::new(ThreadedRodeo::new);
+
+pub fn intern(s: &str) -> Spur { /* ... */ }
+pub fn resolve(spur: Spur) -> &'static str { /* ... */ }
 ```
+Source: `rail-core/src/interner.rs:11-28`
 
-Some tests omit the `test_` prefix when they are in a nested test module:
+## Code Formatting
 
-```rust
-#[test]
-fn empty_program() { ... }
-#[test]
-fn import_wildcard() { ... }
-#[test]
-fn proc_with_params() { ... }
-```
+No `rustfmt.toml` exists — uses `rustfmt` defaults. This means:
+- 100-character line width (default)
+- 4-space indentation
+- Standard rustfmt style
 
-### Assertion Style
+## Dependencies
 
-- `assert!(condition)` for boolean checks
-- `assert_eq!(actual, expected)` for equality comparisons
-- `match` + `assert!(matches!(...))` for enum variant matching
-- `panic!("message")` for explicit test failure with context
-- Error message patterns: `"parse failed for {source:?}: {e:?}"`, `"expected {thing}, got {actual:?}"`
-
-## Crate Dependencies (rail-core)
-
-| Crate | Version | Purpose |
-|-------|---------|---------|
-| `lasso` | 0.7.3 | String interning (multi-threaded) |
+### rail-core (library)
+| Dep | Version | Purpose |
+|-----|---------|---------|
+| `lasso` | 0.7.3 | String interning (`ThreadedRodeo<Spur>`) |
 | `logos` | 0.16.1 | Lexer generation |
-| `chumsky` | 0.13.0 | Parser combinators (pratt, either) |
-| `ariadne` | 0.6.0 | Error diagnostics |
-| `bumpalo` | 3.20.3 | Arena allocation (collections) |
+| `chumsky` | 0.13.0 | Parser combinators (features: `pratt`, `either`) |
+| `bumpalo` | 3.20.3 | Arena allocation (features: `collections`) |
 | `either` | 1.16.0 | Either type |
-| `indexmap` | 2.14.0 | Insertion-ordered map |
-| `slotmap` | 1.1.1 | Slot-based storage (not yet used in observed code) |
-| `itertools` | 0.15.0 | Iterator extensions |
+| `slotmap` | 1.1.1 | Handle-map data structure for IR |
+| `smolvec` | 1.0.0 | Small-vector optimization |
+| `walkdir` | 2.5.0 | Directory traversal for module discovery |
+| `ariadne` | 0.6.0 | Rich diagnostic rendering |
 
-**railc**: No dependencies yet.
+### railc (CLI)
+| Dep | Purpose |
+|-----|---------|
+| `rail-core` | (path dep) |
+| `ariadne` | 0.4 — Diagnostic rendering |
+| `bumpalo` | 3 — Arena allocation |
+
+**Notably absent:** No `thiserror`, `anyhow`, `serde`, `log`, `tracing`, `rayon`, or `tokio` dependencies. The project uses hand-written error types, no serialization, no logging framework, and is single-threaded.
+
+## Miscellaneous Patterns
+
+### Single-threaded design
+
+- `NodeIdGen` uses `Cell<u32>` (not `AtomicU32`) because parsing is single-threaded
+- The interner uses `ThreadedRodeo` (thread-safe) but is a global singleton
+- No `rayon`, `tokio`, or threading primitives
+
+### No logging
+
+No `log`, `tracing`, or `env_logger` crates. Debugging relies on `println!`, `eprintln!`, and debug assertions.
+
+### String interning IDs
+
+Interned strings (`Spur`) are used for identifiers, while string literals use `&str` borrowing from source:
+- `Ident.name: Spur` — interned identifier
+- `Token::String(&'src str)` — borrowed from source (lexer)
+- `Token::Ident(&'src str)` — borrowed from source (lexer), interned later by parser
+
+### `pub(super)` visibility
+
+Sub-modules use `pub(super)` for items shared within the parent module but not exposed outside:
+
+```rust
+pub(super) fn item_parser<'tok, 'src, 'bump, I, P>(/* ... */) -> BoxedParser<'tok, 'src, 'bump, I, ProgramItem<'bump>>
+```
+Source: `rail-core/src/parser/program.rs:19`
+
+### Feature flags
+
+A single feature in `Cargo.toml`:
+```toml
+[features]
+e2e-compat = []
+```
+Used for end-to-end compatibility testing.

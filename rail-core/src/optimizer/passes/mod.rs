@@ -43,11 +43,18 @@ impl CallGraph {
         for (caller_id, cfg) in &mir.procs {
             for block in cfg.blocks.values() {
                 for instr in &block.instructions {
-                    if let Op::Call { callee, .. } = &instr.op {
-                        calls.get_mut(caller_id).unwrap().insert(*callee);
-                        called_by.entry(*callee).or_default().insert(*caller_id);
+                        let recorded_callee = match &instr.op {
+                            Op::Call { callee, .. }
+                            | Op::Launch { callee, .. }
+                            | Op::Fork { callee, .. }
+                            | Op::Send { callee, .. } => Some(*callee),
+                            _ => None,
+                        };
+                        if let Some(callee) = recorded_callee {
+                            calls.get_mut(caller_id).unwrap().insert(callee);
+                            called_by.entry(callee).or_default().insert(*caller_id);
+                        }
                     }
-                }
             }
         }
 

@@ -1,9 +1,9 @@
 # Phase 17 — Done
 
-**Completed:** 2026-07-03T15:23:22Z
+**Completed:** 2026-07-03T23:45:00Z
 **Completed by:** fd-done
 **Prior status:** verified
-**Steps complete:** 7/7
+**Steps complete:** 1, 2, 3, 4, 5 (all waves completed)
 
 ## Verification
 
@@ -15,21 +15,48 @@
 
 ## Changed Files
 
-Tests added (Phase 17 changes only, excludes Phase 16 files that were already in working tree):
+**New files:**
 
-- `rail-core/src/parser/program.rs` — 6 parser @intrinsic annotation tests
-- `rail-core/src/optimizer/mir.rs` — 11 MIR intrinsic + sub-pipeline + startup tests
-- `rail-core/src/optimizer/passes/dce.rs` — 3 DCE intrinsic elimination tests
-- `rail-core/src/semantic/session.rs` — 6 full-pipeline Session::compile tests
-- `rail-core/src/pretty/mod.rs` — 2 pretty printer @intrinsic roundtrip tests
+| File | Lines | Purpose |
+|------|-------|---------|
+| `rail-core/src/optimizer/intrinsic.rs` | 420 | ExrailIntrinsic enum (13 variants), Operand, ExrailDefinition, per-variant lower() methods |
+| `rail-core/src/codegen/exrail/lower.rs` | 230 | MirToExrail lowering pass (CFG flattening, definition extraction, startup mapping) |
 
-## Test Count
+**Modified files:**
 
-- **304 unit tests** (+28 from Phase 16 baseline of 276)
-- **13 integration tests** (unchanged)
-- **318 total**, 0 failed
+| File | Change |
+|------|--------|
+| `rail-core/src/optimizer/types.rs` | Added `Op::IntrinsicCall` variant + result_type arm |
+| `rail-core/src/optimizer/mod.rs` | Added `pub mod intrinsic;` |
+| `rail-core/src/optimizer/mir.rs` | Added IntrinsicCall arms in MirVerify |
+| `rail-core/src/optimizer/passes/dce.rs` | Added IntrinsicCall to has_side_effect |
+| `rail-core/src/optimizer/passes/visit.rs` | Added IntrinsicCall to walk_operands |
+| `rail-core/src/codegen/exrail/mod.rs` | Added `pub mod lower;` |
+| `rail-core/src/codegen/exrail/ir.rs` | Added `PartialEq` to `Inst` and `IfCondition` derives |
+
+## Feature Summary
+
+| Dimension | Detail |
+|-----------|--------|
+| **Intrinsic enum** | 13 ExrailIntrinsic variants covering EXRAIL commands (Throw, Close, Toggle, Fwd, Rev, Speed, Set, Reset, Red, Green, Amber, Delay, Define) + 6 ExrailDefinition variants for compile-time declarations |
+| **Lowering** | `MirToExrail` struct flattens CFGs (Branch→Inst::If, Jump→fall-through, Return→end), extracts definitions from Define intrinsics, maps startup CFGs |
+| **Pipeline** | `lower_program(&MirProgram) -> ExrailProgram` → `.render()` → `ExrailVerify::verify()` |
+| **Tests** | 410 passing, 7 pre-existing ignores, clippy -D warnings clean |
+| **Security** | 3 findings fixed during review (SlotMap panic guard, Operand truncation clamping, DCE retention) |
+
+## Acceptance Checklist (D-05)
+
+- [x] (A) ExrailIntrinsic enum with 13 variants
+- [x] (B) Each intrinsic implements its own `lower()` method
+- [x] (C) CFG flattening: Branch → Inst::If with block-structured bodies
+- [x] (D) Definition extraction: 6 definition types collected into ExrailProgram.definitions
+- [x] (E) Startup block: MIR startup CFG → EXRAIL sequence
+- [x] (F) Full pipeline: MIR → lower → render → verify
+- [x] (G) 10+ unit tests across all components
+- [x] (H) `cargo test` passes (410/410), `cargo clippy -- -D warnings` clean
 
 ## Next Steps
 
-- Run `/fd-status` to see the full project state
-- Run `/fd-new-feature` to start the next phase
+- Run `/fd-new-feature` to start Phase 18 (wire intrinsic emission into HIR→MIR lower, enable full Rail source → EXRAIL pipeline)
+- The public API `lower_program()` is ready for integration into Session
+- The next phase should bridge the gap between Session::compile() output and lower_program() input

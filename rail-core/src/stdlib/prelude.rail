@@ -1,0 +1,17 @@
+#[intrinsic(Throw)] pub proc throw(id: Int) { }
+#[intrinsic(Close)] pub proc close(id: Int) { }
+#[intrinsic(Toggle)] pub proc toggle(id: Int) { }
+#[intrinsic(Fwd)] pub proc fwd(id: Int) { }
+#[intrinsic(Rev)] pub proc rev(id: Int) { }
+#[intrinsic(Speed)] pub proc speed(id: Int, value: Int) { }
+#[intrinsic(Red)] pub proc red(id: Int) { }
+#[intrinsic(Green)] pub proc green(id: Int) { }
+#[intrinsic(Amber)] pub proc amber(id: Int) { }
+#[intrinsic(Set)] pub proc set(id: Int) { }
+#[intrinsic(Reset)] pub proc reset(id: Int) { }
+#[intrinsic(Delay)] pub proc delay(ms: Int) { }
+#[intrinsic(Wait)] pub proc wait(id: Int) { }
+
+pub proc stop(id: Int) { }
+pub proc function_on(id: Int, n: Int) { }
+pub proc function_off(id: Int, n: Int) { }

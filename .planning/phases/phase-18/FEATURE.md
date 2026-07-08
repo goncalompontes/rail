@@ -1,4 +1,4 @@
-# Feature: Testing infrastructure — snapshot, property, fixture, and pipeline tests
+# Feature: Intrinsic Emission Wiring
 
 **Phase:** 18
 **Created:** 2026-07-03
@@ -6,12 +6,12 @@
 
 ## Description
 
-Implement a structured testing architecture: insta snapshot tests across all compiler stages, proptest property-based testing for invariants, fixture-based multi-mode tests (check/mir/codegen), and CI integration with coverage.
+Wire intrinsic emission into the HIR→MIR lower (MirLower in `optimizer/mir.rs`) so that when the MIR builder encounters calls to known EXRAIL built-in commands, it emits `Op::IntrinsicCall` instead of `Op::Call`. This bridges the gap between the Rail frontend and the EXRAIL codegen backend, enabling the full Rail source → EXRAIL pipeline.
 
 ## Acceptance Criteria
 
-(to be defined in /fd-discuss)
+(to be defined)
 
 ## Out of Scope
 
-(to be defined in /fd-discuss)
+(to be defined)

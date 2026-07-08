@@ -1,0 +1,9 @@
+composite Loco {
+    id: Int
+    pub proc forward(self: Loco, speed: Int) { fwd(self.id); speed(self.id, speed); }
+    pub proc reverse(self: Loco, speed: Int) { rev(self.id); speed(self.id, speed); }
+    pub proc stop(self: Loco) { speed(self.id, 0); }
+    pub proc set_speed(self: Loco, speed: Int) { speed(self.id, speed); }
+    pub proc function_on(self: Loco, n: Int) { set(n); }
+    pub proc function_off(self: Loco, n: Int) { reset(n); }
+}

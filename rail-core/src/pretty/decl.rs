@@ -48,9 +48,6 @@ impl<S> DisplayWith for ProcDef<'_, S> {
     type Ctx = PrettyCtx;
 
     fn fmt_with(&self, f: &mut fmt::Formatter<'_>, ctx: &mut PrettyCtx) -> fmt::Result {
-        if let Some(intrinsic) = self.intrinsic {
-            write!(f, "@intrinsic(\"{}\") ", crate::interner::resolve(intrinsic))?;
-        }
         if self.public == Visibility::Public {
             f.write_str("pub ")?;
         }
@@ -275,10 +272,26 @@ impl<S> DisplayWith for ProgramItem<'_, S> {
 
     fn fmt_with(&self, f: &mut fmt::Formatter<'_>, ctx: &mut PrettyCtx) -> fmt::Result {
         match self {
-            ProgramItem::Proc(proc_def) => proc_def.fmt_with(f, ctx),
+            ProgramItem::Automation(def) => {
+                f.write_str("automation ")?;
+                def.name.fmt_with(f, ctx)?;
+                f.write_str(" = \"")?;
+                f.write_str(resolve(def.description))?;
+                f.write_str("\" ")?;
+                def.body.fmt_with(f, ctx)
+            }
+            ProgramItem::Binding(binding) => binding.fmt_with(f, ctx),
             ProgramItem::Composite(composite) => composite.fmt_with(f, ctx),
             ProgramItem::Import(import) => import.fmt_with(f, ctx),
-            ProgramItem::Binding(binding) => binding.fmt_with(f, ctx),
+            ProgramItem::Proc(proc_def) => proc_def.fmt_with(f, ctx),
+            ProgramItem::Route(def) => {
+                f.write_str("route ")?;
+                def.name.fmt_with(f, ctx)?;
+                f.write_str(" = \"")?;
+                f.write_str(resolve(def.description))?;
+                f.write_str("\" ")?;
+                def.body.fmt_with(f, ctx)
+            }
             ProgramItem::Startup(block) => {
                 f.write_str("startup ")?;
                 block.fmt_with(f, ctx)

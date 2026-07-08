@@ -1,95 +1,171 @@
-# Stack
+# Rail — Tech Stack
 
-## Language
+> Generated from Cargo.toml, Cargo.lock, rust-toolchain.toml, and .github/workflows/ci.yml
 
-- **Rust edition 2024** — both workspace crates declare `edition = "2024"`
-- **Toolchain**: `nightly` (per `.mise.toml`: `[tools] rust = "nightly"`)
-- No `rust-toolchain.toml` file — the nightly channel is managed via `mise`
+## Language & Toolchain
+
+| Setting | Value |
+|---------|-------|
+| **Language** | Rust (nightly) |
+| **Edition** | 2024 |
+| **Toolchain channel** | `nightly` (pinned in `rust-toolchain.toml`) |
+| **Components** | `rustfmt`, `clippy` |
+| **License** | MIT OR Apache-2.0 (dual) |
+| **Resolver** | `"3"` (workspace-level, in root `Cargo.toml`) |
+
+Toolchain file: `rust-toolchain.toml`
+```toml
+[toolchain]
+channel = "nightly"
+components = ["rustfmt", "clippy"]
+```
 
 ## Build System
 
-- **Cargo workspace** at project root (`/home/pontes/rail/Cargo.toml`), with 2 member crates:
-  - `rail-core` — library crate (the compiler/interpreter core)
-  - `railc` — binary crate (CLI driver)
-- **Version**: `0.0.0` — pre-release for both crates
-- No CI/CD configuration found (TBD)
+**Cargo workspace** with two crate members:
 
-## Workspace Crates
+```
+rail/
+├── Cargo.toml           # Workspace root (resolver = "3", edition 2024)
+├── rail-core/           # Library crate
+│   └── Cargo.toml
+└── railc/               # CLI binary crate
+    └── Cargo.toml
+```
 
-| Crate | Type | Path | Lines of source |
-|-------|------|------|-----------------|
-| `rail-core` | library (`lib.rs`) | `rail-core/` | ~20 source files |
-| `railc` | binary (`lib.rs`) | `railc/` | 1 source file |
+### Workspace Root (`Cargo.toml`)
 
-## Dependencies
+```toml
+[workspace]
+resolver = "3"
+members = ["rail-core", "railc"]
 
-### rail-core (`rail-core/Cargo.toml`)
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+```
 
-| Crate | Version | Features | Purpose |
-|-------|---------|----------|---------|
-| `lasso` | 0.7.3 | `multi-threaded` | String interning (Rodeo,Reader) |
-| `logos` | 0.16.1 | — | Lexer generator (derive macro) |
-| `chumsky` | 0.13.0 | `pratt`, `either` | Parser combinator library |
-| `ariadne` | 0.6.0 | — | Error diagnostics and pretty-printing |
-| `bumpalo` | 3.20.3 | `collections` | Arena allocation |
-| `either` | 1.16.0 | — | `Either<L, R>` type |
-| `indexmap` | 2.14.0 | — | Ordered hash map/set with stable insertion order |
-| `slotmap` | 1.1.1 | — | Slot-based map with stable, versioned keys |
-| `itertools` | 0.15.0 | — | Iterator adaptors and utilities |
+## Crate Architecture
 
-### railc (`railc/Cargo.toml`)
+### rail-core (library)
 
-**No dependencies.** The CLI crate currently has zero declared dependencies.
+**Purpose:** Compiler library — lexer, parser, name resolution, type checker, HIR/MIR, optimizer, codegen, pretty printer.
 
-### Dependency roles by compiler stage
+**Location:** `rail-core/`
+**Source files:** 72 files in `src/`
+**Tests:** 6 files in `tests/` (e2e/, helpers/, snapshots/, regression/)
 
-| Stage | Primary crates |
-|-------|---------------|
-| Lexing | `logos` |
-| Parsing | `chumsky`, `either` |
-| String interning | `lasso` |
-| Memory management | `bumpalo`, `slotmap` |
-| Data structures | `indexmap`, `itertools` |
-| Error reporting | `ariadne` |
+#### Direct Dependencies
 
-## Testing
+| Crate | Version (pinned) | Features | Purpose |
+|-------|------------------|----------|---------|
+| `lasso` | 0.7.3 | `multi-threaded` | Fast string interning (Rodeo, ThreadedRodeo). Used via `interner.rs`. |
+| `logos` | 0.16.1 | — | Lexer/tokenizer generator. Drives `lexer.rs`. |
+| `chumsky` | 0.13.0 | `pratt`, `either` | Parser combinator library. Drives all 14 parser modules. |
+| `bumpalo` | 3.20.3 | `collections` | Arena allocation for AST nodes. |
+| `either` | 1.16.0 | — | `Either<L, R>` type for fallible parser branches. |
+| `slotmap` | 1.1.1 | — | Slot-map data structure for stable handles (used in MIR/HIR). |
+| `smolvec` | 1.0.0 | — | Small-vector optimization (inline storage for small arrays). |
+| `walkdir` | 2.5.0 | — | Recursive directory walking for module discovery. |
+| `ariadne` | 0.6.0 | — | Rich diagnostic/error rendering with source spans. |
 
-- **Framework**: Built-in `#[test]` attribute (no external test framework)
-- **Style**: Unit tests co-located in source files under `#[cfg(test)] mod tests` blocks
-- **Integration tests**: None found (no `tests/` directory in any crate)
-- **Coverage**: No coverage tool configured
+#### Feature Flags
 
-## Tooling
+| Feature | Purpose |
+|---------|---------|
+| `e2e-compat` | Empty feature flag for e2e compatibility testing (no extra deps). |
 
-| Tool | Version | Purpose | Config file |
-|------|---------|---------|-------------|
-| `cargo` | (toolchain-managed) | Build, test, run | Workspace `Cargo.toml` |
-| `rustfmt` | (toolchain-managed) | Code formatting | None found (no `rustfmt.toml`) |
-| `clippy` | (toolchain-managed) | Linting | None found (no `clippy.toml`) |
-| `cartog` | 0.29.1+ | Code graph index and search | `.cartog.toml` (defaults) |
+### railc (CLI binary)
 
-## Development Tools
+**Purpose:** Command-line interface for compiling `.rail` files to EXRAIL.
 
-| Tool | Purpose |
-|------|---------|
-| **OpenCode** | IDE integration via Zed MCP; project config at `opencode.json` |
-| **FlowDeck** | Multi-agent orchestration workflows (`@dv.nghiem/flowdeck`) |
-| **Harness Memory** | Persistent memory layer (`.harness-memory/memory.sqlite`) |
-| **obsidian-kb** | Memory vault indexing (`.obsidian-kb/`) |
-| **mise** | Tool version manager (manages Rust nightly channel) |
+**Location:** `railc/`
+**Source files:** 3 files (`main.rs`, `lib.rs`, `render.rs`)
 
-## CI/CD
+#### Direct Dependencies
 
-**TBD** — No CI/CD configuration found in the repository.
+| Crate | Version | Purpose |
+|-------|---------|---------|
+| `rail-core` | `path = "../rail-core"` | Compiler library (path dependency, shared workspace version). |
+| `ariadne` | 0.4 | Diagnostic rendering in CLI output. **Note:** intentionally pinned to 0.4 (older than rail-core's 0.6.0). Both versions coexist in the lockfile. |
+| `bumpalo` | 3 | Arena allocation for CLI-side processing. Uses workspace `3.20.3` via semver compatibility (`3`). |
 
-## Documentation
+### Transitive Dependencies (from Cargo.lock)
 
-- **rustdoc**: Inline doc comments (`///`) on public items per conventions
-- **mdBook**: Planned (mentioned in project memory, not yet set up)
+Key transitive crates pulled in by the direct dependencies:
 
-## Project file inventory (source)
+| Crate | Version | Origin |
+|-------|---------|--------|
+| `ahash` | 0.8.12 | lasso (internal hashing) |
+| `dashmap` | 6.2.1 | lasso `multi-threaded` feature |
+| `hashbrown` | 0.14.5, 0.15.5 | lasso, slotmap |
+| `serde` | 1.0.228 | bumpalo (optional, pulled transitively) |
+| `smallvec` | 1.15.2 | chumsky, smolvec |
+| `stacker` | 0.1.24 | bumpalo (stack growth) |
+| `unicode-segmentation` | 1.13.3 | ariadne 0.4 |
+| `unicode-width` | 0.1.14, 0.2.2 | ariadne 0.4 and 0.6 |
+| `yansi` | 1.0.1 | ariadne (terminal coloring) |
+| `logos-codegen` + `logos-derive` | 0.16.1 | logos (proc macro) |
 
-- 20 Rust source files in `rail-core/src/`
-- 1 Rust source file in `railc/src/`
-- 106 `#[test]` functions across the codebase
-- No integration tests (`tests/` directory absent)
+## CI/CD Pipeline
+
+**Platform:** GitHub Actions
+**File:** `.github/workflows/ci.yml`
+
+### Triggers
+
+- Push to `main`
+- Pull requests targeting `main`
+- Weekly schedule: Monday 06:00 UTC
+
+### Matrix
+
+| Dimension | Values |
+|-----------|--------|
+| OS | `ubuntu-latest`, `windows-latest`, `macos-latest` |
+| Toolchain | `stable`, `nightly` |
+
+`fail-fast: false` — all combinations run independently.
+
+### Steps
+
+1. **Checkout** — `actions/checkout@v4`
+2. **Toolchain install** — `actions-rust-lang/setup-rust-toolchain@v1` with `rustfmt` and `clippy`
+3. **Build** — `cargo build --workspace`
+4. **Test** — `cargo test --workspace`
+5. **Clippy** — `cargo clippy --workspace -- -D warnings` (deny mode)
+6. **Format check** — `cargo fmt --check`
+
+### Dependabot
+
+- **File:** `.github/dependabot.yml`
+- **Ecosystem:** Cargo
+- **Schedule:** Monthly
+- **Group updates:** All cargo dependencies batched into one PR
+- **Limit:** 5 open PRs max
+
+## Code Quality
+
+- **Lint level:** `#![warn(clippy::pedantic)]` enforced at the crate root (`rail-core/src/lib.rs`)
+- **Selective suppressions:** Individual `#[allow(clippy::...)]` annotations for specific functions (e.g., `clippy::too_many_arguments`, `clippy::type_complexity`, `clippy::float_cmp`, `clippy::missing_errors_doc`, `clippy::cast_possible_wrap`, `clippy::missing_panics_doc`)
+- **Crate-level allows** in `lib.rs`: `clippy::too_many_lines`, `clippy::module_name_repetitions`, and others suppressed as too noisy for compiler code
+- **Test count:** 252+ tests (per README)
+- **Formatting:** `cargo fmt` enforced in CI
+
+## Source Module Summary
+
+| Module | Path | Files | Description |
+|--------|------|-------|-------------|
+| `ast` | `rail-core/src/ast.rs` | 1 (23KB) | Arena-allocated AST type definitions |
+| `lexer` | `rail-core/src/lexer.rs` | 1 (16.6KB) | logos-based tokenizer |
+| `parser` | `rail-core/src/parser/` | 14 | chumsky combinator parsers (actor, automation, binding, composite, expr, import, proc, program, route, startup, stmt, types, util) |
+| `semantic` | `rail-core/src/semantic/` | 13 | Name resolution, type checking, HIR construction |
+| `optimizer` | `rail-core/src/optimizer/` | 10 (+6 passes) | MIR types, lowering from HIR, optimization passes (CFG, DCE, folding, intrinsic propagation) |
+| `codegen` | `rail-core/src/codegen/` | 7 | EXRAIL IR, lowering, rendering, verification |
+| `pretty` | `rail-core/src/pretty/` | 4 | AST pretty printer (decl, expr, stmt) |
+| `recode` | `rail-core/src/recode/` | 12 | In-progress rewrite of semantic analysis |
+| `stdlib` | `rail-core/src/stdlib/` | 5 | Embedded `.rail` files (prelude, loco, sensor, signal, turnout) |
+| `interner` | `rail-core/src/interner.rs` | 1 | Global string interner (backed by lasso) |
+| `diagnostic` | `rail-core/src/diagnostic.rs` | 1 | Diagnostic types |
+| CLI | `railc/src/` | 3 | `main.rs`, `lib.rs`, `render.rs` |

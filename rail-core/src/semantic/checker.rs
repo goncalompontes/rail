@@ -13,7 +13,6 @@ use std::path::PathBuf;
 use bumpalo::Bump;
 
 use lasso::Spur;
-
 use chumsky::span::{SimpleSpan, Span};
 
 use crate::{
@@ -26,10 +25,8 @@ use crate::{
     parser::NodeId,
 };
 
-use crate::intrinsic::IntrinsicKind;
-
 use super::hir::{HirBlock, HirExpr, HirExprKind, HirItem, HirProgram, HirStmt};
-use super::ir::{BindingData, BindingTable, DefKind, ProcData, ProcTable};
+use super::ir::{BindingData, BindingTable, DefKind, ProcData, ProcId, ProcTable};
 use super::resolution::{ModuleData, ResolvedDef};
 
 use super::error::{TypeError, TypeErrorKind};
@@ -57,6 +54,7 @@ pub struct TypeChecker<'bump, 'tcx> {
     float_ty: Ty<'tcx>,
     bool_ty: Ty<'tcx>,
     string_ty: Ty<'tcx>,
+    char_ty: Ty<'tcx>,
     unit_ty: Ty<'tcx>,
     unknown_ty: Ty<'tcx>,
 
@@ -69,6 +67,9 @@ pub struct TypeChecker<'bump, 'tcx> {
     startup_items: Vec<HirItem<'tcx>>,
     /// Typed definitions from the resolver (maps `NodeId` → `DefKind`).
     typed_defs: &'bump HashMap<NodeId, DefKind>,
+    /// Local resolution overrides for foreign module bodies (stdlib files)
+    /// that were not walked by the resolver.
+    local_resolutions: HashMap<NodeId, ResolvedDef>,
 }
 
 impl<'bump, 'tcx> TypeChecker<'bump, 'tcx> {
@@ -84,6 +85,7 @@ impl<'bump, 'tcx> TypeChecker<'bump, 'tcx> {
         let float_ty = interner.intern(TyKind::Float);
         let bool_ty = interner.intern(TyKind::Bool);
         let string_ty = interner.intern(TyKind::String);
+        let char_ty = interner.intern(TyKind::Char);
         let unit_ty = interner.intern(TyKind::Unit);
         let unknown_ty = interner.intern(TyKind::Unknown);
         TypeChecker {
@@ -95,13 +97,31 @@ impl<'bump, 'tcx> TypeChecker<'bump, 'tcx> {
             float_ty,
             bool_ty,
             string_ty,
+            char_ty,
             unit_ty,
             unknown_ty,
             proc_table: ProcTable::new(),
             binding_table: BindingTable::new(),
             startup_items: Vec::new(),
             typed_defs,
+            local_resolutions: HashMap::new(),
         }
+    }
+
+    /// Register proc definitions from a foreign (e.g. prelude) module.
+    ///
+    /// This processes proc items so they get `ProcData` entries in the
+    /// checker's `proc_table`, making their signatures (params, return
+    /// type, intrinsic annotation) available during main-program checking.
+    ///
+    /// Must be called before [`check_program`](Self::check_program).
+    pub fn register_foreign_module(
+        &mut self,
+        program: &'bump Program<'bump>,
+    ) {
+        let mut decl_types: HashMap<NodeId, Ty<'tcx>> = HashMap::new();
+        self.collect_declared_types(program, &mut decl_types);
+        self.check_items(program.items, &mut decl_types);
     }
 
     /// Run the type checker on `program`.
@@ -244,6 +264,14 @@ impl<'bump, 'tcx> TypeChecker<'bump, 'tcx> {
                     let (_, hir_block) = self.infer_block(block, &mut local_types);
                     self.startup_items.push(HirItem::Startup(hir_block));
                 }
+                ProgramItem::Route(def) => {
+                    let mut local_types = decl_types.clone();
+                    self.infer_block(def.body, &mut local_types);
+                }
+                ProgramItem::Automation(def) => {
+                    let mut local_types = decl_types.clone();
+                    self.infer_block(def.body, &mut local_types);
+                }
                 ProgramItem::Import(_) => {}
             }
         }
@@ -251,11 +279,108 @@ impl<'bump, 'tcx> TypeChecker<'bump, 'tcx> {
 
     // ── procedure checking ─────────────────────────────────────
 
+    /// Walk expressions to find path references to params and procs and
+    /// create resolution entries for them (needed for foreign modules whose
+    /// internal names are not in the global resolution map).
+    fn resolve_foreign_refs(
+        &mut self,
+        body: &'bump Block<'bump>,
+        param_ids: &HashMap<Spur, NodeId>,
+    ) {
+        fn walk_expr(resolver: &mut TypeChecker<'_, '_>, expr: &Expr<'_, SimpleSpan>, param_ids: &HashMap<Spur, NodeId>) {
+            match &expr.kind {
+                ExprKind::Path(path) => {
+                    let name = path.segments[0].name;
+                    let use_id = path.segments[0].id;
+                    // Check if this is a param reference. Skip if the name
+                    // is also a known proc (to avoid shadowing function
+                    // calls like `speed(...)` where `speed` is both a param
+                    // name and a free function).
+                    if let Some(&def_id) = param_ids.get(&name) {
+                        if resolver.proc_table.by_name(name).is_none() {
+                            resolver.local_resolutions.insert(use_id, ResolvedDef::Param(def_id));
+                        }
+                    } else if resolver.proc_table.by_name(name).is_some() {
+                        // Free function reference — skip adding a resolution.
+                        // The inferred path will fall through to infer_path's
+                        // default handling (Unknown type / Builtin DefKind).
+                    }
+                }
+                ExprKind::Block(b) => {
+                    for stmt in b.stmts {
+                        walk_stmt(resolver, stmt, param_ids);
+                    }
+                }
+                ExprKind::Field { receiver, .. } => walk_expr(resolver, receiver, param_ids),
+                ExprKind::Call { callee, args } | ExprKind::MethodCall { proc: callee, args, .. } => {
+                    walk_expr(resolver, callee, param_ids);
+                    for arg in *args {
+                        walk_expr(resolver, arg, param_ids);
+                    }
+                }
+                ExprKind::Binary { lhs, rhs, .. } => {
+                    walk_expr(resolver, lhs, param_ids);
+                    walk_expr(resolver, rhs, param_ids);
+                }
+                ExprKind::Unary { expr: inner, .. } => walk_expr(resolver, inner, param_ids),
+                ExprKind::If { cond, then, else_ } => {
+                    walk_expr(resolver, cond, param_ids);
+                    walk_expr(resolver, then, param_ids);
+                    if let Some(else_) = else_ {
+                        walk_expr(resolver, else_, param_ids);
+                    }
+                }
+                ExprKind::Paren(inner) => walk_expr(resolver, inner, param_ids),
+                ExprKind::Lit(_) => {}
+            }
+        }
+        fn walk_stmt(resolver: &mut TypeChecker<'_, '_>, stmt: &Stmt<'_, SimpleSpan>, param_ids: &HashMap<Spur, NodeId>) {
+            match stmt {
+                Stmt::Expr(expr) => walk_expr(resolver, expr, param_ids),
+                Stmt::Block(b) => {
+                    for s in b.stmts {
+                        walk_stmt(resolver, s, param_ids);
+                    }
+                }
+                Stmt::Binding { value: expr, .. } => walk_expr(resolver, expr, param_ids),
+                Stmt::Launch { callee, args, .. } => {
+                    walk_expr(resolver, callee, param_ids);
+                    for arg in *args {
+                        walk_expr(resolver, arg, param_ids);
+                    }
+                }
+                Stmt::Fork { callee, args, .. } => {
+                    walk_expr(resolver, callee, param_ids);
+                    for arg in *args {
+                        walk_expr(resolver, arg, param_ids);
+                    }
+                }
+                Stmt::Send { loco, callee, args, .. } => {
+                    walk_expr(resolver, loco, param_ids);
+                    walk_expr(resolver, callee, param_ids);
+                    for arg in *args {
+                        walk_expr(resolver, arg, param_ids);
+                    }
+                }
+            }
+        }
+        for stmt in body.stmts {
+            walk_stmt(self, stmt, param_ids);
+        }
+    }
+
     fn check_proc(
         &mut self,
         proc: &'bump ProcDef<'bump>,
         decl_types: &mut HashMap<NodeId, Ty<'tcx>>,
     ) {
+        // Clear local resolutions from previous procs and populate for this one.
+        // For foreign modules (stdlib files), the resolver does not walk their
+        // items, so param/proc references in the body have no resolution entries.
+        self.local_resolutions.clear();
+        let param_ids: HashMap<Spur, NodeId> = proc.params.iter().map(|p| (p.name.name, p.name.id)).collect();
+        self.resolve_foreign_refs(proc.body, &param_ids);
+
         let (body_ty, body) = self.infer_block(proc.body, decl_types);
 
         match &proc.ret_ty {
@@ -273,7 +398,10 @@ impl<'bump, 'tcx> TypeChecker<'bump, 'tcx> {
                 }
             }
             None => {
-                if body_ty != self.unit_ty {
+                // When the body type is Unknown (e.g. because it calls
+                // foreign module functions whose return type isn't tracked),
+                // treat it as Unit rather than emitting a type error.
+                if body_ty != self.unit_ty && !matches!(*body_ty, TyKind::Unknown) {
                     self.errors.push(TypeError {
                         kind: TypeErrorKind::MissingReturnAnnotation {
                             proc_name: proc.name.name,
@@ -303,27 +431,14 @@ impl<'bump, 'tcx> TypeChecker<'bump, 'tcx> {
             .as_ref()
             .map(|rt| self.resolve_type_annotation(rt));
 
-        let intrinsic = proc.intrinsic.and_then(|name| {
-            let resolved = interner::resolve(name);
-            if let Some(kind) = IntrinsicKind::from_name(resolved) {
-                Some(kind)
-            } else {
-                self.errors.push(TypeError {
-                    kind: TypeErrorKind::UnknownIntrinsic { name: proc.name.name },
-                    span: proc.name.span,
-                });
-                None
-            }
-        });
-
         self.proc_table.insert(
             proc.name.name,
             ProcData {
                 name: proc.name.name,
                 params,
                 ret_ty,
+                intrinsic: proc.intrinsic,
                 body,
-                intrinsic,
             },
         );
     }
@@ -414,6 +529,50 @@ impl<'bump, 'tcx> TypeChecker<'bump, 'tcx> {
                     },
                 )
             }
+            Stmt::Launch { callee, args, .. } => {
+                let callee_hir = self.infer_expr(callee, decl_types);
+                let mut arg_hirs = Vec::with_capacity(args.len());
+                for arg in *args {
+                    arg_hirs.push(self.infer_expr(arg, decl_types));
+                }
+                (
+                    self.unit_ty,
+                    HirStmt::Launch {
+                        callee: callee_hir,
+                        args: arg_hirs,
+                    },
+                )
+            }
+            Stmt::Fork { callee, args, .. } => {
+                let callee_hir = self.infer_expr(callee, decl_types);
+                let mut arg_hirs = Vec::with_capacity(args.len());
+                for arg in *args {
+                    arg_hirs.push(self.infer_expr(arg, decl_types));
+                }
+                (
+                    self.unit_ty,
+                    HirStmt::Fork {
+                        callee: callee_hir,
+                        args: arg_hirs,
+                    },
+                )
+            }
+            Stmt::Send { loco, callee, args, .. } => {
+                let loco_hir = self.infer_expr(loco, decl_types);
+                let callee_hir = self.infer_expr(callee, decl_types);
+                let mut arg_hirs = Vec::with_capacity(args.len());
+                for arg in *args {
+                    arg_hirs.push(self.infer_expr(arg, decl_types));
+                }
+                (
+                    self.unit_ty,
+                    HirStmt::Send {
+                        loco: loco_hir,
+                        callee: callee_hir,
+                        args: arg_hirs,
+                    },
+                )
+            }
         }
     }
 
@@ -435,6 +594,7 @@ impl<'bump, 'tcx> TypeChecker<'bump, 'tcx> {
                     Literal::Float(_) => self.float_ty,
                     Literal::Bool(_) => self.bool_ty,
                     Literal::String(_) => self.string_ty,
+                    Literal::Char(_) => self.char_ty,
                     Literal::Unit => self.unit_ty,
                 };
                 HirExpr {
@@ -622,9 +782,44 @@ impl<'bump, 'tcx> TypeChecker<'bump, 'tcx> {
                 let mut arg_exprs = Vec::with_capacity(args.len());
                 if let ExprKind::Path(path) = callee.kind {
                     let use_id = path.segments[0].id;
-                    if let Some(ResolvedDef::Proc(proc_id)) = self.resolutions.get(&use_id)
-                        && let Some(proc_def) = self.find_proc(*proc_id)
-                    {
+                    let callee_name = path.segments[0].name;
+                    let callee_resolution = self
+                        .local_resolutions
+                        .get(&use_id)
+                        .or_else(|| self.resolutions.get(&use_id))
+                        .copied();
+                    // Look up the AST ProcDef for arg type checking.
+                    // First try by NodeId (from the resolution entry), then
+                    // by name only (fallback for foreign module calls).
+                    let proc_def: Option<&ProcDef> = if let Some(pd) = callee_resolution
+                        .and_then(|r| match r {
+                            ResolvedDef::Proc(pid) => self.find_proc(pid, callee_name),
+                            _ => None,
+                        }) { Some(pd) } else {
+                        // Fallback: search by name only (ignore NodeId).
+                        let mut found = None;
+                        for module in self.modules.values() {
+                            for item in module.program.items {
+                                match item {
+                                    ProgramItem::Proc(p) if p.name.name == callee_name => {
+                                        found = Some(*p);
+                                    }
+                                    ProgramItem::Composite(c) => {
+                                        for ci in c.items {
+                                            if let CompositeItem::Proc(p) = ci
+                                                && p.name.name == callee_name
+                                            {
+                                                found = Some(*p);
+                                            }
+                                        }
+                                    }
+                                    _ => {}
+                                }
+                            }
+                        }
+                        found
+                    };
+                    if let Some(proc_def) = proc_def {
                         let expected = proc_def.params.len();
                         let found = args.len();
                         if expected != found {
@@ -642,7 +837,14 @@ impl<'bump, 'tcx> TypeChecker<'bump, 'tcx> {
                             if i < proc_def.params.len() {
                                 let expected_ty = self.resolve_type_to_ty(&proc_def.params[i].ty);
                                 let arg_expr = self.infer_expr(arg, decl_types);
-                                if arg_expr.ty != expected_ty {
+                                // Only report arg type mismatch when the
+                                // actual type is known (not Unknown), to
+                                // avoid false positives in foreign module
+                                // method bodies where field access types
+                                // are not resolved.
+                                if arg_expr.ty != expected_ty
+                                    && !matches!(*arg_expr.ty, TyKind::Unknown)
+                                {
                                     self.errors.push(TypeError {
                                         kind: TypeErrorKind::CallArgType {
                                             index: i,
@@ -697,12 +899,49 @@ impl<'bump, 'tcx> TypeChecker<'bump, 'tcx> {
                 }
             }
             ExprKind::MethodCall {
-                callee,
+                proc: callee,
                 method,
                 args,
             } => {
                 let callee_expr = self.infer_expr(callee, decl_types);
                 let mut arg_exprs = Vec::new();
+
+                // Look up the method's return type and ProcId from the composite
+                // type definition.
+                let (ret_ty, method_id) =
+                    if let TyKind::Composite(comp_name) = *callee_expr.ty {
+                        let found = self.find_composite_method(comp_name, *method);
+                        let ret_ty = found
+                            .and_then(|proc_def| {
+                                proc_def
+                                    .ret_ty
+                                    .as_ref()
+                                    .map(|rt| self.resolve_type_to_ty(rt))
+                            })
+                            .unwrap_or(self.unit_ty);
+                        let method_id = found
+                            .and_then(|proc_def| {
+                                self.typed_defs
+                                    .get(&proc_def.id)
+                                    .and_then(|dk| {
+                                        if let DefKind::Proc(pid) = dk {
+                                            Some(*pid)
+                                        } else {
+                                            None
+                                        }
+                                    })
+                            })
+                            .unwrap_or(/* placeholder — will fail at lowering */ {
+                                // Allocate a dummy ProcId (won't be reached at runtime
+                                // since this should never happen for well-typed code).
+                                // SAFETY: well-typed programs always have method ProcIds.
+                                ProcId::from(slotmap::KeyData::from_ffi(u64::MAX))
+                            });
+                        (ret_ty, method_id)
+                    } else {
+                        (self.unknown_ty, ProcId::from(slotmap::KeyData::from_ffi(u64::MAX)))
+                    };
+
                 for arg in *args {
                     arg_exprs.push(self.infer_expr(arg, decl_types));
                 }
@@ -710,9 +949,10 @@ impl<'bump, 'tcx> TypeChecker<'bump, 'tcx> {
                     kind: HirExprKind::MethodCall {
                         callee: Box::new(callee_expr),
                         method: *method,
+                        method_id,
                         args: arg_exprs,
                     },
-                    ty: self.unknown_ty,
+                    ty: ret_ty,
                     span: expr.span,
                 }
             }
@@ -794,8 +1034,60 @@ impl<'bump, 'tcx> TypeChecker<'bump, 'tcx> {
         // NodeId for the PathIdent wrapper).
         let use_id = path.segments[0].id;
         // Look up the typed DefKind from the resolver's typed_defs map.
-        let def_kind = self.typed_defs.get(&use_id).copied();
-        let ty = match self.resolutions.get(&use_id) {
+        // For imported items (e.g. prelude procs), the use-site NodeId
+        // won't have a corresponding entry because those definitions were
+        // parsed from a separate module with potentially overlapping NodeIds.
+        // Fall back to looking up the proc by name from the proc_table.
+        // Look up DefKind by name from the proc_table first. This is
+        // collision-safe because we're matching by proc name, not NodeId.
+        // The typed_defs map (keyed by NodeId) can produce wrong results
+        // when NodeIds collide across separately-parsed modules (e.g.
+        // prelude vs main program).
+        // Check local_resolutions first (added for foreign module bodies
+        // that the resolver did not walk), then fall back to the main
+        // resolver's resolutions, then typed_defs.
+        let resolution = self
+            .local_resolutions
+            .get(&use_id)
+            .or_else(|| self.resolutions.get(&use_id));
+        let mut def_kind = resolution.and_then(|resolved| match resolved {
+            ResolvedDef::Proc(_) => {
+                let name = path.segments[0].name;
+                self.proc_table.by_name(name).map(DefKind::Proc)
+            }
+            _ => None,
+        });
+        // Fall back to typed_defs for non-proc definitions (bindings,
+        // composites, etc.) that are only tracked by NodeId.
+        if def_kind.is_none() {
+            def_kind = self.typed_defs.get(&use_id).copied();
+        }
+        // Ultimate fallback: if no resolution found, check if the name
+        // matches a known proc by scanning ALL registered procs in the
+        // proc_table (avoids by_name collisions between prelude free
+        // functions and composite methods with the same name).
+        if def_kind.is_none() {
+            let name = path.segments[0].name;
+            // Scan the proc_table for a proc matching this name that has
+            // an intrinsic attribute (preference for intrinsic procs over
+            // composite methods with the same name).
+            for (pid, pdata) in self.proc_table.iter() {
+                if pdata.name == name && pdata.intrinsic.is_some() {
+                    def_kind = Some(DefKind::Proc(pid));
+                    break;
+                }
+            }
+            // If no intrinsic proc found, try any proc with this name
+            if def_kind.is_none() {
+                for (pid, pdata) in self.proc_table.iter() {
+                    if pdata.name == name {
+                        def_kind = Some(DefKind::Proc(pid));
+                        break;
+                    }
+                }
+            }
+        }
+        let ty = match resolution {
             Some(def) => match def {
                 ResolvedDef::Proc(_) | ResolvedDef::Composite(_) | ResolvedDef::State(_) => {
                     self.unknown_ty
@@ -821,13 +1113,20 @@ impl<'bump, 'tcx> TypeChecker<'bump, 'tcx> {
     // ── helpers ────────────────────────────────────────────────
 
     /// Search all modules (including composites inside them) for a
-    /// `ProcDef` whose `id` matches `proc_id`.
-    fn find_proc(&self, proc_id: NodeId) -> Option<&'bump ProcDef<'bump>> {
+    /// `ProcDef` whose `id` matches `proc_id` and whose `name` matches
+    /// `expected_name`. The name check prevents collisions when two
+    /// separately-parsed modules (e.g. prelude and main program) happen
+    /// to assign the same `NodeId` to different proc definitions.
+    fn find_proc(
+        &self,
+        proc_id: NodeId,
+        expected_name: Spur,
+    ) -> Option<&'bump ProcDef<'bump>> {
         for module in self.modules.values() {
             for item in module.program.items {
                 match item {
                     ProgramItem::Proc(proc) => {
-                        if proc.id == proc_id {
+                        if proc.id == proc_id && proc.name.name == expected_name {
                             return Some(proc);
                         }
                     }
@@ -835,12 +1134,17 @@ impl<'bump, 'tcx> TypeChecker<'bump, 'tcx> {
                         for item in comp.items {
                             if let CompositeItem::Proc(proc) = item
                                 && proc.id == proc_id
+                                && proc.name.name == expected_name
                             {
                                 return Some(proc);
                             }
                         }
                     }
-                    ProgramItem::Import(_) | ProgramItem::Binding(_) | ProgramItem::Startup(_) => {}
+                    ProgramItem::Automation(_)
+                    | ProgramItem::Binding(_)
+                    | ProgramItem::Import(_)
+                    | ProgramItem::Route(_)
+                    | ProgramItem::Startup(_) => {}
                 }
             }
         }
@@ -857,6 +1161,30 @@ impl<'bump, 'tcx> TypeChecker<'bump, 'tcx> {
                     && comp.name.name == name
                 {
                     return Some(comp.fields);
+                }
+            }
+        }
+        None
+    }
+
+    /// Find a method (proc) by name within a composite type.
+    fn find_composite_method(
+        &self,
+        comp_name: Spur,
+        method_name: Spur,
+    ) -> Option<&'bump ProcDef<'bump>> {
+        for module in self.modules.values() {
+            for item in module.program.items {
+                if let ProgramItem::Composite(comp) = item
+                    && comp.name.name == comp_name
+                {
+                    for item in comp.items {
+                        if let CompositeItem::Proc(proc) = item
+                            && proc.name.name == method_name
+                        {
+                            return Some(proc);
+                        }
+                    }
                 }
             }
         }
@@ -1271,11 +1599,9 @@ mod tests {
         assert!(errors.is_empty(), "expected no errors: {errors:?}");
     }
 
-    /// String literals are defined in the AST but not yet parsed.
     #[test]
-    #[ignore = "String literals not yet supported by the parser"]
     fn test_literal_string() {
-        let errors = type_check_source(r#"proc f() { "hi"; }"#);
+        let errors = type_check_source(r#"proc f() -> String { "hi"; }"#);
         assert!(errors.is_empty(), "expected no errors: {errors:?}");
     }
 

@@ -10,10 +10,8 @@ use std::collections::HashMap;
 use lasso::Spur;
 use slotmap::new_key_type;
 
-use crate::intrinsic::IntrinsicKind;
+use crate::semantic::hir::{HirBlock, HirExpr};
 use crate::semantic::type_check::Ty;
-
-use super::hir::{HirBlock, HirExpr};
 
 new_key_type! {
     /// Identifies any named definition after name resolution.
@@ -68,10 +66,11 @@ pub struct ProcData<'tcx> {
     pub params: Vec<(Spur, Ty<'tcx>)>,
     /// Optional return type annotation.
     pub ret_ty: Option<Ty<'tcx>>,
+    /// Optional intrinsic annotation from `#[intrinsic(Name)]`.
+    /// When `Some`, this proc is a built-in EXRAIL intrinsic.
+    pub intrinsic: Option<Spur>,
     /// The procedure body.
     pub body: HirBlock<'tcx>,
-    /// If this proc is a compiler-known intrinsic, the kind of intrinsic.
-    pub intrinsic: Option<IntrinsicKind>,
 }
 
 /// A table of all procedure definitions in the compilation unit.

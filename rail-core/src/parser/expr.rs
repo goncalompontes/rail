@@ -50,7 +50,21 @@ where
             ExprKind::literal(e.state().arena, e.span(), Literal::Bool(false), id)
         });
 
-    int.or(true_).or(false_).boxed()
+    let string = select! { Token::String(s) => s }.map_with(
+        |s, e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
+            let id = e.state().next_id();
+            ExprKind::literal(e.state().arena, e.span(), Literal::String(intern(s)), id)
+        },
+    );
+
+    let char = select! { Token::Char(c) => c }.map_with(
+        |c, e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
+            let id = e.state().next_id();
+            ExprKind::literal(e.state().arena, e.span(), Literal::Char(c), id)
+        },
+    );
+
+    int.or(true_).or(false_).or(string).or(char).boxed()
 }
 
 // ── Identifier ───────────────────────────────────────────────
@@ -205,7 +219,7 @@ where
     .map(|args| Op::Right(Either::Right(args)));
 
     atom.foldl_with(
-        choice((field, method, call)).repeated(),
+        choice((method, field, call)).repeated(),
         |receiver, op, e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
             let arena = e.state().arena;
             let id = e.state().next_id();

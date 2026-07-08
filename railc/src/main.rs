@@ -14,14 +14,6 @@ mod render;
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
-
-    if args.len() >= 2 && (args[1] == "--help" || args[1] == "-h") {
-        println!("Usage: railc <source-file>");
-        println!();
-        println!("Compiles a Rail DSL source file and generates EXRAIL output.");
-        std::process::exit(0);
-    }
-
     if args.len() < 2 {
         eprintln!("Usage: railc <source-file>");
         std::process::exit(1);
@@ -46,25 +38,14 @@ fn main() {
 
     match session.compile(&source_dir, &arena) {
         Ok(output) => {
-            // Successful compilation — print stats.
+            // Successful compilation — shows pipeline results.
             println!(
-                "Compilation successful: {} procedures, {} resolutions",
+                "Compilation successful: {} procedures, {} resolutions, {} MIR blocks, {} EXRAIL sequences",
                 output.hir.proc_table.iter().count(),
                 output.resolutions.len(),
+                output.mir.procs.len(),
+                output.exrail.sequences.len(),
             );
-
-            // Emit EXRAIL output if codegen succeeded.
-            if let Some(ref exrail) = output.exrail {
-                match rail_core::codegen::emit::emit(exrail) {
-                    Ok(text) => {
-                        println!("\n--- EXRAIL Output ---");
-                        println!("{text}");
-                    }
-                    Err(e) => {
-                        eprintln!("EXRAIL emission error: {e}");
-                    }
-                }
-            }
         }
         Err(err) => {
             let source = match std::fs::read_to_string(&path) {
@@ -91,13 +72,8 @@ fn compile_error_to_diagnostics(err: &CompileError<'_>) -> Vec<Diagnostic> {
         CompileError::TypeCheck(errors) => {
             errors.iter().map(|e| Diagnostic::from(e.clone())).collect()
         }
-        CompileError::Codegen(errors) => errors
-            .iter()
-            .map(|e| Diagnostic {
-                message: format!("Codegen error: {e}"),
-                span: 0..0,
-                notes: Vec::new(),
-            })
-            .collect(),
+        CompileError::Lower(errors) => {
+            errors.iter().map(|e| Diagnostic::from(e.clone())).collect()
+        }
     }
 }
