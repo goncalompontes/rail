@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use smolvec::SmolVec;
@@ -12,187 +13,293 @@ use crate::recode::{
     ty::{BindDef, BindId, ProcDef, ProcKind, Ty},
 };
 
-pub type MonoKey = (Id<ProcDef>, Arc<[Value]>);
+#[derive(Debug, Clone, PartialEq)]
+pub struct MonoKey(Id<ProcDef>, Arc<[Value]>);
+
+impl MonoKey {
+    fn hash(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        self.0.hash(&mut h); // proc ID
+        for v in self.1.iter() {
+            std::mem::discriminant(v).hash(&mut h); // which variant
+            match v {
+                Value::Int(i) => i.hash(&mut h),
+                Value::Bool(b) => b.hash(&mut h),
+                Value::Float(f) => f.to_bits().hash(&mut h), // f64 doesn't impl Hash
+                Value::String(s) => s.hash(&mut h),
+                Value::Char(c) => c.hash(&mut h),
+                Value::Unit => {}
+                Value::Proc(id) => id.hash(&mut h),
+                Value::Composite { def, fields } => {
+                    def.hash(&mut h);
+                    for f in fields.iter() {
+                        f.hash(&mut h);
+                    }
+                }
+                Value::Device { def, fields } => {
+                    def.hash(&mut h);
+                    for f in fields.iter() {
+                        f.hash(&mut h);
+                    }
+                }
+            }
+        }
+        h.finish()
+    }
+}
 
 pub struct MonoCtx<'a> {
     pub cache: Vec<(MonoKey, Id<ProcDef>)>,
     pub store: &'a mut DefStore,
-    pub bodies: &'a mut IdMap<ProcDef, HirProc>,
-    next_id: u32,
 }
 
-/// Run specialization on all procedures in the program.
-pub fn specialize(program: &mut HirProgram) -> bool {
-    let mut ctx = MonoCtx {
-        cache: Vec::new(),
-        store: &mut program.store,
-        bodies: &mut program.proc_bodies,
-        next_id: 0,
-    };
-
-    // Collect call site locations to avoid borrow conflicts with bodies
-    let mut calls: Vec<(Id<ProcDef>, Id<HirExpr>)> = Vec::new();
-    let ids: Vec<Id<ProcDef>> = ctx.bodies.keys().collect();
-    for &proc_id in &ids {
-        if let Some(phir) = ctx.bodies.get(proc_id) {
-            collect_calls_in_block(&phir.body, proc_id, &mut calls);
-        }
+impl MonoCtx<'_> {
+    pub fn insert(&mut self, key: MonoKey, id: Id<ProcDef>) {
+        self.cache.push((key, id));
     }
 
-    let mut changed = false;
-    for (proc_id, call_id) in calls {
-        changed |= specialize_call(&mut ctx, proc_id, call_id);
+    pub fn lookup(&self, key: &MonoKey) -> Option<Id<ProcDef>> {
+        self.cache.iter().find(|(k, _)| k == key).map(|(_, id)| *id)
     }
-
-    changed
 }
 
-fn collect_calls_in_block(
-    block: &HirBlock,
-    proc_id: Id<ProcDef>,
-    out: &mut Vec<(Id<ProcDef>, Id<HirExpr>)>,
+pub type Substs = [(MonoKey, Id<ProcDef>)];
+
+// What's missing:
+// 1) specialization of the proc body works but we don't actually save it in the proc storage
+// 2) we need to create an Id for it
+// 3) add it to the HirProgram storage
+// 4) create a ProcDef (clone and modify original) in the DefStore
+// 5) lookup MonoKey in the cache so we don't do duplicate work
+// 6) create substitute_proc_* functions that handle the substitution of the calls with the specialized version
+fn specialize(program: &mut HirProgram, ctx: &mut MonoCtx) {
+    // 1) compute all keys that can be used for specialization
+    let mut keys = Vec::new();
+    program.proc_bodies.iter_mut().for_each(|proc| {
+        block_compute_keys(&proc.body, ctx, &mut keys);
+    });
+
+    // 2) specialize the proc bodies using the computed keys
+    let substs = keys
+        .into_iter()
+        .map(|key| {
+            if let Some(id) = ctx.lookup(&key) {
+                return (key, id);
+            }
+
+            let proc = program
+                .proc_bodies
+                .get(key.0)
+                .expect("proc not found, internal error");
+
+            // get def
+            let def = ctx.store.proc(key.0);
+
+            let name = interner::intern(format!("{}<{}>", interner::resolve(def.name), key.hash()));
+            let ret = def.ret;
+            let kind = def.kind;
+
+            // clone the body and create new def
+            let mut specialized = proc.clone();
+            let specialized_def = ProcDef {
+                kind,
+                name,
+                params: SmolVec::new(),
+                param_ids: SmolVec::new(),
+                ret,
+            };
+
+            // specialize the body of the proc
+            specialize_proc(&mut specialized, ctx, &key.1);
+
+            // insert the specialized procs definition
+            let specialized_id = ctx.store.insert_proc(specialized_def);
+            // insert the specialized proc body
+            program.proc_bodies.insert(specialized_id, specialized);
+
+            // insert in the cache
+            ctx.insert(key.clone(), specialized_id);
+
+            (key, specialized_id)
+        })
+        .collect::<Vec<_>>();
+
+    // 3) substitute calls in the program with the specialized procs
+    program.proc_bodies.iter_mut().for_each(|proc| {
+        block_subst_calls(&mut proc.body, &substs);
+    });
+}
+
+fn block_compute_keys(block: &HirBlock, ctx: &mut MonoCtx, keys: &mut Vec<MonoKey>) {
+    block.stmts.iter().for_each(|stmt| {
+        stmt_compute_keys(&block.exprs, stmt, ctx, keys);
+    });
+}
+
+fn stmt_compute_keys(
+    exprs: &IdVec<HirExpr>,
+    stmt: &HirStmt,
+    ctx: &mut MonoCtx,
+    keys: &mut Vec<MonoKey>,
 ) {
-    for stmt in &block.stmts {
-        match stmt {
-            HirStmt::Expr(id) | HirStmt::Binding { value: id, .. } => {
-                collect_calls_in_expr(&block.exprs, *id, proc_id, out);
-            }
-            HirStmt::Block(inner) => collect_calls_in_block(inner, proc_id, out),
-            HirStmt::Launch { call } | HirStmt::Fork { call } => {
-                collect_calls_in_expr(&block.exprs, *call, proc_id, out);
-            }
-            HirStmt::Send { loco, call } => {
-                collect_calls_in_expr(&block.exprs, *loco, proc_id, out);
-                collect_calls_in_expr(&block.exprs, *call, proc_id, out);
-            }
+    match stmt {
+        HirStmt::Block(block) => block_compute_keys(block, ctx, keys),
+        HirStmt::Expr(id)
+        | HirStmt::Binding { value: id, .. }
+        | HirStmt::Launch { call: id }
+        | HirStmt::Fork { call: id } => {
+            expr_compute_keys(exprs, *id, ctx, keys);
+        }
+        HirStmt::Send { loco, call } => {
+            expr_compute_keys(exprs, *loco, ctx, keys);
+            expr_compute_keys(exprs, *call, ctx, keys);
         }
     }
 }
 
-fn collect_calls_in_expr(
+fn expr_compute_keys(
     exprs: &IdVec<HirExpr>,
     id: Id<HirExpr>,
-    proc_id: Id<ProcDef>,
-    out: &mut Vec<(Id<ProcDef>, Id<HirExpr>)>,
+    ctx: &mut MonoCtx,
+    keys: &mut Vec<MonoKey>,
 ) {
-    exprs.for_children(id, |_, child| {
-        collect_calls_in_expr(exprs, child, proc_id, out);
-    });
-    if let HirExprKind::Call { .. } = &exprs[id].kind {
-        out.push((proc_id, id));
-    }
-}
+    exprs.for_children(id, |exprs, id| expr_compute_keys(exprs, id, ctx, keys));
 
-fn specialize_call(ctx: &mut MonoCtx, proc_id: Id<ProcDef>, call_id: Id<HirExpr>) -> bool {
-    // Extract info from the call node — callee is Id<ProcDef> directly
-    let (callee_id, args) = {
-        let phir = ctx.bodies.get(proc_id).unwrap();
-        let kind = phir.body.exprs[call_id].kind.clone();
-        match &kind {
-            HirExprKind::Call { callee, args } => (*callee, args.clone()),
-            _ => return false,
-        }
-    };
-
-    // Skip if callee is already zero-param
-    if ctx.store.proc(callee_id).params.is_empty() {
-        return false;
-    }
-
-    // Re-borrow exprs to collect const args
-    let const_args: Arc<[Value]> = {
-        let exprs = &ctx.bodies.get(proc_id).unwrap().body.exprs;
-        args.iter()
-            .map(|arg| match &exprs[*arg].kind {
-                HirExprKind::Const(v) => Some(v.clone()),
+    if let HirExprKind::Call { callee, args } = &exprs.get(&id).kind {
+        let callee = *callee;
+        let args = args
+            .iter()
+            .map(|arg| match &exprs.get(arg).kind {
+                HirExprKind::Const(value) => Some(value.clone()),
                 _ => None,
             })
-            .collect::<Option<Vec<_>>>()
-            .map(Into::into)
-            .unwrap_or(return false)
-    };
-
-    let key: MonoKey = (callee_id, const_args.clone());
-
-    // Check cache
-    let new_id = match ctx.cache.iter().find(|(k, _)| k == &key) {
-        Some(&(_, id)) => id,
-        None => {
-            let cloned_body = ctx.bodies.get(callee_id).unwrap().body.clone();
-            let id = create_specialized(ctx, callee_id, cloned_body, &const_args);
-            ctx.cache.push((key, id));
-            id
+            .collect::<Option<Arc<_>>>();
+        if let Some(args) = args {
+            keys.push(MonoKey(callee, args));
         }
-    };
-
-    // Replace the call site
-    let body = ctx.bodies.get_mut(proc_id).unwrap();
-    body.body.exprs.get_mut(&call_id).kind = HirExprKind::Const(Value::Proc(new_id));
-    body.body.exprs.get_mut(&call_id).ty = Ty::Proc(new_id);
-
-    true
+    }
 }
 
-fn create_specialized(
-    ctx: &mut MonoCtx,
-    callee_id: Id<ProcDef>,
-    mut cloned_body: HirBlock,
-    args: &[Value],
-) -> Id<ProcDef> {
-    // Read callee info — drop borrow before mutating ctx
-    let (kind, name, ret) = {
-        let def = ctx.store.proc(callee_id);
-        let name_str = interner::resolve(def.name).to_string();
-        let name = interner::intern(&format!("{}_{}", name_str, ctx.next_id));
+type BindMap<'a> = Vec<(Id<BindDef>, &'a Value)>;
 
-        // Replace each param's BindRef with its const value
-        for (i, arg) in args.iter().enumerate() {
-            if let Some(&param_id) = def.param_ids.get(i) {
-                replace_bindref_in_block(&mut cloned_body, param_id, arg);
+fn specialize_proc(proc: &mut HirProc, ctx: &mut MonoCtx, args: &[Value]) {
+    let mut env = proc
+        .params
+        .iter()
+        .copied()
+        .zip(args.iter())
+        .collect::<Vec<_>>();
+    block_subst_binds(&mut proc.body, &mut env);
+    proc.params.clear();
+}
+
+fn block_subst_binds(block: &mut HirBlock, env: &mut BindMap) {
+    block
+        .stmts
+        .iter_mut()
+        .for_each(|stmt| stmt_subst_binds(&mut block.exprs, stmt, env));
+}
+
+fn stmt_subst_binds(exprs: &mut IdVec<HirExpr>, stmt: &mut HirStmt, env: &mut BindMap) {
+    match stmt {
+        HirStmt::Expr(id)
+        | HirStmt::Binding { value: id, .. }
+        | HirStmt::Launch { call: id }
+        | HirStmt::Fork { call: id } => {
+            expr_subst_binds(exprs, *id, env);
+        }
+        HirStmt::Block(hir_block) => block_subst_binds(hir_block, env),
+        HirStmt::Send { loco, call } => {
+            expr_subst_binds(exprs, *loco, env);
+            expr_subst_binds(exprs, *call, env);
+        }
+    }
+}
+
+fn expr_subst_binds(exprs: &mut IdVec<HirExpr>, id: Id<HirExpr>, env: &mut BindMap) {
+    exprs.for_children_mut(id, |exprs, id| expr_subst_binds(exprs, id, env));
+
+    let expr = exprs.get_mut(&id);
+    match &mut expr.kind {
+        HirExprKind::BindRef { id, .. } => {
+            if let Some(value) = env.iter().find(|(it, _)| it == id).map(|(_, value)| value) {
+                expr.kind = HirExprKind::Const((*value).clone());
             }
         }
-
-        (def.kind, name, def.ret)
-    };
-    ctx.next_id += 1;
-
-    // Allocate and define the specialized ProcDef
-    let new_id = ctx.store.allocate_proc();
-    let new_def = ProcDef {
-        kind,
-        name,
-        params: SmolVec::new(),
-        param_ids: SmolVec::new(),
-        ret,
-    };
-    ctx.store.define_proc(&new_id, new_def);
-    ctx.bodies.insert(
-        new_id,
-        HirProc {
-            kind,
-            body: cloned_body,
-        },
-    );
-
-    new_id
+        HirExprKind::Block(block) => block_subst_binds(block, env),
+        _ => {}
+    }
 }
 
-fn replace_bindref_in_block(block: &mut HirBlock, target_id: Id<BindDef>, value: &Value) {
-    let ids: Vec<Id<HirExpr>> = block.exprs.ids().collect();
-    for id in ids {
-        let is_match = match &block.exprs[id].kind {
-            HirExprKind::BindRef { id: bind_id, .. } => *bind_id == target_id,
-            _ => false,
-        };
-        if is_match {
-            let ty = value.ty();
-            block.exprs.get_mut(&id).kind = HirExprKind::Const(value.clone());
-            block.exprs.get_mut(&id).ty = ty;
+fn block_subst_calls(block: &mut HirBlock, substs: &Substs) {
+    block
+        .stmts
+        .iter_mut()
+        .for_each(|stmt| stmt_subst_calls(&mut block.exprs, stmt, substs));
+}
+
+fn stmt_subst_calls(exprs: &mut IdVec<HirExpr>, stmt: &mut HirStmt, substs: &Substs) {
+    match stmt {
+        HirStmt::Expr(id)
+        | HirStmt::Binding { value: id, .. }
+        | HirStmt::Launch { call: id }
+        | HirStmt::Fork { call: id } => expr_subst_calls(exprs, *id, substs),
+        HirStmt::Block(block) => block_subst_calls(block, substs),
+        HirStmt::Send { loco, call } => {
+            expr_subst_calls(exprs, *loco, substs);
+            expr_subst_calls(exprs, *call, substs);
         }
     }
-    for stmt in block.stmts.iter_mut() {
-        if let HirStmt::Block(inner) = stmt {
-            replace_bindref_in_block(inner, target_id, value);
+}
+
+fn expr_subst_calls(exprs: &mut IdVec<HirExpr>, id: Id<HirExpr>, substs: &Substs) {
+    exprs.for_children_mut(id, |exprs, id| expr_subst_calls(exprs, id, substs));
+
+    let expr = exprs.get_mut(&id);
+    match &mut expr.kind {
+        HirExprKind::Call { callee, args } => {
+            let args = args.clone();
+            let callee = *callee;
+            if let Some(specialized) = find_specialization(exprs, substs, callee, &args) {
+                exprs.get_mut(&id).kind = HirExprKind::Call {
+                    callee: specialized,
+                    args: Arc::new([]),
+                };
+            }
         }
+        HirExprKind::Block(block) => block_subst_calls(block, substs),
+        _ => {}
     }
+}
+
+fn find_specialization(
+    exprs: &IdVec<HirExpr>,
+    substs: &Substs,
+    callee: Id<ProcDef>,
+    args: &[Id<HirExpr>],
+) -> Option<Id<ProcDef>> {
+    substs
+        .iter()
+        .find_map(|(key, specialized)| {
+            if key.0 != callee {
+                return None;
+            }
+
+            if key.1.len() != args.len() {
+                return None;
+            }
+
+            if !key.1.iter().zip(args).all(|(key_value, call_arg)| {
+                match &exprs.get(call_arg).kind {
+                    HirExprKind::Const(value) => value == key_value,
+                    _ => false,
+                }
+            }) {
+                return None;
+            }
+
+            Some(specialized)
+        })
+        .copied()
 }

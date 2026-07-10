@@ -14,7 +14,7 @@ static INTERNER: LazyLock<ThreadedRodeo<Spur>> = LazyLock::new(ThreadedRodeo::ne
 ///
 /// The returned key can be cheaply copied and compared. Use [`resolve`] to
 /// recover the original string.
-pub fn intern(s: &str) -> Spur {
+pub fn intern(s: impl AsRef<str>) -> Spur {
     INTERNER.get_or_intern(s)
 }
 

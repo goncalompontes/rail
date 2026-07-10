@@ -1,7 +1,10 @@
 use std::collections::HashMap;
+use std::hash::Hasher;
 use std::iter;
 use std::marker::PhantomData;
 use std::sync::Arc;
+
+use smolvec::SmolVec;
 
 use chumsky::span::SimpleSpan;
 
@@ -16,7 +19,9 @@ use crate::recode::error::{CompileError, CompileErrorKind, ResolvedKind};
 use crate::recode::id_vec::{Id, IdVec};
 use crate::recode::module_tree::{FileModule, ModuleId, ModuleKind};
 use crate::recode::store::DefStore;
-use crate::recode::ty::{BindDef, BindId, CompDef, DeviceDef, DeviceMethod, Field, ProcDef, ProcKind, Ty};
+use crate::recode::ty::{
+    BindDef, BindId, CompDef, DeviceDef, DeviceMethod, Field, ProcDef, ProcKind, Ty,
+};
 
 // ── Secondary storage (type-safe Id-indexed map) ──────────
 
@@ -88,9 +93,13 @@ impl<K, V> Default for IdMap<K, V> {
 // ── Proc HIR (one per procedure definition) ───────────────
 
 /// The typed body of a single procedure.
+#[derive(Debug, Clone)]
 pub struct HirProc {
     /// Whether this is a Proc, Route, or Automation.
     pub kind: ProcKind,
+    /// Bind IDs for each parameter, in declaration order.
+    /// Populated during resolution, used by monomorphization.
+    pub params: SmolVec<BindId>,
     /// The procedure body — owns its own expression pool.
     pub body: HirBlock,
 }
@@ -210,6 +219,45 @@ impl From<Literal> for Value {
             Literal::String(v) => Self::String(v),
             Literal::Char(v) => Self::Char(v),
             Literal::Unit => Self::Unit,
+        }
+    }
+}
+
+impl std::hash::Hash for Value {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        // Discriminant first, so different variants never collide trivially.
+        std::mem::discriminant(self).hash(state);
+
+        match self {
+            Value::Int(i) => i.hash(state),
+            Value::Bool(b) => b.hash(state),
+            Value::Float(f) => {
+                // f64 has no Hash impl (NaN/±0.0 issues), so hash the bit pattern.
+                // Note: this means NaN hashes consistently but distinct NaN bit
+                // patterns will hash differently, and +0.0/-0.0 will hash
+                // differently too. If your PartialEq treats those as equal,
+                // normalize them here to keep Hash/Eq consistent.
+                let bits = if f.is_nan() {
+                    f64::NAN.to_bits() // canonicalize all NaNs
+                } else if *f == 0.0 {
+                    0.0f64.to_bits() // canonicalize -0.0 to +0.0
+                } else {
+                    f.to_bits()
+                };
+                bits.hash(state);
+            }
+            Value::String(s) => s.hash(state),
+            Value::Char(c) => c.hash(state),
+            Value::Unit => {}
+            Value::Proc(id) => id.hash(state),
+            Value::Composite { def, fields } => {
+                def.hash(state);
+                fields.hash(state);
+            }
+            Value::Device { def, fields } => {
+                def.hash(state);
+                fields.hash(state);
+            }
         }
     }
 }
@@ -550,7 +598,12 @@ impl<'a, 'prog> HirBuilder<'a, 'prog> {
             .namespace
             .lookup_proc(*def.name)
             .expect("proc declared but not in namespace");
-        let phir = self.build_block_with_proc(module, proc_id, def.body);
+        let mut phir = self.build_block_with_proc(module, proc_id, def.body);
+        phir.params = def
+            .params
+            .iter()
+            .map(|p| module.binds[&p.name.id])
+            .collect();
         (proc_id, phir)
     }
 
@@ -565,6 +618,7 @@ impl<'a, 'prog> HirBuilder<'a, 'prog> {
         let body_hir = self.build_block(&module.binds, body);
         HirProc {
             kind,
+            params: SmolVec::new(),
             body: body_hir,
         }
     }
@@ -576,11 +630,7 @@ impl<'a, 'prog> HirBuilder<'a, 'prog> {
     /// Each block creates its own expression pool. Expression IDs are local
     /// to the block — nested blocks get their own pools.
     /// `binds` is the module's binding resolution map (NodeId → BindId).
-    fn build_block(
-        &self,
-        binds: &HashMap<NodeId, BindId>,
-        block: &ast::Block<'prog>,
-    ) -> HirBlock {
+    fn build_block(&self, binds: &HashMap<NodeId, BindId>, block: &ast::Block<'prog>) -> HirBlock {
         let mut exprs = IdVec::new();
         let stmts: Vec<HirStmt> = block
             .stmts
@@ -613,7 +663,11 @@ impl<'a, 'prog> HirBuilder<'a, 'prog> {
             Some(tail) => HirTerminator::Expr(self.build_expr(binds, &mut exprs, tail)),
             None => HirTerminator::Unit,
         };
-        HirBlock { exprs, stmts, terminator }
+        HirBlock {
+            exprs,
+            stmts,
+            terminator,
+        }
     }
 
     /// Build a single HirExpr from an AST expression node.
@@ -680,8 +734,10 @@ impl<'a, 'prog> HirBuilder<'a, 'prog> {
 
             ExprKind::Call { callee, args } => {
                 let callee_id = self.build_expr(binds, exprs, callee);
-                let arg_ids: Vec<Id<HirExpr>> =
-                    args.iter().map(|a| self.build_expr(binds, exprs, a)).collect();
+                let arg_ids: Vec<Id<HirExpr>> = args
+                    .iter()
+                    .map(|a| self.build_expr(binds, exprs, a))
+                    .collect();
                 let proc_id = self
                     .resolved
                     .get(&callee.id)
@@ -807,11 +863,10 @@ impl<'a, 'prog> HirBuilder<'a, 'prog> {
             .unwrap_or(Ty::Error);
 
         let args: Arc<[Id<HirExpr>]> = match &init.kind {
-            InitKind::Positional(args) => {
-                args.iter()
-                    .map(|a| self.build_expr(binds, exprs, a))
-                    .collect()
-            }
+            InitKind::Positional(args) => args
+                .iter()
+                .map(|a| self.build_expr(binds, exprs, a))
+                .collect(),
             InitKind::Named(named_fields) => {
                 let field_names: Arc<[Spur]> = match ty {
                     Ty::Composite(id) => {
@@ -938,7 +993,11 @@ impl IdVec<HirExpr> {
                 }
             }
             HirExprKind::Block(hir_block) => {
-                fn foreach(stmts: &[HirStmt], slf: &IdVec<HirExpr>, v: &mut impl FnMut(&IdVec<HirExpr>, Id<HirExpr>)) {
+                fn foreach(
+                    stmts: &[HirStmt],
+                    slf: &IdVec<HirExpr>,
+                    v: &mut impl FnMut(&IdVec<HirExpr>, Id<HirExpr>),
+                ) {
                     for stmt in stmts {
                         match stmt {
                             HirStmt::Expr(id) => v(slf, *id),

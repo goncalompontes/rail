@@ -69,7 +69,7 @@ pub struct BindDef(pub Ty);
 
 pub type BindId = Id<BindDef>;
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct ProcDef {
     pub kind: ProcKind,
     pub name: Spur,
