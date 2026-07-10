@@ -1,109 +1,129 @@
 use std::collections::HashSet;
 
-use chumsky::container::Seq;
-use lasso::Spur;
-
-use crate::{
-    parser::expr,
-    recode::{
-        hir::{HirBlock, HirExpr, HirExprKind, HirStmt, HirTerminator, IdMap},
-        id_vec::{Id, IdVec},
-        ty::BindDef,
-    },
+use crate::recode::{
+    hir::{HirBlock, HirExpr, HirExprKind, HirProgram, HirStmt, HirTerminator},
+    id_vec::{Id, IdVec},
+    ty::BindDef,
 };
 
-fn dce_block(block: &mut HirBlock) {
-    // we create a set of all live veriables, this is used to compute purity
-    //let set = HashSet::new();
-}
-
-fn block_insert_reachable(block: &HirBlock, live: &mut HashSet<Id<BindDef>>) {
-    if let HirTerminator::Expr(id) = block.terminator {
-        expr_insert_reachable(&block.exprs, id, live);
+pub fn apply(program: &mut HirProgram) -> bool {
+    let mut changed = false;
+    for phir in program.proc_bodies.iter_mut() {
+        let mut live = HashSet::new();
+        dce_block(&mut phir.body, &mut live, true, &mut changed);
     }
-
-    block.stmts.iter().rev().for_each(|stmt| {
-        stmt_insert_reachable(&block.exprs, stmt, live);
-    });
+    changed
 }
 
-fn stmt_insert_reachable(exprs: &IdVec<HirExpr>, stmt: &HirStmt, live: &mut HashSet<Id<BindDef>>) {
-    match stmt {
-        HirStmt::Binding { id, value, .. } => {
-            if live.contains(id) {
-                expr_insert_reachable(exprs, *value, live);
-            }
-        }
-        HirStmt::Expr(id) => todo!(),
-        HirStmt::Block(hir_block) => todo!(),
-        HirStmt::Launch { call } => todo!(),
-        HirStmt::Fork { call } => todo!(),
-        HirStmt::Send { loco, call } => todo!(),
-    }
-}
-
-fn expr_insert_reachable(exprs: &IdVec<HirExpr>, id: Id<HirExpr>, live: &mut HashSet<Id<BindDef>>) {
-    exprs.for_children(id, |exprs, id| expr_insert_reachable(exprs, id, live));
-
-    match &exprs.get(&id).kind {
-        HirExprKind::BindRef { id, .. } => {
-            live.insert(*id);
-        }
-        HirExprKind::Block(block) => block_insert_reachable(block, live),
-        _ => {}
-    }
-}
-
-fn block_is_live(block: &HirBlock, live: &HashSet<Id<BindDef>>) -> bool {
-    if let HirTerminator::Expr(id) = block.terminator
-        && expr_is_live(&block.exprs, id, live)
-    {
-        return true;
+fn dce_block(
+    block: &mut HirBlock,
+    live: &mut HashSet<Id<BindDef>>,
+    used: bool,
+    changed: &mut bool,
+) -> bool {
+    let dead_terminator = if let HirTerminator::Expr(id) = block.terminator {
+        dce_expr(&mut block.exprs, id, live, used, changed)
+    } else {
+        true
     };
 
-    block
+    let dead_flags: Vec<bool> = block
         .stmts
-        .iter()
-        .rev()
-        .any(|stmt| stmt_is_live(&block.exprs, stmt, live))
+        .iter_mut()
+        .map(|stmt| dce_stmt(&mut block.exprs, stmt, live, changed))
+        .collect();
+
+    // Remove dead statements — iterate in reverse to preserve indices
+    let mut any_removed = false;
+    for idx in (0..dead_flags.len()).rev() {
+        if dead_flags[idx] {
+            block.stmts.remove(idx);
+            any_removed = true;
+        }
+    }
+    if any_removed {
+        *changed = true;
+    }
+
+    block.stmts.is_empty() && dead_terminator && !used
 }
 
-fn stmt_is_live(exprs: &IdVec<HirExpr>, stmt: &HirStmt, live: &HashSet<Id<BindDef>>) -> bool {
+fn dce_stmt(
+    exprs: &mut IdVec<HirExpr>,
+    stmt: &mut HirStmt,
+    live: &mut HashSet<Id<BindDef>>,
+    changed: &mut bool,
+) -> bool {
     match stmt {
-        HirStmt::Expr(id) => expr_is_live(exprs, *id, live),
-        HirStmt::Block(block) => block_is_live(block, live),
+        HirStmt::Expr(id) => dce_expr(exprs, *id, live, false, changed),
+        HirStmt::Block(block) => dce_block(block, live, false, changed),
         HirStmt::Binding { id, value, .. } => {
-            live.contains(id) || expr_is_live(exprs, *value, live)
+            dce_expr(exprs, *value, live, live.contains(id), changed)
         }
-        HirStmt::Launch { .. } | HirStmt::Fork { .. } | HirStmt::Send { .. } => true,
+        HirStmt::Launch { call: id } | HirStmt::Fork { call: id } => {
+            dce_expr(exprs, *id, live, true, changed);
+            false
+        }
+        HirStmt::Send { loco, call } => {
+            dce_expr(exprs, *loco, live, true, changed);
+            dce_expr(exprs, *call, live, true, changed);
+            false
+        }
     }
 }
 
-fn expr_is_live(exprs: &IdVec<HirExpr>, id: Id<HirExpr>, live: &HashSet<Id<BindDef>>) -> bool {
-    match &exprs.get(&id).kind {
-        HirExprKind::Const(..) | HirExprKind::BindRef { .. } => false,
-        HirExprKind::Call { .. } => true,
-        HirExprKind::IntrinsicCall(intrinsic_call) => {
-            // we need to special case this
-            true
+fn dce_expr(
+    exprs: &mut IdVec<HirExpr>,
+    id: Id<HirExpr>,
+    live: &mut HashSet<Id<BindDef>>,
+    used: bool,
+    changed: &mut bool,
+) -> bool {
+    match &mut exprs.get_mut(&id).kind {
+        HirExprKind::BindRef { id, .. } => {
+            if used {
+                live.insert(*id);
+            }
+            !used
         }
-        HirExprKind::FieldAccess {
-            receiver,
-            comp,
-            field,
-        } => expr_is_live(exprs, *receiver, live),
-        HirExprKind::MakeComposite { ty, args } => {
-            args.iter().any(|arg| expr_is_live(exprs, *arg, live))
+        HirExprKind::Block(block) => dce_block(block, live, used, changed) && !used,
+        HirExprKind::Const(..) => !used,
+        HirExprKind::Call { args, .. } => {
+            args.clone().iter().for_each(|arg| {
+                dce_expr(exprs, *arg, live, used, changed);
+            });
+            false
         }
-        HirExprKind::Binary { op, lhs, rhs } => {
-            expr_is_live(exprs, *lhs, live) || expr_is_live(exprs, *rhs, live)
+        HirExprKind::IntrinsicCall(..) => {
+            false
         }
-        HirExprKind::Unary { op, operand } => expr_is_live(exprs, *operand, live),
+        HirExprKind::FieldAccess { receiver, .. } => {
+            let receiver = *receiver;
+            dce_expr(exprs, receiver, live, used, changed)
+        }
+        HirExprKind::MakeComposite { args, .. } => args
+            .clone()
+            .iter()
+            .fold(!used, |dead, arg| dead && dce_expr(exprs, *arg, live, used, changed)),
+        HirExprKind::Binary { lhs, rhs, .. } => {
+            let lhs = *lhs;
+            let rhs = *rhs;
+            dce_expr(exprs, lhs, live, used, changed)
+                && dce_expr(exprs, rhs, live, used, changed)
+                && !used
+        }
+        HirExprKind::Unary { operand, .. } => {
+            let id = *operand;
+            dce_expr(exprs, id, live, used, changed) && !used
+        }
         HirExprKind::If { cond, then, else_ } => {
-            expr_is_live(exprs, *cond, live)
-                || expr_is_live(exprs, *then, live)
-                || else_.is_some_and(|else_| expr_is_live(exprs, else_, live))
+            let cond = *cond;
+            let then_id = *then;
+            let else_id = *else_;
+            dce_expr(exprs, cond, live, used, changed)
+                && dce_expr(exprs, then_id, live, used, changed)
+                && (else_id).is_none_or(|else_| dce_expr(exprs, else_, live, used, changed))
+                && !used
         }
-        HirExprKind::Block(block) => block_is_live(block, live),
     }
 }

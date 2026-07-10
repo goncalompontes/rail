@@ -49,12 +49,11 @@ impl MonoKey {
     }
 }
 
-pub struct MonoCtx<'a> {
+pub struct MonoCtx {
     pub cache: Vec<(MonoKey, Id<ProcDef>)>,
-    pub store: &'a mut DefStore,
 }
 
-impl MonoCtx<'_> {
+impl MonoCtx {
     pub fn insert(&mut self, key: MonoKey, id: Id<ProcDef>) {
         self.cache.push((key, id));
     }
@@ -73,7 +72,12 @@ pub type Substs = [(MonoKey, Id<ProcDef>)];
 // 4) create a ProcDef (clone and modify original) in the DefStore
 // 5) lookup MonoKey in the cache so we don't do duplicate work
 // 6) create substitute_proc_* functions that handle the substitution of the calls with the specialized version
-fn specialize(program: &mut HirProgram, ctx: &mut MonoCtx) {
+pub fn apply(program: &mut HirProgram) -> bool {
+    let mut ctx = MonoCtx { cache: Vec::new() };
+    specialize(program, &mut ctx)
+}
+
+fn specialize(program: &mut HirProgram, ctx: &mut MonoCtx) -> bool {
     // 1) compute all keys that can be used for specialization
     let mut keys = Vec::new();
     program.proc_bodies.iter_mut().for_each(|proc| {
@@ -94,7 +98,7 @@ fn specialize(program: &mut HirProgram, ctx: &mut MonoCtx) {
                 .expect("proc not found, internal error");
 
             // get def
-            let def = ctx.store.proc(key.0);
+            let def = program.store.proc(key.0);
 
             let name = interner::intern(format!("{}<{}>", interner::resolve(def.name), key.hash()));
             let ret = def.ret;
@@ -114,7 +118,7 @@ fn specialize(program: &mut HirProgram, ctx: &mut MonoCtx) {
             specialize_proc(&mut specialized, ctx, &key.1);
 
             // insert the specialized procs definition
-            let specialized_id = ctx.store.insert_proc(specialized_def);
+            let specialized_id = program.store.insert_proc(specialized_def);
             // insert the specialized proc body
             program.proc_bodies.insert(specialized_id, specialized);
 
@@ -125,10 +129,13 @@ fn specialize(program: &mut HirProgram, ctx: &mut MonoCtx) {
         })
         .collect::<Vec<_>>();
 
+    let mut changed = false;
+
     // 3) substitute calls in the program with the specialized procs
     program.proc_bodies.iter_mut().for_each(|proc| {
-        block_subst_calls(&mut proc.body, &substs);
+        block_subst_calls(&mut proc.body, &substs, &mut changed);
     });
+    changed
 }
 
 fn block_compute_keys(block: &HirBlock, ctx: &mut MonoCtx, keys: &mut Vec<MonoKey>) {
@@ -232,29 +239,39 @@ fn expr_subst_binds(exprs: &mut IdVec<HirExpr>, id: Id<HirExpr>, env: &mut BindM
     }
 }
 
-fn block_subst_calls(block: &mut HirBlock, substs: &Substs) {
+fn block_subst_calls(block: &mut HirBlock, substs: &Substs, changed: &mut bool) {
     block
         .stmts
         .iter_mut()
-        .for_each(|stmt| stmt_subst_calls(&mut block.exprs, stmt, substs));
+        .for_each(|stmt| stmt_subst_calls(&mut block.exprs, stmt, substs, changed));
 }
 
-fn stmt_subst_calls(exprs: &mut IdVec<HirExpr>, stmt: &mut HirStmt, substs: &Substs) {
+fn stmt_subst_calls(
+    exprs: &mut IdVec<HirExpr>,
+    stmt: &mut HirStmt,
+    substs: &Substs,
+    changed: &mut bool,
+) {
     match stmt {
         HirStmt::Expr(id)
         | HirStmt::Binding { value: id, .. }
         | HirStmt::Launch { call: id }
-        | HirStmt::Fork { call: id } => expr_subst_calls(exprs, *id, substs),
-        HirStmt::Block(block) => block_subst_calls(block, substs),
+        | HirStmt::Fork { call: id } => expr_subst_calls(exprs, *id, substs, changed),
+        HirStmt::Block(block) => block_subst_calls(block, substs, changed),
         HirStmt::Send { loco, call } => {
-            expr_subst_calls(exprs, *loco, substs);
-            expr_subst_calls(exprs, *call, substs);
+            expr_subst_calls(exprs, *loco, substs, changed);
+            expr_subst_calls(exprs, *call, substs, changed);
         }
     }
 }
 
-fn expr_subst_calls(exprs: &mut IdVec<HirExpr>, id: Id<HirExpr>, substs: &Substs) {
-    exprs.for_children_mut(id, |exprs, id| expr_subst_calls(exprs, id, substs));
+fn expr_subst_calls(
+    exprs: &mut IdVec<HirExpr>,
+    id: Id<HirExpr>,
+    substs: &Substs,
+    changed: &mut bool,
+) {
+    exprs.for_children_mut(id, |exprs, id| expr_subst_calls(exprs, id, substs, changed));
 
     let expr = exprs.get_mut(&id);
     match &mut expr.kind {
@@ -266,9 +283,10 @@ fn expr_subst_calls(exprs: &mut IdVec<HirExpr>, id: Id<HirExpr>, substs: &Substs
                     callee: specialized,
                     args: Arc::new([]),
                 };
+                *changed = true;
             }
         }
-        HirExprKind::Block(block) => block_subst_calls(block, substs),
+        HirExprKind::Block(block) => block_subst_calls(block, substs, changed),
         _ => {}
     }
 }
