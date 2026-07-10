@@ -1,0 +1,179 @@
+//! Hardware configuration — board types, instances, and TOML parsing.
+//!
+//! Defines what hardware is available and how many boards are installed.
+//! Uses `toml` + `serde` for parsing.
+
+use serde::Deserialize;
+
+// ── Pin kind ─────────────────────────────────────────────
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub enum PinKind {
+    DigitalIn,
+    DigitalOut,
+    PWM,
+    AnalogIn,
+    AnalogOut,
+}
+
+// ── Address range ─────────────────────────────────────────
+
+#[derive(Debug, Clone, Copy, Deserialize)]
+pub struct AddressRange {
+    #[serde(deserialize_with = "deserialize_u8_hex")]
+    pub start: u8,
+    #[serde(deserialize_with = "deserialize_u8_hex")]
+    pub end: u8,
+}
+
+// ── Pin capabilities ─────────────────────────────────────
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct PinCapabilities {
+    pub kind: Vec<PinKind>,
+    pub count: u8,
+}
+
+// ── Board type ───────────────────────────────────────────
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct BoardType {
+    pub name: String,
+    pub description: Option<String>,
+    pub address_range: AddressRange,
+    pub pins: PinCapabilities,
+}
+
+// ── Board instance ───────────────────────────────────────
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct BoardInstance {
+    #[serde(rename = "type")]
+    pub type_name: String,
+    #[serde(default = "one")]
+    pub count: u8,
+    #[serde(deserialize_with = "deserialize_u8_hex_opt", default)]
+    pub address: Option<u8>,
+}
+
+const fn one() -> u8 { 1 }
+
+// ── Top-level config ─────────────────────────────────────
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct HardwareConfig {
+    #[serde(default)]
+    pub board: Vec<BoardType>,
+    #[serde(default)]
+    pub instance: Vec<BoardInstance>,
+}
+
+impl HardwareConfig {
+    /// Parse hardware config from a TOML string.
+    pub fn parse(toml_str: &str) -> Result<Self, Vec<String>> {
+        toml::from_str::<Self>(toml_str).map_err(|e| vec![e.to_string()])
+    }
+}
+
+// ── Hex deserializer ─────────────────────────────────────
+
+/// Deserialize a `u8` from a hex literal like `0x20` or from a plain integer.
+fn deserialize_u8_hex<'de, D>(deserializer: D) -> Result<u8, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    use serde::de;
+    struct HexVisitor;
+    impl<'de> de::Visitor<'de> for HexVisitor {
+        type Value = u8;
+        fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+            f.write_str("a hex integer (0x20) or decimal integer")
+        }
+        fn visit_i64<E: de::Error>(self, v: i64) -> Result<u8, E> {
+            u8::try_from(v).map_err(|_| E::custom("value out of range for u8"))
+        }
+        fn visit_u64<E: de::Error>(self, v: u64) -> Result<u8, E> {
+            u8::try_from(v).map_err(|_| E::custom("value out of range for u8"))
+        }
+        fn visit_str<E: de::Error>(self, s: &str) -> Result<u8, E> {
+            let s = s.trim();
+            if let Some(hex) = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) {
+                u8::from_str_radix(hex, 16).map_err(|_| E::custom("invalid hex value"))
+            } else {
+                s.parse::<u8>().map_err(|_| E::custom("invalid integer value"))
+            }
+        }
+    }
+    deserializer.deserialize_any(HexVisitor)
+}
+
+/// Deserialize an `Option<u8>` from a hex literal or plain integer.
+fn deserialize_u8_hex_opt<'de, D>(deserializer: D) -> Result<Option<u8>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    deserialize_u8_hex(deserializer).map(Some)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_basic_toml() {
+        let toml = r#"
+[[board]]
+name = "MCP23017_16io"
+description = "16-channel GPIO expander"
+address_range = { start = 0x20, end = 0x27 }
+pins = { kind = ["DigitalIn", "DigitalOut"], count = 16 }
+
+[[board]]
+name = "PCA9685_16pwm"
+description = "16-channel PWM driver"
+address_range = { start = 0x40, end = 0x7F }
+pins = { kind = ["PWM"], count = 16 }
+
+[[instance]]
+type = "MCP23017_16io"
+count = 2
+
+[[instance]]
+type = "PCA9685_16pwm"
+address = 0x40
+"#;
+
+        let config = HardwareConfig::parse(toml).unwrap();
+        assert_eq!(config.board.len(), 2);
+        assert_eq!(config.instance.len(), 2);
+        assert_eq!(config.board[0].name, "MCP23017_16io");
+        assert_eq!(config.board[0].pins.count, 16);
+        assert_eq!(config.board[0].address_range.start, 0x20);
+        assert_eq!(config.board[0].address_range.end, 0x27);
+        assert_eq!(config.instance[0].type_name, "MCP23017_16io");
+        assert_eq!(config.instance[0].count, 2);
+        assert!(config.instance[1].address.is_some());
+    }
+
+    #[test]
+    fn parse_empty() {
+        let config = HardwareConfig::parse("").unwrap();
+        assert!(config.board.is_empty());
+        assert!(config.instance.is_empty());
+    }
+
+    #[test]
+    fn parse_decimal_addresses() {
+        let toml = r#"
+[[board]]
+name = "Test"
+description = "decimal test"
+address_range = { start = 32, end = 39 }
+pins = { kind = ["DigitalIn"], count = 8 }
+"#;
+        let config = HardwareConfig::parse(toml).unwrap();
+        assert_eq!(config.board[0].address_range.start, 32);
+        assert_eq!(config.board[0].address_range.end, 39);
+    }
+}

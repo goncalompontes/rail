@@ -15,22 +15,18 @@ pub struct Ctx<'a> {
     pub defs: &'a DefStore,
 }
 
-pub struct ConstFold;
-
-impl ConstFold {
-    pub fn apply(hir: &mut HirProgram) -> bool {
-        let mut changed = false;
-        let env = HashMap::<Id<BindDef>, Value>::new();
-        let defs = &hir.store;
-        let mut ctx = Ctx { env, defs };
-        hir.init_bodies.iter_mut().for_each(|body| {
-            const_fold_expr(&mut body.exprs, body.root, &mut ctx, &mut changed);
-        });
-        for proc in hir.proc_bodies.iter_mut() {
-            const_fold_block(&mut proc.body, &mut ctx, &mut changed);
-        }
-        changed
+pub fn apply(program: &mut HirProgram) -> bool {
+    let mut changed = false;
+    let env = HashMap::<Id<BindDef>, Value>::new();
+    let defs = &program.store;
+    let mut ctx = Ctx { env, defs };
+    program.init_bodies.iter_mut().for_each(|body| {
+        const_fold_expr(&mut body.exprs, body.root, &mut ctx, &mut changed);
+    });
+    for proc in program.proc_bodies.iter_mut() {
+        const_fold_block(&mut proc.body, &mut ctx, &mut changed);
     }
+    changed
 }
 
 fn const_fold_proc(proc: &mut HirProc, ctx: &mut Ctx, changed: &mut bool) {

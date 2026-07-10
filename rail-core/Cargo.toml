@@ -15,6 +15,8 @@ slotmap = "1.1.1"
 smolvec = "1.0.0"
 walkdir = "2.5.0"
 ariadne = "0.6.0"
+toml = "0.8"
+serde = { version = "1.0", features = ["derive"] }
 
 [features]
 e2e-compat = []

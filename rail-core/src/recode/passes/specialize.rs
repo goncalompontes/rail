@@ -54,6 +54,10 @@ pub struct MonoCtx {
 }
 
 impl MonoCtx {
+    pub fn new() -> Self {
+        Self { cache: Vec::new() }
+    }
+
     pub fn insert(&mut self, key: MonoKey, id: Id<ProcDef>) {
         self.cache.push((key, id));
     }
@@ -72,9 +76,8 @@ pub type Substs = [(MonoKey, Id<ProcDef>)];
 // 4) create a ProcDef (clone and modify original) in the DefStore
 // 5) lookup MonoKey in the cache so we don't do duplicate work
 // 6) create substitute_proc_* functions that handle the substitution of the calls with the specialized version
-pub fn apply(program: &mut HirProgram) -> bool {
-    let mut ctx = MonoCtx { cache: Vec::new() };
-    specialize(program, &mut ctx)
+pub fn apply(program: &mut HirProgram, ctx: &mut MonoCtx) -> bool {
+    specialize(program, ctx)
 }
 
 fn specialize(program: &mut HirProgram, ctx: &mut MonoCtx) -> bool {

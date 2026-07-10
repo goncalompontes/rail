@@ -2,10 +2,13 @@
 pub mod ctx;
 pub mod env;
 pub mod error;
+pub mod exrail;
+pub mod hw;
 pub mod hir;
 pub mod id_vec;
 pub mod module_tree;
 pub mod namespace;
+pub mod optimizer;
 pub mod passes;
 pub mod resolve;
 pub mod rib;

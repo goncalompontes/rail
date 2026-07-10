@@ -119,6 +119,7 @@
 - **next_action:** "Run /fd-execute to begin Wave 1: Lexer error type"
 
 ## Session History
+- 2026-07-10T16:57:30.235Z — Verification started
 - 2026-07-09T12:13:01.313Z — Phase 22 marked done via /fd-done
 - 2026-07-09T12:11:30.012Z — Phase 22 verified — all checks passed
 - 2026-07-09T12:04:58.054Z — Verification started
@@ -329,9 +330,9 @@ design_override_reason: "Compiler-internal metadata update — not a UI task"
 - **plan_file:** .planning/phases/phase-19/FEATURE.md (will create PLAN.md after discussion)
 - **steps_pending:** [discuss, plan, execute, verify, manual_pass]
 plan_file: .planning/phases/phase-21/PLAN.md
-status: complete
-last_action: "Phase 22 marked done via /fd-done"
-next_action: "Run /fd-status to review project state, or /fd-new-feature to start the next phase"
+status: in_progress
+last_action: "Verification started"
+next_action: "run tests, review, security scan, build"
 plan_confirmed: true
 completed_at: 2026-07-08T13:46:00Z
 completed_by: fd-done
