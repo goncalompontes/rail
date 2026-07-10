@@ -7,7 +7,7 @@ use crate::ast::Program;
 use crate::parser::NodeId;
 use crate::recode::id_vec::Id;
 use crate::recode::namespace::Namespace;
-use crate::recode::ty::BindDef;
+use crate::recode::ty::{BindDef, ProcDef};
 
 #[derive(Debug)]
 pub enum ModuleKind<'prog> {
@@ -21,6 +21,8 @@ pub struct FileModule<'prog> {
     pub namespace: Namespace<'prog>,
     pub rel_path: PathBuf,
     pub binds: HashMap<NodeId, Id<BindDef>>,
+    pub proc_refs: HashMap<NodeId, Id<ProcDef>>,
+    pub startup_proc: Option<Id<ProcDef>>,
 }
 
 #[derive(Debug, Default)]

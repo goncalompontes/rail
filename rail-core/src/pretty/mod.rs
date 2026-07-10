@@ -119,7 +119,7 @@ mod tests {
         stmts: &[Stmt<'bump, SimpleSpan>],
     ) -> &'bump Block<'bump, SimpleSpan> {
         let slice = arena.alloc_slice_clone(stmts);
-        Block::new(arena, slice)
+        Block::new(arena, slice, None)
     }
 
     fn expr<'a>(

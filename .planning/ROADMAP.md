@@ -22,3 +22,4 @@
 ## Phase 19 — E2E Compilation Tests from Real EXRAIL Examples  ✅ done
 ## Phase 20 — MVP EXRAIL Code Generator              ✅ done
 ## Phase 21 — DeviceDef Builtin System                ✅ done
+## Phase 22 — Device Fields + Init Expression HIR     ✅ done

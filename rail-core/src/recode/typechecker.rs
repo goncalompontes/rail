@@ -1,125 +1,594 @@
+use std::collections::HashMap;
+
 use chumsky::span::SimpleSpan;
 
-use crate::{
-    interner,
-    recode::{
-        ctx::ModuleCtx,
-        env::Env,
-        module_tree::{ModuleId, ModuleKind},
-    },
+use lasso::Spur;
+
+use crate::ast::{
+    self, BinaryOp, BindingKind, Expr, ExprKind, Ident, InitKind, Literal, PathIdent, ProgramItem, Stmt, UnaryOp,
 };
+use crate::interner;
+use crate::parser::NodeId;
+use crate::recode::ctx::ModuleCtx;
+use crate::recode::env::Env;
+use crate::recode::error::{CompileError, CompileErrorKind, ResolvedKind, SpurPath};
+use crate::recode::id_vec::{Id, IdVec};
+use crate::recode::module_tree::{FileModule, ModuleId, ModuleKind};
+use crate::recode::ty::{BindDef, CompDef, DeviceDef, DeviceMethod, Field, ProcDef, Ty};
 
-/// Result of type-checking a single expression or construct.
-/// Placeholder — will be replaced by HirProgram types.
-pub enum TypedNode {
-    Int,
-    Float,
-    Bool,
-    String,
-    Char,
-    Unit,
+// ── TcResult ─────────────────────────────────────────────
+
+pub type TcResult<T> = Result<T, ()>;
+
+// ── TcSnapshot ───────────────────────────────────────────
+
+pub struct TcSnapshot {
+    pub nodes: HashMap<NodeId, Ty>,
+    pub resolved: HashMap<NodeId, ResolvedKind>,
 }
 
-/// A type error produced during type checking.
-#[derive(Debug)]
-pub struct TypeError {
-    pub kind: TypeErrorKind,
-    pub span: SimpleSpan,
-}
+// ── TypeChecker ──────────────────────────────────────────
 
-#[derive(Debug)]
-pub enum TypeErrorKind {
-    TypeMismatch { expected: String, found: String },
-    UnresolvedName(String),
-    ArityMismatch { expected: usize, found: usize },
-    Custom(String),
-}
-
-/// The type checker.
-///
-/// Consumes a fully-resolved `Env` (module tree, definitions, name
-/// bindings) and produces type errors + a typed IR.
-///
-/// Usage:
-/// ```ignore
-/// let mut env = Env::build(source_dir, arena)?;
-/// let (errors, typed) = TypeChecker::new(&mut env).check();
-/// ```
 pub struct TypeChecker<'prog> {
     env: &'prog mut Env<'prog>,
-    errors: Vec<TypeError>,
 }
 
 impl<'prog> TypeChecker<'prog> {
     pub fn new(env: &'prog mut Env<'prog>) -> Self {
-        Self {
-            env,
-            errors: Vec::new(),
-        }
+        Self { env }
     }
 
-    /// Run the full type check.
-    ///
-    /// Returns `(errors, ())` where `()` is a placeholder for the
-    /// typed IR (HirProgram) — to be filled in once the HIR types
-    /// are defined.
-    pub fn check(mut self) -> (Vec<TypeError>, ()) {
-        // Collect file module IDs so we can iterate while borrowing
-        // different fields of Env separately.
-        let file_ids: Vec<ModuleId<'prog>> = self
-            .env
-            .modules
-            .ids()
+    pub fn check(mut self) -> (Vec<CompileError>, Option<TcSnapshot>) {
+        let mut nodes = HashMap::new();
+        let mut resolved = HashMap::new();
+        let mut errors = Vec::new();
+
+        let file_ids: Vec<ModuleId<'prog>> = self.env.modules.ids()
             .filter(|&id| matches!(self.env.modules[id], ModuleKind::File(_)))
             .collect();
 
         for module_id in file_ids {
-            self.check_module(module_id);
+            Self::check_module(&mut self.env, &mut nodes, &mut resolved, &mut errors, module_id);
         }
 
-        let errors = std::mem::take(&mut self.errors);
-        (errors, ())
+        if errors.is_empty() {
+            (errors, Some(TcSnapshot { nodes, resolved }))
+        } else {
+            (errors, None)
+        }
     }
 
-    fn check_module(&mut self, module_id: ModuleId<'prog>) {
-        let store = &mut self.env.store;
-        let modules = &self.env.modules;
-        let root_id = self.env.root_id;
+    // ── Module-level checking ───────────────────────────
 
-        let ModuleKind::File(ref file) = modules[module_id] else {
-            return;
-        };
-
+    fn check_module(
+        env: &mut Env<'prog>,
+        nodes: &mut HashMap<NodeId, Ty>,
+        resolved: &mut HashMap<NodeId, ResolvedKind>,
+        errors: &mut Vec<CompileError>,
+        module_id: ModuleId<'prog>,
+    ) {
+        let modules = &env.modules;
+        let ModuleKind::File(ref file) = modules[module_id] else { return };
         let mut ctx = ModuleCtx::new(
-            store,
+            &mut env.store,
             modules,
             &file.namespace,
             &file.binds,
-            root_id,
+            &file.proc_refs,
+            env.root_id,
             &file.rel_path,
+            nodes,
+            resolved,
+            errors,
         );
 
         for item in file.program.items {
             match item {
-                crate::ast::ProgramItem::Proc(def) => {
-                    // TODO: check_proc(&mut ctx, def);
-                }
-                crate::ast::ProgramItem::Composite(def) => {
-                    // TODO: check_composite(&mut ctx, def);
-                }
-                crate::ast::ProgramItem::Binding(def) => {
-                    // TODO: check_binding(&mut ctx, def);
-                }
-                crate::ast::ProgramItem::Startup(block) => {
-                    // TODO: check_startup(&mut ctx, block);
-                }
+                ProgramItem::Proc(def) => Self::check_proc(&mut ctx, def),
+                ProgramItem::Binding(def) => Self::check_binding(&mut ctx, def),
+                ProgramItem::Route(def) => Self::check_body_with_loco(&mut ctx, def.body),
+                ProgramItem::Automation(def) => Self::check_body_with_loco(&mut ctx, def.body),
+                ProgramItem::Startup(block) => Self::check_startup(&mut ctx, block),
                 _ => {}
             }
         }
     }
 
-    /// Emit a type error for recovery.
-    fn emit_error(&mut self, kind: TypeErrorKind, span: SimpleSpan) {
-        self.errors.push(TypeError { kind, span });
+    // ── Proc / Startup / Binding checking ───────────────
+
+    fn check_proc(ctx: &mut ModuleCtx<'_, 'prog>, def: &ast::ProcDef<'prog>) {
+        for param in def.params {
+            let resolved = ctx.resolve_type(&param.ty.path);
+            if resolved.is_error() {
+                ctx.errors.push(CompileError::new(
+                    CompileErrorKind::UnknownTypeName { path: SpurPath::from(&param.ty.path) },
+                    param.ty.path.span,
+                ));
+            } else {
+                ctx.define_bind(param.name.id, resolved);
+            }
+        }
+        Self::infer_block(ctx, def.body);
+    }
+
+    fn check_body_with_loco(ctx: &mut ModuleCtx<'_, 'prog>, body: &ast::Block<'prog>) {
+        Self::infer_block(ctx, body);
+    }
+
+    fn check_startup(ctx: &mut ModuleCtx<'_, 'prog>, block: &ast::Block<'prog>) {
+        Self::infer_block(ctx, block);
+    }
+
+    fn check_binding(ctx: &mut ModuleCtx<'_, 'prog>, def: &ast::BindingDecl<'prog>) {
+        let ty = match &def.value {
+            BindingKind::Const(expr) => Self::infer_expr(ctx, expr),
+            BindingKind::Init(init) => Self::infer_init_expr(ctx, init),
+        };
+        if !ty.is_error() {
+            ctx.define_bind(def.name.id, ty);
+        }
+    }
+
+    // ── Block / Stmt checking ───────────────────────────
+
+    // ── Expression inference ────────────────────────────
+
+    fn infer_expr(ctx: &mut ModuleCtx<'_, 'prog>, expr: &Expr<'prog>) -> Ty {
+        let ty = Self::infer_expr_inner(ctx, expr);
+        ctx.nodes.insert(expr.id, ty);
+        ty
+    }
+
+    fn infer_expr_inner(ctx: &mut ModuleCtx<'_, 'prog>, expr: &Expr<'prog>) -> Ty {
+        match &expr.kind {
+            ExprKind::Lit(lit) => Self::infer_lit(lit),
+            ExprKind::Path(path) => Self::infer_path(ctx, expr, path),
+            ExprKind::Field { receiver, name } => Self::infer_field_access(ctx, expr, receiver, *name),
+            ExprKind::Call { callee, args } => Self::infer_call(ctx, expr, callee, args),
+            ExprKind::MethodCall { proc, method, args } => Self::infer_method_call(ctx, expr, proc, *method, args),
+            ExprKind::Binary { lhs, rhs, op } => Self::infer_binary(ctx, lhs, rhs, *op),
+            ExprKind::Unary { expr: sub, op } => Self::infer_unary(ctx, sub, *op),
+            ExprKind::If { cond, then, else_ } => Self::infer_if(ctx, cond, then, else_.as_ref()),
+            ExprKind::Block(block) => Self::infer_block(ctx, block),
+            ExprKind::Paren(inner) => Self::infer_expr(ctx, inner),
+        }
+    }
+
+    fn infer_lit(_lit: &Literal) -> Ty {
+        match _lit {
+            Literal::Int(_) => Ty::Int,
+            Literal::Float(_) => Ty::Float,
+            Literal::Bool(_) => Ty::Bool,
+            Literal::String(_) => Ty::String,
+            Literal::Char(_) => Ty::Char,
+            Literal::Unit => Ty::Unit,
+        }
+    }
+
+    fn infer_path(ctx: &mut ModuleCtx<'_, 'prog>, expr: &Expr<'prog>, _path: &PathIdent<'prog>) -> Ty {
+        // Resolver guarantees all paths are resolved to either a binding or a proc.
+        if let Some(ty) = ctx.try_bind(expr.id) {
+            if let Some(bind_id) = ctx.try_bind_id(expr.id) {
+                ctx.resolved.insert(expr.id, ResolvedKind::BindRef(bind_id));
+            }
+            return ty;
+        }
+        if let Some(proc_id) = ctx.try_proc(expr.id) {
+            ctx.resolved.insert(expr.id, ResolvedKind::ProcRef(proc_id));
+            return Ty::Proc(proc_id);
+        }
+        panic!("resolver should have resolved every path expression");
+    }
+
+    fn infer_field_access(ctx: &mut ModuleCtx<'_, 'prog>, expr: &Expr<'prog>, receiver: &Expr<'prog>, name: Spur) -> Ty {
+        let receiver_ty = Self::infer_expr(ctx, receiver);
+        if receiver_ty.is_error() {
+            return Ty::Error;
+        }
+        let comp_id = match receiver_ty {
+            Ty::Composite(id) => id,
+            _ => {
+                ctx.errors.push(CompileError::new(
+                    CompileErrorKind::FieldAccessOnNonComposite { found: receiver_ty, field_name: SpurPath::from(name) },
+                    expr.span,
+                ));
+                return Ty::Error;
+            }
+        };
+        let idx = match ctx.field_index(comp_id, name) {
+            Some(i) => i,
+            None => {
+                ctx.errors.push(CompileError::new(
+                    CompileErrorKind::FieldNotFound { field_name: SpurPath::from(name) },
+                    expr.span,
+                ));
+                return Ty::Error;
+            }
+        };
+        ctx.resolved.insert(expr.id, ResolvedKind::FieldAccess(comp_id, idx));
+        ctx.field_ty(comp_id, idx)
+    }
+
+    fn infer_call(ctx: &mut ModuleCtx<'_, 'prog>, expr: &Expr<'prog>, callee: &Expr<'prog>, args: &[Expr<'prog>]) -> Ty {
+        let callee_ty = Self::infer_expr(ctx, callee);
+        if callee_ty.is_error() {
+            for a in args { Self::infer_expr(ctx, a); }
+            return Ty::Unit;
+        }
+        let proc_id = match callee_ty {
+            Ty::Proc(id) => id,
+            _ => {
+                ctx.errors.push(CompileError::new(
+                    CompileErrorKind::NotCallable { found: callee_ty },
+                    expr.span,
+                ));
+                for a in args { Self::infer_expr(ctx, a); }
+                return Ty::Unit;
+            }
+        };
+        let expected = ctx.proc_params_len(proc_id);
+        let found = args.len();
+        let callee_name = match &callee.kind {
+            ExprKind::Path(p) => SpurPath::from(p),
+            _ => SpurPath::from(interner::intern("?")),
+        };
+        if found != expected {
+            ctx.errors.push(CompileError::new(
+                CompileErrorKind::CallArgCount {
+                    proc_name: callee_name,
+                    expected, found,
+                },
+                expr.span,
+            ));
+            return ctx.proc_ret(proc_id);
+        }
+        for (i, a) in args.iter().enumerate() {
+            let arg_ty = Self::infer_expr(ctx, a);
+            let expected_ty = ctx.proc_param_ty(proc_id, i);
+            if !arg_ty.is_error() && arg_ty != expected_ty {
+                ctx.errors.push(CompileError::new(
+                    CompileErrorKind::CallArgType { index: i, expected: expected_ty, found: arg_ty },
+                    a.span,
+                ));
+            }
+        }
+        ctx.proc_ret(proc_id)
+    }
+
+    fn infer_method_call(ctx: &mut ModuleCtx<'_, 'prog>, expr: &Expr<'prog>, receiver: &Expr<'prog>, method: Spur, args: &[Expr<'prog>]) -> Ty {
+        let receiver_ty = Self::infer_expr(ctx, receiver);
+        if receiver_ty.is_error() {
+            for a in args { Self::infer_expr(ctx, a); }
+            return Ty::Unit;
+        }
+        let method_id = match Self::resolve_method(ctx, receiver_ty, method, expr.span) {
+            Ok(id) => id,
+            Err(()) => { for a in args { Self::infer_expr(ctx, a); } return Ty::Unit; }
+        };
+        let expected = ctx.proc_params_len(method_id);
+        let found = args.len();
+        if found + 1 != expected {
+            ctx.errors.push(CompileError::new(
+                CompileErrorKind::CallArgCount {
+                    proc_name: SpurPath::from(method),
+                    expected: expected - 1, found,
+                },
+                expr.span,
+            ));
+            for a in args { Self::infer_expr(ctx, a); }
+            return Ty::Unit;
+        }
+        for (i, a) in args.iter().enumerate() {
+            let arg_ty = Self::infer_expr(ctx, a);
+            let expected_ty = ctx.proc_param_ty(method_id, i + 1);
+            if !arg_ty.is_error() && arg_ty != expected_ty {
+                ctx.errors.push(CompileError::new(
+                    CompileErrorKind::CallArgType { index: i, expected: expected_ty, found: arg_ty },
+                    a.span,
+                ));
+            }
+        }
+        // Record the resolution — DeviceMethodCall for device methods,
+        // MethodCall for composite methods.
+        if matches!(receiver_ty, Ty::Device(_)) {
+            let name_str = interner::resolve(method);
+            if let Some(dm) = DeviceMethod::from_name(name_str) {
+                ctx.resolved.insert(expr.id, ResolvedKind::DeviceMethodCall(dm));
+            }
+        } else {
+            ctx.resolved.insert(expr.id, ResolvedKind::MethodCall(method_id));
+        }
+        Ty::Unit
+    }
+
+    fn infer_binary(ctx: &mut ModuleCtx<'_, 'prog>, lhs: &Expr<'prog>, rhs: &Expr<'prog>, op: BinaryOp) -> Ty {
+        let lhs_ty = Self::infer_expr(ctx, lhs);
+        let rhs_ty = Self::infer_expr(ctx, rhs);
+        match (op, lhs_ty, rhs_ty) {
+            (BinaryOp::Add | BinaryOp::Sub, l, r) if !l.is_error() && !r.is_error() && l == r && l.is_numeric() => l,
+            (BinaryOp::Eq | BinaryOp::Ne, l, r) if !l.is_error() && !r.is_error() && l == r => Ty::Bool,
+            (BinaryOp::Lt | BinaryOp::Gt | BinaryOp::Le | BinaryOp::Ge, l, r) if !l.is_error() && !r.is_error() && l.is_numeric() && r.is_numeric() => Ty::Bool,
+            (BinaryOp::And | BinaryOp::Or, Ty::Bool, Ty::Bool) => Ty::Bool,
+            (BinaryOp::Add | BinaryOp::Sub, l, r) => {
+                if !l.is_error() && !r.is_error() && l != r {
+                    ctx.errors.push(CompileError::new(CompileErrorKind::BinaryOpType { op, lhs: l, rhs: r }, lhs.span));
+                } else {
+                    if !l.is_error() && !l.is_numeric() {
+                        ctx.errors.push(CompileError::new(CompileErrorKind::BinaryOpType { op, lhs: l, rhs: r }, lhs.span));
+                    }
+                    if !r.is_error() && !r.is_numeric() {
+                        ctx.errors.push(CompileError::new(CompileErrorKind::BinaryOpType { op, lhs: l, rhs: r }, rhs.span));
+                    }
+                }
+                if !l.is_error() { l } else { Ty::Int }
+            }
+            (BinaryOp::Eq | BinaryOp::Ne, l, r) => {
+                if !l.is_error() && !r.is_error() && l != r {
+                    ctx.errors.push(CompileError::new(CompileErrorKind::BinaryOpType { op, lhs: l, rhs: r }, lhs.span));
+                }
+                Ty::Bool
+            }
+            (BinaryOp::Lt | BinaryOp::Gt | BinaryOp::Le | BinaryOp::Ge, l, r) => {
+                if !l.is_error() && !l.is_numeric() {
+                    ctx.errors.push(CompileError::new(CompileErrorKind::BinaryOpType { op, lhs: l, rhs: r }, lhs.span));
+                }
+                if !r.is_error() && !r.is_numeric() {
+                    ctx.errors.push(CompileError::new(CompileErrorKind::BinaryOpType { op, lhs: l, rhs: r }, rhs.span));
+                }
+                Ty::Bool
+            }
+            (BinaryOp::And | BinaryOp::Or, l, r) => {
+                if !l.is_error() && l != Ty::Bool {
+                    ctx.errors.push(CompileError::new(CompileErrorKind::BinaryOpType { op, lhs: l, rhs: r }, lhs.span));
+                }
+                if !r.is_error() && r != Ty::Bool {
+                    ctx.errors.push(CompileError::new(CompileErrorKind::BinaryOpType { op, lhs: l, rhs: r }, rhs.span));
+                }
+                Ty::Bool
+            }
+        }
+    }
+
+    fn infer_unary(ctx: &mut ModuleCtx<'_, 'prog>, sub: &Expr<'prog>, op: UnaryOp) -> Ty {
+        let sub_ty = Self::infer_expr(ctx, sub);
+        match (op, sub_ty) {
+            (UnaryOp::Not, Ty::Bool) => Ty::Bool,
+            (UnaryOp::Neg, ty) if !ty.is_error() && ty.is_numeric() => ty,
+            (UnaryOp::Not, ty) => {
+                if !ty.is_error() {
+                    ctx.errors.push(CompileError::new(CompileErrorKind::UnaryOpType { op, found: ty }, sub.span));
+                }
+                Ty::Bool
+            }
+            (UnaryOp::Neg, ty) => {
+                if !ty.is_error() && !ty.is_numeric() {
+                    ctx.errors.push(CompileError::new(CompileErrorKind::UnaryOpType { op, found: ty }, sub.span));
+                }
+                if !ty.is_error() { ty } else { Ty::Int }
+            }
+        }
+    }
+
+    fn infer_if(ctx: &mut ModuleCtx<'_, 'prog>, cond: &Expr<'prog>, then: &Expr<'prog>, else_: Option<&Expr<'prog>>) -> Ty {
+        let cond_ty = Self::infer_expr(ctx, cond);
+        let then_ty = Self::infer_expr(ctx, then);
+        if !cond_ty.is_error() && cond_ty != Ty::Bool {
+            ctx.errors.push(CompileError::new(CompileErrorKind::IfCondNotBool { found: cond_ty }, cond.span));
+        }
+        let Some(else_expr) = else_ else { return Ty::Unit };
+        let else_ty = Self::infer_expr(ctx, else_expr);
+        if then_ty.is_error() { else_ty }
+        else if else_ty.is_error() { then_ty }
+        else if then_ty != else_ty {
+            ctx.errors.push(CompileError::new(CompileErrorKind::IfBranchMismatch { then_ty, else_ty }, then.span));
+            then_ty
+        } else { then_ty }
+    }
+
+    fn infer_block(ctx: &mut ModuleCtx<'_, 'prog>, block: &ast::Block<'prog>) -> Ty {
+        for stmt in block.stmts.iter() {
+            match stmt {
+                Stmt::Expr(expr) => { Self::infer_expr(ctx, &expr); }
+                Stmt::Block(b) => { Self::infer_block(ctx, b); }
+                Stmt::Binding { name, value, .. } => {
+                    let ty = Self::infer_expr(ctx, &value);
+                    if !ty.is_error() { ctx.define_bind(name.id, ty); }
+                }
+                Stmt::Launch { call, .. } => { Self::infer_expr(ctx, &call); }
+                Stmt::Fork { call, .. } => { Self::infer_expr(ctx, &call); }
+                Stmt::Send { loco, call, .. } => {
+                    Self::infer_expr(ctx, &loco);
+                    Self::infer_expr(ctx, &call);
+                }
+            }
+        }
+        // Block's type is the tail expression's type, or Unit if no tail
+        match &block.tail {
+            Some(tail) => Self::infer_expr(ctx, tail),
+            None => Ty::Unit,
+        }
+    }
+
+    fn infer_init_expr(ctx: &mut ModuleCtx<'_, 'prog>, init: &ast::InitExpr<'prog>) -> Ty {
+        let comp_ty = ctx.resolve_type(&init.ty.path);
+        if comp_ty.is_error() {
+            ctx.errors.push(CompileError::new(
+                CompileErrorKind::UnknownTypeName { path: SpurPath::from(&init.ty.path) },
+                init.span,
+            ));
+            return Ty::Error;
+        }
+
+        // Store the resolved type so the HirBuilder can find it
+        ctx.nodes.insert(init.ty.path.id, comp_ty);
+
+        // Copy field data out to release the borrow on ctx
+        let field_info: Vec<(Spur, Ty)> = match ctx.init_fields(comp_ty) {
+            Some(fields) => fields.iter().map(|f| (f.0, f.1)).collect(),
+            None => {
+                ctx.errors.push(CompileError::new(
+                    CompileErrorKind::TypeMismatch { expected: Ty::Error, found: comp_ty },
+                    init.span,
+                ));
+                return Ty::Error;
+            }
+        };
+
+        match &init.kind {
+            InitKind::Positional(args) => {
+                if args.len() != field_info.len() {
+                    ctx.errors.push(CompileError::new(
+                        CompileErrorKind::InitArgCount { expected: field_info.len(), found: args.len() },
+                        init.span,
+                    ));
+                }
+                for (i, f) in args.iter().enumerate() {
+                    let Some(&(_, expected)) = field_info.get(i) else {
+                        // Overflow args beyond field count — InitArgCount already reported
+                        break;
+                    };
+                    let found = Self::infer_expr(ctx, f);
+                    if !found.is_error() && found != expected {
+                        ctx.errors.push(CompileError::new(
+                            CompileErrorKind::InitArgType { index: i, expected, found },
+                            f.span,
+                        ));
+                    }
+                }
+            }
+            InitKind::Named(named_fields) => {
+                // Check for duplicate field names
+                let mut seen: std::collections::HashSet<Spur> = std::collections::HashSet::new();
+                for fi in named_fields.iter() {
+                    if !seen.insert(fi.name.name) {
+                        ctx.errors.push(CompileError::new(
+                            CompileErrorKind::DuplicateFieldName {
+                                field_name: SpurPath::from(&fi.name),
+                            },
+                            fi.name.span,
+                        ));
+                    }
+                }
+
+                if named_fields.len() != field_info.len() {
+                    ctx.errors.push(CompileError::new(
+                        CompileErrorKind::InitArgCount { expected: field_info.len(), found: named_fields.len() },
+                        init.span,
+                    ));
+                }
+
+                let mut covered = vec![false; field_info.len()];
+                for fi in named_fields.iter() {
+                    // Find field index by name
+                    let Some((idx, &(_, expected))) = field_info
+                        .iter()
+                        .enumerate()
+                        .find(|&(_, &(name, _))| name == fi.name.name)
+                    else {
+                        ctx.errors.push(CompileError::new(
+                            CompileErrorKind::FieldNotFound { field_name: SpurPath::from(&fi.name) },
+                            fi.name.span,
+                        ));
+                        continue;
+                    };
+                    covered[idx] = true;
+
+                    match &fi.value {
+                        ast::FieldValue::Ref(ident) => {
+                            let found = match ctx.try_bind(ident.id) {
+                                Some(ty) => ty,
+                                None => {
+                                    ctx.errors.push(CompileError::new(
+                                        CompileErrorKind::UnresolvedName { path: SpurPath::from(ident) },
+                                        ident.span,
+                                    ));
+                                    Ty::Error
+                                }
+                            };
+                            if !found.is_error() && found != expected {
+                                ctx.errors.push(CompileError::new(
+                                    CompileErrorKind::InitArgType { index: idx, expected, found },
+                                    ident.span,
+                                ));
+                            }
+                            // Record resolution so the HirBuilder can find this BindRef
+                            ctx.nodes.insert(ident.id, found);
+                            if let Some(bind_id) = ctx.try_bind_id(ident.id) {
+                                ctx.resolved.insert(ident.id, ResolvedKind::BindRef(bind_id));
+                            }
+                        }
+                        ast::FieldValue::Inline(sub_init) => {
+                            let found = Self::infer_init_expr(ctx, sub_init);
+                            if !found.is_error() && found != expected {
+                                ctx.errors.push(CompileError::new(
+                                    CompileErrorKind::InitArgType { index: idx, expected, found },
+                                    sub_init.span,
+                                ));
+                            }
+                        }
+                    }
+                }
+                // Check for missing required fields (count matched but names were wrong)
+                if named_fields.len() == field_info.len() {
+                    for (idx, covered) in covered.iter().enumerate() {
+                        if !covered {
+                            let (name, _) = field_info[idx];
+                            ctx.errors.push(CompileError::new(
+                                CompileErrorKind::InitArgCount {
+                                    expected: field_info.len(),
+                                    found: named_fields.len(),
+                                },
+                                init.span,
+                            ));
+                            break; // one error is enough
+                        }
+                    }
+                }
+            }
+        }
+        comp_ty
+    }
+
+    // ── Resolution helpers ─────────────────────────────
+
+    fn resolve_method(
+        ctx: &mut ModuleCtx<'_, 'prog>,
+        receiver_ty: Ty,
+        method: Spur,
+        span: SimpleSpan,
+    ) -> TcResult<Id<ProcDef>> {
+        match receiver_ty {
+            Ty::Composite(comp_id) => {
+                ctx.resolve_comp_method(comp_id, method).ok_or_else(|| {
+                    ctx.errors.push(CompileError::new(
+                        CompileErrorKind::MethodNotFound {
+                            receiver_ty,
+                            method: SpurPath::from(method),
+                            method_span: span,
+                        },
+                        span,
+                    ));
+                })
+            }
+            Ty::Device(dev_id) => {
+                ctx.resolve_device_method(dev_id, method).ok_or_else(|| {
+                    ctx.errors.push(CompileError::new(
+                        CompileErrorKind::MethodNotFound {
+                            receiver_ty,
+                            method: SpurPath::from(method),
+                            method_span: span,
+                        },
+                        span,
+                    ));
+                })
+            }
+            _ => {
+                ctx.errors.push(CompileError::new(
+                    CompileErrorKind::NotCallable { found: receiver_ty },
+                    span,
+                ));
+                Err(())
+            }
+        }
     }
 }

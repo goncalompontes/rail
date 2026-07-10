@@ -32,40 +32,41 @@ use crate::{
 
 pub type Diagnostics = Vec<Diagnostic>;
 
-/// Each built-in device entry: (type_name, kind, [(method_name, [(param_name, param_ty)])])
-const DEVICE_TYPES: &[(&str, DeviceKind, &[(&str, &[(&str, Ty)])])] = &[
+/// Each built-in device entry:
+/// (type_name, kind, [(field_name, field_ty)], [(method_name, [(param_name, param_ty)])])
+const DEVICE_TYPES: &[(&str, DeviceKind, &[(&str, Ty)], &[(&str, &[(&str, Ty)])])] = &[
     (
         "turnout",
         DeviceKind::Turnout,
-        &[("throw", &[("id", Ty::Int)]), ("close", &[("id", Ty::Int)])],
+        &[("pin", Ty::Int), ("addr", Ty::Int)],
+        &[("throw", &[]), ("close", &[])],
     ),
     (
         "signal",
         DeviceKind::Signal,
-        &[
-            ("red", &[("id", Ty::Int)]),
-            ("green", &[("id", Ty::Int)]),
-            ("amber", &[("id", Ty::Int)]),
-        ],
+        &[("pin", Ty::Int), ("addr", Ty::Int)],
+        &[("red", &[]), ("green", &[]), ("amber", &[])],
     ),
     (
         "sensor",
         DeviceKind::Sensor,
-        &[("wait", &[("id", Ty::Int)])],
+        &[("pin", Ty::Int)],
+        &[("wait", &[])],
     ),
     (
         "loco",
         DeviceKind::Loco,
+        &[("addr", Ty::Int)],
         &[
-            ("forward", &[("id", Ty::Int), ("speed", Ty::Int)]),
-            ("reverse", &[("id", Ty::Int), ("speed", Ty::Int)]),
-            ("stop", &[("id", Ty::Int)]),
-            ("set_speed", &[("id", Ty::Int), ("speed", Ty::Int)]),
-            ("function_on", &[("id", Ty::Int), ("n", Ty::Int)]),
-            ("function_off", &[("id", Ty::Int), ("n", Ty::Int)]),
+            ("forward", &[("speed", Ty::Int)]),
+            ("reverse", &[("speed", Ty::Int)]),
+            ("stop", &[]),
+            ("set_speed", &[("speed", Ty::Int)]),
+            ("function_on", &[("n", Ty::Int)]),
+            ("function_off", &[("n", Ty::Int)]),
         ],
     ),
-    ("roster", DeviceKind::Roster, &[]),
+    ("roster", DeviceKind::Roster, &[], &[]),
 ];
 
 pub struct Env<'prog> {
@@ -121,7 +122,7 @@ impl<'prog> Env<'prog> {
         env.define(&mut diags);
 
         // ── Pass 3: Resolve name bindings ────────────────
-        Resolve::resolve(&mut env.modules, &mut env.store);
+        Resolve::resolve(&mut env.modules, &mut env.store, env.root_id, &mut diags);
 
         if !diags.is_empty() {
             return Err(diags);
@@ -196,6 +197,10 @@ impl<'prog> Env<'prog> {
                                 .insert_proc(name, id, ast::Visibility::Public);
                         }
                     }
+                    ProgramItem::Startup(_) => {
+                        let id = self.store.allocate_proc();
+                        module.startup_proc = Some(id);
+                    }
                     _ => {}
                 }
             }
@@ -232,6 +237,17 @@ impl<'prog> Env<'prog> {
                         let (proc_id, proc_def) =
                             self.define_route_or_auto(module, &def.name, ProcKind::Automation);
                         self.store.define_proc(&proc_id, proc_def);
+                    }
+                    ProgramItem::Startup(_) => {
+                        if let Some(proc_id) = &module.startup_proc {
+                            let proc_def = ProcDef {
+                                kind: ProcKind::Proc,
+                                name: interner::intern("__startup"),
+                                params: SmolVec::new(),
+                                ret: None,
+                            };
+                            self.store.define_proc(proc_id, proc_def);
+                        }
                     }
                     _ => {}
                 }
@@ -287,6 +303,7 @@ impl<'prog> Env<'prog> {
                     *def.name,
                     ProcDef {
                         kind: ProcKind::Proc,
+                        name: def.name.name,
                         params,
                         ret,
                     },
@@ -331,6 +348,7 @@ impl<'prog> Env<'prog> {
             *proc_id,
             ProcDef {
                 kind: ProcKind::Proc,
+                name: def.name.name,
                 params,
                 ret,
             },
@@ -351,6 +369,7 @@ impl<'prog> Env<'prog> {
             *proc_id,
             ProcDef {
                 kind,
+                name: def_name.name,
                 params: SmolVec::new(),
                 ret: Some(Ty::Unit),
             },
@@ -562,6 +581,8 @@ impl<'prog> Env<'prog> {
             namespace: Namespace::with_builtins(),
             rel_path: rel.to_path_buf(),
             binds: HashMap::new(),
+            proc_refs: HashMap::new(),
+            startup_proc: None,
         }));
         parent.children.insert(stem, id);
     }
@@ -615,12 +636,44 @@ impl<'prog> Env<'prog> {
     /// This must be called before `declare()` so that user code can reference
     /// device type names in type annotations.
     pub fn register_builtins(&mut self) {
+        let implicit_id = self.store.allocate_device();
+        let implicit_methods: [(&str, &[(&str, Ty)]); 6] = [
+            ("forward", &[("speed", Ty::Int)]),
+            ("reverse", &[("speed", Ty::Int)]),
+            ("stop", &[]),
+            ("set_speed", &[("speed", Ty::Int)]),
+            ("function_on", &[("n", Ty::Int)]),
+            ("function_off", &[("n", Ty::Int)]),
+        ];
+        let method_defs: SmolVec<(Spur, Id<ProcDef>)> = implicit_methods
+            .iter()
+            .map(|(method_name, params)| {
+                let proc = ProcDef {
+                    kind: ProcKind::Proc,
+                    name: interner::intern(method_name),
+                    params: iter::once(Param(interner::intern("self"), Ty::Device(implicit_id)))
+                        .chain(params.iter().map(|(param_name, param_ty)| {
+                            Param(interner::intern(param_name), *param_ty)
+                        }))
+                        .collect(),
+                    ret: Some(Ty::Unit),
+                };
+                (interner::intern(method_name), self.store.insert_proc(proc))
+            })
+            .collect();
+        let implicit_def = DeviceDef {
+            kind: DeviceKind::ImplicitLoco,
+            fields: SmolVec::new(),
+            methods: method_defs,
+        };
+        self.store.define_device(&implicit_id, implicit_def);
+
         for (_, module) in self.modules.iter_mut() {
             let ModuleKind::File(module) = module else {
                 continue;
             };
 
-            for (type_name, kind, methods) in DEVICE_TYPES {
+            for (type_name, kind, fields, methods) in DEVICE_TYPES {
                 let name = interner::intern(type_name);
 
                 // Skip if already declared (user code shadowing not allowed)
@@ -635,6 +688,7 @@ impl<'prog> Env<'prog> {
                     .map(|(method_name, params)| {
                         let proc = ProcDef {
                             kind: ProcKind::Proc,
+                            name: interner::intern(method_name),
                             params: iter::once(Param(interner::intern("self"), Ty::Device(id)))
                                 .chain(params.iter().map(|(param_name, param_ty)| {
                                     Param(interner::intern(param_name), *param_ty)
@@ -648,6 +702,10 @@ impl<'prog> Env<'prog> {
 
                 let def = DeviceDef {
                     kind: *kind,
+                    fields: fields
+                        .iter()
+                        .map(|(field_name, field_ty)| Field(interner::intern(field_name), *field_ty))
+                        .collect(),
                     methods: method_defs,
                 };
                 self.store.define_device(&id, def);
@@ -706,47 +764,47 @@ mod tests {
     fn turnout_has_two_methods() {
         let entry = &DEVICE_TYPES[0];
         assert_eq!(entry.1, DeviceKind::Turnout);
-        assert_eq!(entry.2.len(), 2);
-        assert_eq!(entry.2[0].0, "throw");
-        assert_eq!(entry.2[1].0, "close");
+        assert_eq!(entry.3.len(), 2);
+        assert_eq!(entry.3[0].0, "throw");
+        assert_eq!(entry.3[1].0, "close");
     }
 
     #[test]
     fn signal_has_three_methods() {
         let entry = &DEVICE_TYPES[1];
         assert_eq!(entry.1, DeviceKind::Signal);
-        assert_eq!(entry.2.len(), 3);
-        assert_eq!(entry.2[0].0, "red");
-        assert_eq!(entry.2[1].0, "green");
-        assert_eq!(entry.2[2].0, "amber");
+        assert_eq!(entry.3.len(), 3);
+        assert_eq!(entry.3[0].0, "red");
+        assert_eq!(entry.3[1].0, "green");
+        assert_eq!(entry.3[2].0, "amber");
     }
 
     #[test]
     fn sensor_has_one_method() {
         let entry = &DEVICE_TYPES[2];
         assert_eq!(entry.1, DeviceKind::Sensor);
-        assert_eq!(entry.2.len(), 1);
-        assert_eq!(entry.2[0].0, "wait");
+        assert_eq!(entry.3.len(), 1);
+        assert_eq!(entry.3[0].0, "wait");
     }
 
     #[test]
     fn loco_has_six_methods() {
         let entry = &DEVICE_TYPES[3];
         assert_eq!(entry.1, DeviceKind::Loco);
-        assert_eq!(entry.2.len(), 6);
-        assert_eq!(entry.2[0].0, "forward");
-        assert_eq!(entry.2[1].0, "reverse");
-        assert_eq!(entry.2[2].0, "stop");
-        assert_eq!(entry.2[3].0, "set_speed");
-        assert_eq!(entry.2[4].0, "function_on");
-        assert_eq!(entry.2[5].0, "function_off");
+        assert_eq!(entry.3.len(), 6);
+        assert_eq!(entry.3[0].0, "forward");
+        assert_eq!(entry.3[1].0, "reverse");
+        assert_eq!(entry.3[2].0, "stop");
+        assert_eq!(entry.3[3].0, "set_speed");
+        assert_eq!(entry.3[4].0, "function_on");
+        assert_eq!(entry.3[5].0, "function_off");
     }
 
     #[test]
     fn roster_has_no_methods() {
         let entry = &DEVICE_TYPES[4];
         assert_eq!(entry.1, DeviceKind::Roster);
-        assert!(entry.2.is_empty());
+        assert!(entry.3.is_empty());
     }
 
     #[test]
@@ -783,6 +841,8 @@ mod tests {
             namespace: Namespace::with_builtins(),
             rel_path: PathBuf::from("test.rail"),
             binds: HashMap::new(),
+            proc_refs: HashMap::new(),
+            startup_proc: None,
         }));
 
         let store = DefStore::new();
@@ -801,7 +861,7 @@ mod tests {
             ModuleKind::File(m) => m,
             _ => unreachable!(),
         };
-        for (type_name, _kind, _methods) in DEVICE_TYPES {
+        for (type_name, _kind, _fields, _methods) in DEVICE_TYPES {
             let spur = interner::intern(type_name);
             assert!(
                 first_module.namespace.lookup_type(spur).is_some(),

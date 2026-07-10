@@ -1,8 +1,12 @@
+//pub mod const_fold;
 pub mod ctx;
 pub mod env;
+pub mod error;
+pub mod hir;
 pub mod id_vec;
 pub mod module_tree;
 pub mod namespace;
+pub mod passes;
 pub mod resolve;
 pub mod rib;
 pub mod store;

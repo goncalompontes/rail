@@ -119,6 +119,10 @@
 - **next_action:** "Run /fd-execute to begin Wave 1: Lexer error type"
 
 ## Session History
+- 2026-07-09T12:13:01.313Z — Phase 22 marked done via /fd-done
+- 2026-07-09T12:11:30.012Z — Phase 22 verified — all checks passed
+- 2026-07-09T12:04:58.054Z — Verification started
+- 2026-07-08T22:06:16.679Z — Phase 21 verified — all checks passed
 - 2026-07-08T13:46:11.848Z — Phase 21 marked done via /fd-done
 - 2026-07-08T13:44:43.902Z — Phase 21 verified — all checks passed
 - 2026-07-08T13:44:37.969Z — Phase 21 verified — all checks passed
@@ -326,7 +330,7 @@ design_override_reason: "Compiler-internal metadata update — not a UI task"
 - **steps_pending:** [discuss, plan, execute, verify, manual_pass]
 plan_file: .planning/phases/phase-21/PLAN.md
 status: complete
-last_action: "Phase 21 marked done via /fd-done"
+last_action: "Phase 22 marked done via /fd-done"
 next_action: "Run /fd-status to review project state, or /fd-new-feature to start the next phase"
 plan_confirmed: true
 completed_at: 2026-07-08T13:46:00Z
@@ -336,7 +340,7 @@ mapping_refreshed_at_done: skipped
 mapping_freshness_at_done: fresh
 design_override: true
 design_override_reason: "Compiler-internal metadata update — not a UI task"
-steps_complete: [wave-1, wave-2, wave-3]
-steps_pending: [1, 2, 3]
+steps_complete: [Wave 1 - Data model, Wave 2 - Type checker, Wave 3 - HIR]
+steps_pending: [Wave 4 - Verification]
 confirmed_at: 2026-07-08
-phase: 21
+phase: 22

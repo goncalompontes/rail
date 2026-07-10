@@ -319,18 +319,29 @@ pub enum UnaryOp {
 
 /// a braced block of statements: `{ stmt1; stmt2 }`.
 ///
-/// note: `Block` does not have its own `NodeId` because blocks are not
-/// directly referenced in name resolution — the things *inside* them
-/// (statements, expressions) carry their own ids.
+/// A braced block: `{ stmt1; stmt2; tail_expr }`.
+///
+/// The `tail` is the optional bare expression without a trailing semicolon.
+/// If `tail` is `None`, the block evaluates to `Unit`. If `tail` is `Some`,
+/// the block evaluates to that expression.
+///
+/// `Block` does not have its own `NodeId` — the things inside it (statements,
+/// expressions) carry their own ids.
 #[derive(Debug, Clone)]
 pub struct Block<'bump, S = SimpleSpan> {
     pub stmts: &'bump [Stmt<'bump, S>],
+    /// The bare tail expression (no semicolon). The block evaluates to this.
+    pub tail: Option<Expr<'bump, S>>,
 }
 
 impl<'bump, S> Block<'bump, S> {
-    /// Allocates a new block with the given statements into the arena.
-    pub fn new(arena: &'bump Bump, stmts: &'bump [Stmt<'bump, S>]) -> &'bump Self {
-        arena.alloc(Block { stmts })
+    /// Allocates a new block with the given statements and optional tail expression.
+    pub fn new(
+        arena: &'bump Bump,
+        stmts: &'bump [Stmt<'bump, S>],
+        tail: Option<Expr<'bump, S>>,
+    ) -> &'bump Self {
+        arena.alloc(Block { stmts, tail })
     }
 }
 
@@ -351,26 +362,25 @@ pub enum Stmt<'bump, S = SimpleSpan> {
         value: Expr<'bump, S>,
         span: S,
     },
-    /// a `launch proc(args)` statement — spawns a proc as a concurrent task.
-    /// maps to EXRAIL's START(seq_id) instruction.
+    /// a `launch call_expr` statement — spawns a proc as a concurrent task.
+    /// `call_expr` must be a Call or MethodCall expression.
     Launch {
-        callee: Expr<'bump, S>,
-        args: &'bump [Expr<'bump, S>],
+        call: Expr<'bump, S>,
         span: S,
     },
-    /// a `fork callee(args)` statement — spawns a proc/route/automation
-    /// as a concurrent task sharing the current loco (START_SHARED).
+    /// a `fork call_expr` statement — spawns a proc/route/automation
+    /// as a concurrent task sharing the current loco.
+    /// `call_expr` must be a Call or MethodCall expression.
     Fork {
-        callee: Expr<'bump, S>,
-        args: &'bump [Expr<'bump, S>],
+        call: Expr<'bump, S>,
         span: S,
     },
-    /// a `send loco_expr callee(args)` statement — spawns a proc/route/automation
-    /// as a concurrent task with a specific loco (SENDLOCO/START_SEND).
+    /// a `send loco_expr call_expr` statement — spawns a proc/route/automation
+    /// as a concurrent task with a specific loco.
+    /// `call_expr` must be a Call or MethodCall expression.
     Send {
         loco: Expr<'bump, S>,
-        callee: Expr<'bump, S>,
-        args: &'bump [Expr<'bump, S>],
+        call: Expr<'bump, S>,
         span: S,
     },
 }

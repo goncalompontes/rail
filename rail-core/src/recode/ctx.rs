@@ -5,17 +5,19 @@ use lasso::Spur;
 
 use crate::ast::PathIdent;
 use crate::parser::NodeId;
+use crate::recode::error::{CompileError, ResolvedKind};
 use crate::recode::id_vec::{Id, IdVec};
 use crate::recode::module_tree::{ModuleId, ModuleKind};
 use crate::recode::namespace::Namespace;
 use crate::recode::store::DefStore;
-use crate::recode::ty::{BindDef, BindId, ProcDef, Ty};
+use crate::recode::ty::{BindDef, BindId, CompDef, DeviceDef, Field, ProcDef, Ty};
 
 /// Per-module context for the type checker.
 ///
 /// Wraps access to the store, the current module's namespace, and
-/// the binding resolution map. All name lookups automatically fall
-/// back to imports.
+/// the binding resolution map. Also holds the shared type-checking
+/// state (nodes map and errors vector) which persists across all
+/// checked modules.
 ///
 /// Constructed by splitting the borrow on `Env` — see
 /// `TypeChecker::check_module` for an example.
@@ -24,8 +26,12 @@ pub struct ModuleCtx<'a, 'prog> {
     modules: &'a IdVec<ModuleKind<'prog>>,
     namespace: &'a Namespace<'prog>,
     binds: &'a HashMap<NodeId, BindId>,
+    proc_refs: &'a HashMap<NodeId, Id<ProcDef>>,
     root_id: ModuleId<'prog>,
     pub rel_path: &'a Path,
+    pub nodes: &'a mut HashMap<NodeId, Ty>,
+    pub resolved: &'a mut HashMap<NodeId, ResolvedKind>,
+    pub errors: &'a mut Vec<CompileError>,
 }
 
 impl<'a, 'prog> ModuleCtx<'a, 'prog> {
@@ -34,16 +40,24 @@ impl<'a, 'prog> ModuleCtx<'a, 'prog> {
         modules: &'a IdVec<ModuleKind<'prog>>,
         namespace: &'a Namespace<'prog>,
         binds: &'a HashMap<NodeId, BindId>,
+        proc_refs: &'a HashMap<NodeId, Id<ProcDef>>,
         root_id: ModuleId<'prog>,
         rel_path: &'a Path,
+        nodes: &'a mut HashMap<NodeId, Ty>,
+        resolved: &'a mut HashMap<NodeId, ResolvedKind>,
+        errors: &'a mut Vec<CompileError>,
     ) -> Self {
         Self {
             store,
             modules,
             namespace,
             binds,
+            proc_refs,
             root_id,
             rel_path,
+            nodes,
+            resolved,
+            errors,
         }
     }
 
@@ -56,6 +70,19 @@ impl<'a, 'prog> ModuleCtx<'a, 'prog> {
     pub fn try_bind(&self, node_id: NodeId) -> Option<Ty> {
         let bind_id = self.binds.get(&node_id)?;
         self.store.try_bind(*bind_id)
+    }
+
+    /// Look up a binding's ID by its use-site `NodeId`.
+    #[must_use]
+    pub fn try_bind_id(&self, node_id: NodeId) -> Option<Id<BindDef>> {
+        self.binds.get(&node_id).copied()
+    }
+
+    /// Look up a proc reference by its use-site `NodeId`.
+    /// Returns `None` if the `NodeId` doesn't map to a known proc reference.
+    #[must_use]
+    pub fn try_proc(&self, node_id: NodeId) -> Option<Id<ProcDef>> {
+        self.proc_refs.get(&node_id).copied()
     }
 
     /// Write an inferred type back into the store for a binding.
@@ -97,5 +124,67 @@ impl<'a, 'prog> ModuleCtx<'a, 'prog> {
     #[must_use]
     pub fn resolve_proc_name(&self, name: Spur) -> Option<Id<ProcDef>> {
         self.namespace.resolve_proc_name(name, self.modules)
+    }
+
+    /// Get a proc's return type, or `Ty::Unit` if unspecified.
+    #[must_use]
+    pub fn proc_ret(&self, id: Id<ProcDef>) -> Ty {
+        self.store.proc(id).ret.unwrap_or(Ty::Unit)
+    }
+
+    /// Get the number of parameters a proc expects.
+    #[must_use]
+    pub fn proc_params_len(&self, id: Id<ProcDef>) -> usize {
+        self.store.proc(id).params.len()
+    }
+
+    /// Get the expected type of a proc's parameter at the given index.
+    #[must_use]
+    pub fn proc_param_ty(&self, id: Id<ProcDef>, idx: usize) -> Ty {
+        self.store.proc(id).params[idx].1
+    }
+
+    /// Find the positional index of a field in a composite type.
+    #[must_use]
+    pub fn field_index(&self, comp_id: Id<CompDef>, name: Spur) -> Option<usize> {
+        let comp = self.store.comp(comp_id);
+        comp.fields.iter().position(|f| f.0 == name)
+    }
+
+    /// Get a field's type by its positional index in a composite.
+    #[must_use]
+    pub fn field_ty(&self, comp_id: Id<CompDef>, idx: usize) -> Ty {
+        self.store.comp(comp_id).fields[idx].1
+    }
+
+    /// Get the number of fields in a composite type.
+    #[must_use]
+    pub fn fields_len(&self, comp_id: Id<CompDef>) -> usize {
+        self.store.comp(comp_id).fields.len()
+    }
+
+    /// Look up a method by name on a composite type.
+    #[must_use]
+    pub fn resolve_comp_method(&self, comp_id: Id<CompDef>, name: Spur) -> Option<Id<ProcDef>> {
+        let comp = self.store.comp(comp_id);
+        comp.methods.iter().find(|(n, _)| *n == name).map(|(_, id)| *id)
+    }
+
+    /// Get the field definitions of a constructable type (composite or device).
+    /// Returns `None` for non-constructable types (procs, scalars, etc.).
+    #[must_use]
+    pub fn init_fields(&self, ty: Ty) -> Option<&[Field]> {
+        match ty {
+            Ty::Composite(id) => Some(&self.store.comp(id).fields),
+            Ty::Device(id) => Some(&self.store.device(id).fields),
+            _ => None,
+        }
+    }
+
+    /// Look up a method by name on a device type.
+    #[must_use]
+    pub fn resolve_device_method(&self, device_id: Id<DeviceDef>, name: Spur) -> Option<Id<ProcDef>> {
+        let device = self.store.device(device_id);
+        device.methods.iter().find(|(n, _)| *n == name).map(|(_, id)| *id)
     }
 }

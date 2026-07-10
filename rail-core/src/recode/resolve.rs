@@ -1,108 +1,151 @@
+use std::collections::HashMap;
+use std::ops::Range;
+
 use crate::ast::{
     self, BindingKind, CompositeItem, Expr, ExprKind, FieldValue, InitKind, Ident, PathIdent,
     ProgramItem, Stmt,
 };
+use crate::diagnostic::Diagnostic;
+use crate::interner;
 use crate::parser::NodeId;
-use crate::recode::module_tree::{FileModule, ModuleKind};
-use crate::recode::store::DefStore;
-
-use crate::recode::id_vec::IdVec;
+use crate::recode::id_vec::{Id, IdVec};
+use crate::recode::module_tree::{FileModule, ModuleId, ModuleKind};
 use crate::recode::rib::RibStack;
-use crate::recode::ty::{BindDef, BindId, Param};
+use crate::recode::store::DefStore;
+use crate::recode::ty::{BindDef, BindId, Param, ProcDef, Ty};
 
-#[allow(dead_code)]
-pub struct Resolve {
+pub struct Resolve<'a> {
     bindings: RibStack<BindId>,
+    root_id: ModuleId<'a>,
+    diags: &'a mut Vec<Diagnostic>,
 }
 
-// Name resolution is done in a two stage approach
-// 1. Walk every module, get all type definitions and assign them an Id
-// 2. Walk every module and resolve everything into actual definitions, assigning them actual definitions
-impl Resolve {
-    pub fn resolve<'prog>(modules: &mut IdVec<ModuleKind<'prog>>, store: &mut DefStore) {
+impl<'a> Resolve<'a> {
+    pub fn resolve<'prog>(
+        modules: &mut IdVec<ModuleKind<'prog>>,
+        store: &mut DefStore,
+        root_id: ModuleId<'prog>,
+        diags: &'a mut Vec<Diagnostic>,
+    ) {
+        let module_ids: Vec<ModuleId<'prog>> = modules.ids().collect();
+
         let mut this = Resolve {
             bindings: RibStack::default(),
+            root_id,
+            diags,
         };
 
-        for (_, module) in modules.iter_mut() {
-            let ModuleKind::File(module) = module else {
-                continue;
-            };
-            this.bindings.push_rib();
+        for &id in &module_ids {
+            let mut binds = HashMap::new();
+            let mut proc_refs = HashMap::new();
+            {
+                let ModuleKind::File(module) = &modules[id] else {
+                    continue;
+                };
+                this.bindings.push_rib();
 
-            for item in module.program.items {
-                match item {
-                    ProgramItem::Proc(proc_def) => this.walk_proc(store, module, proc_def),
-                    ProgramItem::Composite(composite_def) => {
-                        this.walk_comp(store, module, composite_def)
+                for item in module.program.items {
+                    match item {
+                        ProgramItem::Proc(def) => {
+                            this.walk_proc(store, module, modules, &mut binds, &mut proc_refs, def)
+                        }
+                        ProgramItem::Composite(def) => {
+                            this.walk_comp(store, module, modules, &mut binds, &mut proc_refs, def)
+                        }
+                        ProgramItem::Binding(def) => {
+                            this.walk_bind(store, module, modules, &mut binds, &mut proc_refs, def)
+                        }
+                        ProgramItem::Route(def) => {
+                            this.walk_body_with_loco(
+                                store, module, modules, &mut binds, &mut proc_refs, def.body,
+                            )
+                        }
+                        ProgramItem::Automation(def) => {
+                            this.walk_body_with_loco(
+                                store, module, modules, &mut binds, &mut proc_refs, def.body,
+                            )
+                        }
+                        ProgramItem::Startup(block) => {
+                            this.walk_body_with_loco(
+                                store, module, modules, &mut binds, &mut proc_refs, block,
+                            )
+                        }
+                        _ => {}
                     }
-                    ProgramItem::Binding(binding_decl) => {
-                        this.walk_bind(store, module, binding_decl)
-                    }
-                    ProgramItem::Route(def) => {
-                        this.walk_route_or_auto(store, module, def.body)
-                    }
-                    ProgramItem::Automation(def) => {
-                        this.walk_route_or_auto(store, module, def.body)
-                    }
-                    ProgramItem::Startup(block) => {
-                        this.walk_block(store, module, block)
-                    }
-                    _ => {}
                 }
+
+                this.bindings.pop_rib();
             }
 
-            this.bindings.pop_rib();
+            // Phase 2: copy resolved data into the module
+            let ModuleKind::File(module) = modules.get_mut(&id) else {
+                continue;
+            };
+            module.binds = binds;
+            module.proc_refs = proc_refs;
         }
+    }
+
+    fn inject_loco(&mut self, store: &mut DefStore) {
+        let loco_name = interner::intern("loco");
+        let loco_id = store.allocate_bind();
+        store.define_bind(&loco_id, BindDef(Ty::Unit));
+        self.bindings.insert_synthetic(loco_name, loco_id);
+    }
+
+    fn walk_body_with_loco<'prog>(
+        &mut self,
+        store: &mut DefStore,
+        module: &'prog FileModule<'prog>,
+        modules: &IdVec<ModuleKind<'prog>>,
+        binds: &mut HashMap<NodeId, BindId>,
+        proc_refs: &mut HashMap<NodeId, Id<ProcDef>>,
+        body: &ast::Block<'prog>,
+    ) {
+        self.bindings.push_rib();
+        self.inject_loco(store);
+        self.walk_block(store, module, modules, binds, proc_refs, body);
+        self.bindings.pop_rib();
     }
 
     fn walk_proc<'prog>(
         &mut self,
         store: &mut DefStore,
-        module: &mut FileModule<'prog>,
+        module: &'prog FileModule<'prog>,
+        modules: &IdVec<ModuleKind<'prog>>,
+        binds: &mut HashMap<NodeId, BindId>,
+        proc_refs: &mut HashMap<NodeId, Id<ProcDef>>,
         def: &ast::ProcDef<'prog>,
     ) {
         self.bindings.push_rib();
-        let proc = store.proc(*module.namespace.lookup_proc(*def.name).unwrap());
+        self.inject_loco(store);
+        let proc = store.proc(
+            *module
+                .namespace
+                .lookup_proc(*def.name)
+                .expect("internal error: proc declared but missing from namespace"),
+        );
         for (ast_param, Param(name, ty)) in def.params.iter().zip(proc.params.clone().iter()) {
             let id = store.insert_bind(BindDef(*ty));
             self.bindings.insert(*&ast_param.name, id);
-            module.binds.insert(ast_param.name.id, id);
+            binds.insert(ast_param.name.id, id);
         }
-        self.walk_block(store, module, def.body);
-        self.bindings.pop_rib();
-    }
-
-    fn walk_route_or_auto<'prog>(
-        &mut self,
-        store: &mut DefStore,
-        module: &mut FileModule<'prog>,
-        body: &ast::Block<'prog>,
-    ) {
-        self.bindings.push_rib();
-        // inject `loco` binding as a placeholder (will be Ty::Loco later)
-        let loco_id = store.allocate_bind();
-        store.define_bind(&loco_id, crate::recode::ty::BindDef(crate::recode::ty::Ty::Unit));
-        // Create a synthetic Ident for the implicit `loco` binding
-        let loco_ident = Ident {
-            name: crate::interner::intern("loco"),
-            span: (0..0).into(),
-            id: crate::parser::NodeId::from_u32(0),
-        };
-        self.bindings.insert(loco_ident, loco_id);
-        self.walk_block(store, module, body);
+        self.walk_block(store, module, modules, binds, proc_refs, def.body);
         self.bindings.pop_rib();
     }
 
     fn walk_comp<'prog>(
         &mut self,
         store: &mut DefStore,
-        module: &mut FileModule<'prog>,
+        module: &'prog FileModule<'prog>,
+        modules: &IdVec<ModuleKind<'prog>>,
+        binds: &mut HashMap<NodeId, BindId>,
+        proc_refs: &mut HashMap<NodeId, Id<ProcDef>>,
         def: &ast::CompositeDef<'prog>,
     ) {
         for item in def.items {
             if let CompositeItem::Proc(method) = item {
-                self.walk_proc(store, module, method);
+                self.walk_proc(store, module, modules, binds, proc_refs, method);
             }
         }
     }
@@ -110,30 +153,36 @@ impl Resolve {
     fn walk_bind<'prog>(
         &mut self,
         store: &mut DefStore,
-        module: &mut FileModule<'prog>,
+        module: &'prog FileModule<'prog>,
+        modules: &IdVec<ModuleKind<'prog>>,
+        binds: &mut HashMap<NodeId, BindId>,
+        proc_refs: &mut HashMap<NodeId, Id<ProcDef>>,
         def: &ast::BindingDecl<'prog>,
     ) {
         match &def.value {
-            BindingKind::Const(expr) => self.walk_expr(store, module, expr),
-            BindingKind::Init(init_expr) => self.walk_init_expr(store, module, init_expr),
+            BindingKind::Const(expr) => self.walk_expr(store, module, modules, binds, proc_refs, expr),
+            BindingKind::Init(init_expr) => {
+                self.walk_init_expr(store, module, modules, binds, proc_refs, init_expr)
+            }
         }
         let id = store.allocate_bind();
-        // Spur -> BindId
         self.bindings.insert(*&def.name, id);
-        // NodeId -> BindId
-        module.binds.insert(def.name.id, id);
+        binds.insert(def.name.id, id);
     }
 
     fn walk_init_expr<'prog>(
         &mut self,
         store: &mut DefStore,
-        module: &mut FileModule<'prog>,
+        module: &'prog FileModule<'prog>,
+        modules: &IdVec<ModuleKind<'prog>>,
+        binds: &mut HashMap<NodeId, BindId>,
+        proc_refs: &mut HashMap<NodeId, Id<ProcDef>>,
         init_expr: &ast::InitExpr<'prog>,
     ) {
         match init_expr.kind {
             InitKind::Positional(fields) => {
                 for field in fields {
-                    self.walk_expr(store, module, field);
+                    self.walk_expr(store, module, modules, binds, proc_refs, field);
                 }
             }
             InitKind::Named(fields) => {
@@ -141,11 +190,11 @@ impl Resolve {
                     match &field.value {
                         FieldValue::Ref(ident) => {
                             if let Some(&(bind_id, _)) = self.bindings.lookup(ident.name) {
-                                module.binds.insert(ident.id, bind_id);
+                                binds.insert(ident.id, bind_id);
                             }
                         }
                         FieldValue::Inline(init_expr) => {
-                            self.walk_init_expr(store, module, init_expr);
+                            self.walk_init_expr(store, module, modules, binds, proc_refs, init_expr);
                         }
                     }
                 }
@@ -156,12 +205,18 @@ impl Resolve {
     fn walk_block<'prog>(
         &mut self,
         store: &mut DefStore,
-        module: &mut FileModule<'prog>,
+        module: &'prog FileModule<'prog>,
+        modules: &IdVec<ModuleKind<'prog>>,
+        binds: &mut HashMap<NodeId, BindId>,
+        proc_refs: &mut HashMap<NodeId, Id<ProcDef>>,
         body: &ast::Block<'prog>,
     ) {
         self.bindings.push_rib();
         for stmt in body.stmts {
-            self.walk_stmt(store, module, stmt);
+            self.walk_stmt(store, module, modules, binds, proc_refs, stmt);
+        }
+        if let Some(tail) = &body.tail {
+            self.walk_expr(store, module, modules, binds, proc_refs, tail);
         }
         self.bindings.pop_rib();
     }
@@ -169,40 +224,30 @@ impl Resolve {
     fn walk_stmt<'prog>(
         &mut self,
         store: &mut DefStore,
-        module: &mut FileModule<'prog>,
+        module: &'prog FileModule<'prog>,
+        modules: &IdVec<ModuleKind<'prog>>,
+        binds: &mut HashMap<NodeId, BindId>,
+        proc_refs: &mut HashMap<NodeId, Id<ProcDef>>,
         stmt: &Stmt<'prog>,
     ) {
         match stmt {
-            Stmt::Expr(expr) => self.walk_expr(store, module, expr),
-            Stmt::Block(block) => self.walk_block(store, module, block),
-            Stmt::Binding { name, value, span } => {
-                // we walk the value first so there aren't any recursive bindings
-                self.walk_expr(store, module, value);
-                // allocate BindId
+            Stmt::Expr(expr) => self.walk_expr(store, module, modules, binds, proc_refs, expr),
+            Stmt::Block(block) => self.walk_block(store, module, modules, binds, proc_refs, block),
+            Stmt::Binding { name, value, .. } => {
+                self.walk_expr(store, module, modules, binds, proc_refs, value);
                 let id = store.allocate_bind();
-                // Spur -> BindId
                 self.bindings.insert(*name, id);
-                // NodeId -> BindId
-                module.binds.insert(name.id, id);
+                binds.insert(name.id, id);
             }
-            Stmt::Launch { callee, args, .. } => {
-                self.walk_expr(store, module, callee);
-                for arg in *args {
-                    self.walk_expr(store, module, arg);
-                }
+            Stmt::Launch { call, .. } => {
+                self.walk_expr(store, module, modules, binds, proc_refs, &call);
             }
-            Stmt::Fork { callee, args, .. } => {
-                self.walk_expr(store, module, callee);
-                for arg in *args {
-                    self.walk_expr(store, module, arg);
-                }
+            Stmt::Fork { call, .. } => {
+                self.walk_expr(store, module, modules, binds, proc_refs, &call);
             }
-            Stmt::Send { loco, callee, args, .. } => {
-                self.walk_expr(store, module, loco);
-                self.walk_expr(store, module, callee);
-                for arg in *args {
-                    self.walk_expr(store, module, arg);
-                }
+            Stmt::Send { loco, call, .. } => {
+                self.walk_expr(store, module, modules, binds, proc_refs, &loco);
+                self.walk_expr(store, module, modules, binds, proc_refs, &call);
             }
         }
     }
@@ -210,55 +255,82 @@ impl Resolve {
     fn walk_expr<'prog>(
         &mut self,
         store: &mut DefStore,
-        module: &mut FileModule<'prog>,
+        module: &'prog FileModule<'prog>,
+        modules: &IdVec<ModuleKind<'prog>>,
+        binds: &mut HashMap<NodeId, BindId>,
+        proc_refs: &mut HashMap<NodeId, Id<ProcDef>>,
         expr: &Expr<'prog>,
     ) {
         match &expr.kind {
-            ExprKind::Path(path) => self.resolve_path(module, expr.id, path),
-            ExprKind::Block(block) => self.walk_block(store, module, block),
-            ExprKind::Field { receiver, name } => self.walk_expr(store, module, receiver),
+            ExprKind::Path(path) => self.resolve_path(module, modules, binds, proc_refs, expr.id, path),
+            ExprKind::Block(block) => self.walk_block(store, module, modules, binds, proc_refs, block),
+            ExprKind::Field { receiver, .. } => {
+                self.walk_expr(store, module, modules, binds, proc_refs, receiver)
+            }
             ExprKind::Call { callee, args } => {
-                self.walk_expr(store, module, callee);
+                self.walk_expr(store, module, modules, binds, proc_refs, callee);
                 for arg in *args {
-                    self.walk_expr(store, module, arg);
+                    self.walk_expr(store, module, modules, binds, proc_refs, arg);
                 }
             }
             ExprKind::MethodCall { proc, method, args } => {
-                self.walk_expr(store, module, proc);
+                self.walk_expr(store, module, modules, binds, proc_refs, proc);
                 for arg in *args {
-                    self.walk_expr(store, module, arg);
+                    self.walk_expr(store, module, modules, binds, proc_refs, arg);
                 }
             }
             ExprKind::Binary { lhs, rhs, .. } => {
-                self.walk_expr(store, module, lhs);
-                self.walk_expr(store, module, rhs);
+                self.walk_expr(store, module, modules, binds, proc_refs, lhs);
+                self.walk_expr(store, module, modules, binds, proc_refs, rhs);
             }
             ExprKind::Unary { expr, .. } => {
-                self.walk_expr(store, module, expr);
+                self.walk_expr(store, module, modules, binds, proc_refs, expr);
             }
             ExprKind::If { cond, then, else_ } => {
-                self.walk_expr(store, module, cond);
-                self.walk_expr(store, module, then);
+                self.walk_expr(store, module, modules, binds, proc_refs, cond);
+                self.walk_expr(store, module, modules, binds, proc_refs, then);
                 if let Some(else_) = else_ {
-                    self.walk_expr(store, module, else_);
+                    self.walk_expr(store, module, modules, binds, proc_refs, else_);
                 }
             }
-            ExprKind::Paren(expr) => self.walk_expr(store, module, expr),
+            ExprKind::Paren(expr) => self.walk_expr(store, module, modules, binds, proc_refs, expr),
             ExprKind::Lit(_) => {}
         }
     }
 
     fn resolve_path<'prog>(
         &mut self,
-        module: &mut FileModule<'prog>,
+        module: &'prog FileModule<'prog>,
+        modules: &IdVec<ModuleKind<'prog>>,
+        binds: &mut HashMap<NodeId, BindId>,
+        proc_refs: &mut HashMap<NodeId, Id<ProcDef>>,
         expr_id: NodeId,
         path: &PathIdent<'prog>,
     ) {
-        if path.segments.len() == 1 {
-            let name = path.segments[0].name;
-            if let Some(&(bind_id, _)) = self.bindings.lookup(name) {
-                module.binds.insert(expr_id, bind_id);
-            }
+        // 1. Check local variable bindings (rib stack)
+        if let Some(&(bind_id, _)) = self.bindings.lookup(path.segments[0].name) {
+            binds.insert(expr_id, bind_id);
+            return;
         }
+
+        // 2. Check namespace (local procs, imports, multi-segment paths)
+        if let Some(proc_id) = module
+            .namespace
+            .resolve_proc(path, modules, self.root_id)
+        {
+            proc_refs.insert(expr_id, proc_id);
+            return;
+        }
+
+        // 3. Not found anywhere
+        let name_str = interner::resolve(path.segments[0].name);
+        self.diags.push(Diagnostic {
+            span: Range {
+                start: path.span.start,
+                end: path.span.end,
+            },
+            message: format!("cannot find `{name_str}` in this scope"),
+            notes: vec![],
+        });
     }
 }

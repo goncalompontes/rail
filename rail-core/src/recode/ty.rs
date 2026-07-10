@@ -3,7 +3,7 @@ use smolvec::SmolVec;
 
 use crate::recode::id_vec::Id;
 
-#[derive(Debug, Default, Clone, Copy)]
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
 pub enum Ty {
     Int,
     Float,
@@ -16,6 +16,20 @@ pub enum Ty {
     Error,
     #[default]
     Unit,
+}
+
+impl Ty {
+    /// Returns `true` if this type represents a type error sentinel.
+    #[must_use]
+    pub fn is_error(self) -> bool {
+        matches!(self, Ty::Error)
+    }
+
+    /// Returns `true` if this is a numeric type (Int or Float).
+    #[must_use]
+    pub fn is_numeric(self) -> bool {
+        matches!(self, Ty::Int | Ty::Float)
+    }
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -32,6 +46,7 @@ pub enum DeviceKind {
 #[derive(Debug, Default)]
 pub struct DeviceDef {
     pub kind: DeviceKind,
+    pub fields: SmolVec<Field>,
     pub methods: SmolVec<(Spur, Id<ProcDef>)>,
 }
 
@@ -49,6 +64,7 @@ pub enum ProcKind {
 #[derive(Debug, Default)]
 pub struct ProcDef {
     pub kind: ProcKind,
+    pub name: Spur,
     pub params: SmolVec<Param>,
     pub ret: Option<Ty>,
 }
@@ -66,6 +82,53 @@ pub struct CompDef {
 pub struct BindDef(pub Ty);
 
 pub type BindId = Id<BindDef>;
+
+// ── Device methods ────────────────────────────────────
+
+/// A method callable on a device type.
+/// Each variant maps to an EXRAIL hardware instruction.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeviceMethod {
+    // Turnout
+    TurnoutThrow,
+    TurnoutClose,
+    // Signal
+    SignalRed,
+    SignalGreen,
+    SignalAmber,
+    // Sensor
+    SensorWait,
+    // Loco
+    LocoForward,
+    LocoReverse,
+    LocoStop,
+    LocoSetSpeed,
+    LocoFunctionOn,
+    LocoFunctionOff,
+}
+
+impl DeviceMethod {
+    /// Look up a `DeviceMethod` by its Rail source name.
+    /// Returns `None` if the name doesn't match any device method.
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "throw" => Some(Self::TurnoutThrow),
+            "close" => Some(Self::TurnoutClose),
+            "red" => Some(Self::SignalRed),
+            "green" => Some(Self::SignalGreen),
+            "amber" => Some(Self::SignalAmber),
+            "wait" => Some(Self::SensorWait),
+            "forward" => Some(Self::LocoForward),
+            "reverse" => Some(Self::LocoReverse),
+            "stop" => Some(Self::LocoStop),
+            "set_speed" => Some(Self::LocoSetSpeed),
+            "function_on" => Some(Self::LocoFunctionOn),
+            "function_off" => Some(Self::LocoFunctionOff),
+            _ => None,
+        }
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -90,6 +153,7 @@ mod tests {
     fn device_def_construction() {
         let def = DeviceDef {
             kind: DeviceKind::Sensor,
+            fields: SmolVec::new(),
             methods: SmolVec::new(),
         };
         assert_eq!(def.kind, DeviceKind::Sensor);

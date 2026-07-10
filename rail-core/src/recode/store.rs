@@ -118,6 +118,7 @@ mod tests {
         let id = store.allocate_device();
         let def = DeviceDef {
             kind: DeviceKind::Turnout,
+            fields: SmolVec::new(),
             methods: SmolVec::new(),
         };
         store.define_device(&id, def);
@@ -132,11 +133,13 @@ mod tests {
 
         let method1_id = store.insert_proc(ProcDef {
             kind: ProcKind::Proc,
+            name: crate::interner::intern("test_method"),
             params: SmolVec::new(),
             ret: None,
         });
         let method2_id = store.insert_proc(ProcDef {
             kind: ProcKind::Proc,
+            name: crate::interner::intern("test_method"),
             params: SmolVec::new(),
             ret: None,
         });
@@ -148,6 +151,7 @@ mod tests {
         let id = store.allocate_device();
         let def = DeviceDef {
             kind: DeviceKind::Signal,
+            fields: SmolVec::new(),
             methods,
         };
         store.define_device(&id, def);
@@ -161,6 +165,7 @@ mod tests {
         let mut store = DefStore::new();
         let def = DeviceDef {
             kind: DeviceKind::Loco,
+            fields: SmolVec::new(),
             methods: SmolVec::new(),
         };
         let id = store.insert_device(def);

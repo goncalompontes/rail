@@ -7,7 +7,7 @@ use chumsky::{
 };
 
 use crate::{
-    ast::{Block, Expr, Stmt},
+    ast::{Block, Expr, ExprKind, Stmt},
     lexer::Token,
 };
 
@@ -50,11 +50,8 @@ where
                 |(callee, args), e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
                     let arena = e.state().arena;
                     let args = arena.alloc_slice_clone(&args);
-                    Stmt::Launch {
-                        callee,
-                        args,
-                        span: e.span(),
-                    }
+                    let call = ExprKind::call(arena, e.span(), callee, args, e.state().next_id());
+                    Stmt::Launch { call, span: e.span() }
                 },
             );
 
@@ -67,17 +64,14 @@ where
                 |(callee, args), e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
                     let arena = e.state().arena;
                     let args = arena.alloc_slice_clone(&args);
-                    Stmt::Fork {
-                        callee,
-                        args,
-                        span: e.span(),
-                    }
+                    let call = ExprKind::call(arena, e.span(), callee, args, e.state().next_id());
+                    Stmt::Fork { call, span: e.span() }
                 },
             );
 
-        // send loco_expr callee(args);
+        // send loco_expr call_expr;
         let send_stmt = just(Token::Send)
-            .ignore_then(expr_parser.clone())  // loco expression (can be ident, literal, etc.)
+            .ignore_then(expr_parser.clone())  // loco expression
             .then(path_expr_parser())          // callee path
             .then(parenthesized(comma_list(expr_parser.clone())))
             .then_ignore(just(Token::Semicolon))
@@ -85,39 +79,42 @@ where
                 |((loco, callee), args), e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
                     let arena = e.state().arena;
                     let args = arena.alloc_slice_clone(&args);
-                    Stmt::Send {
-                        loco,
-                        callee,
-                        args,
-                        span: e.span(),
-                    }
+                    let call = ExprKind::call(arena, e.span(), callee, args, e.state().next_id());
+                    Stmt::Send { loco, call, span: e.span() }
                 },
             );
 
-        let nested_block = braced(stmt.clone().repeated().collect::<Vec<_>>()).map_with(
-            |stmts, e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
-                let arena = e.state().arena;
-                Stmt::Block(Block::new(arena, arena.alloc_slice_clone(&stmts)))
-            },
-        );
+    let nested_block = braced(stmt.clone().repeated().collect::<Vec<_>>()).map_with(
+        |stmts, e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
+            let arena = e.state().arena;
+            Stmt::Block(Block::new(arena, arena.alloc_slice_clone(&stmts), None))
+        },
+    );
 
-        let expr_stmt = expr_parser
-            .clone()
-            .then_ignore(just(Token::Semicolon))
-            .map(Stmt::Expr);
+    let expr_stmt = expr_parser
+        .clone()
+        .then_ignore(just(Token::Semicolon))
+        .map(Stmt::Expr);
 
-        choice((fork_stmt, send_stmt, launch_stmt, let_binding, nested_block, expr_stmt))
-    })
-    .boxed();
+    choice((fork_stmt, send_stmt, launch_stmt, let_binding, nested_block, expr_stmt))
+})
+.boxed();
 
-    braced(stmt_parser.repeated().collect::<Vec<_>>())
-        .map_with(
-            |stmts, e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
-                let arena = e.state().arena;
-                Block::new(arena, arena.alloc_slice_clone(&stmts))
-            },
-        )
-        .boxed()
+    // Block: { stmt* tail? }
+    // Statements end with semicolons. The tail is a bare expression without one.
+    braced(
+        stmt_parser
+            .repeated()
+            .collect::<Vec<_>>()
+            .then(expr_parser.clone().or_not()),
+    )
+    .map_with(
+        |(stmts, tail), e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
+            let arena = e.state().arena;
+            Block::new(arena, arena.alloc_slice_clone(&stmts), tail)
+        },
+    )
+    .boxed()
 }
 
 // ── Tests ────────────────────────────────────────────────────
@@ -299,8 +296,12 @@ mod tests {
         parse_block_ok("{ launch foo(1, true); }", |block, _| {
             assert_eq!(block.stmts.len(), 1);
             match &block.stmts[0] {
-                Stmt::Launch { args, .. } => {
-                    assert_eq!(args.len(), 2);
+                Stmt::Launch { call, .. } => {
+                    if let ExprKind::Call { args, .. } = &call.kind {
+                        assert_eq!(args.len(), 2);
+                    } else {
+                        panic!("expected Call expression inside Launch");
+                    }
                 }
                 _ => panic!("expected Launch"),
             }
@@ -332,8 +333,12 @@ mod tests {
         parse_block_ok("{ fork foo(1, true); }", |block, _| {
             assert_eq!(block.stmts.len(), 1);
             match &block.stmts[0] {
-                Stmt::Fork { args, .. } => {
-                    assert_eq!(args.len(), 2);
+                Stmt::Fork { call, .. } => {
+                    if let ExprKind::Call { args, .. } = &call.kind {
+                        assert_eq!(args.len(), 2);
+                    } else {
+                        panic!("expected Call expression inside Fork");
+                    }
                 }
                 _ => panic!("expected Fork"),
             }
@@ -371,8 +376,14 @@ mod tests {
     // ── Error cases ───────────────────────────────────────────
 
     #[test]
-    fn missing_semicolon() {
-        parse_expect_err("{ 42 }");
+    fn block_tail_expr() {
+        parse_block_ok("{ 42 }", |block, _| {
+            assert!(block.stmts.is_empty());
+            assert!(block.tail.is_some());
+            if let Some(tail) = &block.tail {
+                assert!(matches!(&tail.kind, ExprKind::Lit(Literal::Int(42))));
+            }
+        });
     }
 
     #[test]

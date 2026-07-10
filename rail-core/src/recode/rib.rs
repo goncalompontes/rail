@@ -6,7 +6,7 @@ use crate::ast::Ident;
 
 // A scope
 pub struct Rib<T> {
-    names: HashMap<Spur, (T, Ident)>,
+    names: HashMap<Spur, (T, Option<Ident>)>,
 }
 
 impl<T> Rib<T> {
@@ -17,10 +17,14 @@ impl<T> Rib<T> {
     }
 
     fn insert(&mut self, ident: Ident, value: T) {
-        self.names.insert(ident.name, (value, ident));
+        self.names.insert(ident.name, (value, Some(ident)));
     }
 
-    fn lookup(&self, name: Spur) -> Option<&(T, Ident)> {
+    fn insert_synthetic(&mut self, name: Spur, value: T) {
+        self.names.insert(name, (value, None));
+    }
+
+    fn lookup(&self, name: Spur) -> Option<&(T, Option<Ident>)> {
         self.names.get(&name)
     }
 }
@@ -65,9 +69,18 @@ impl<T: Copy> RibStack<T> {
             .insert(ident, binding);
     }
 
+    /// Insert a synthetic (compiler-generated) binding into the current rib.
+    #[allow(clippy::missing_panics_doc)]
+    pub fn insert_synthetic(&mut self, name: Spur, binding: T) {
+        self.stack
+            .last_mut()
+            .expect("RibStack: no rib")
+            .insert_synthetic(name, binding);
+    }
+
     /// Look up a name, scanning from innermost to outermost.
     #[must_use]
-    pub fn lookup(&self, name: Spur) -> Option<&(T, Ident)> {
+    pub fn lookup(&self, name: Spur) -> Option<&(T, Option<Ident>)> {
         self.stack.iter().rev().find_map(|rib| rib.lookup(name))
     }
 

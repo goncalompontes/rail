@@ -531,6 +531,9 @@ impl<'bump> Resolver<'bump> {
         for stmt in block.stmts {
             self.resolve_stmt(stmt);
         }
+        if let Some(tail) = &block.tail {
+            self.resolve_expr(tail);
+        }
 
         self.value_ribs.pop();
     }
@@ -553,24 +556,15 @@ impl<'bump> Resolver<'bump> {
                     rib.insert(name.name, ResolvedDef::Binding(name.id));
                 }
             }
-            Stmt::Launch { callee, args, .. } => {
-                self.resolve_expr(callee);
-                for arg in *args {
-                    self.resolve_expr(arg);
-                }
+            Stmt::Launch { call, .. } => {
+                self.resolve_expr(call);
             }
-            Stmt::Fork { callee, args, .. } => {
-                self.resolve_expr(callee);
-                for arg in *args {
-                    self.resolve_expr(arg);
-                }
+            Stmt::Fork { call, .. } => {
+                self.resolve_expr(call);
             }
-            Stmt::Send { loco, callee, args, .. } => {
+            Stmt::Send { loco, call, .. } => {
                 self.resolve_expr(loco);
-                self.resolve_expr(callee);
-                for arg in *args {
-                    self.resolve_expr(arg);
-                }
+                self.resolve_expr(call);
             }
         }
     }

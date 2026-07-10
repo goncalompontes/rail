@@ -1,6 +1,6 @@
 use std::hash::{Hash, Hasher};
 use std::marker::PhantomData;
-use std::ops::Index;
+use std::ops::{Index, IndexMut};
 
 /// Type-safe index into an [`IdVec`].
 #[derive(Debug)]
@@ -30,6 +30,12 @@ impl<T> Clone for Id<T> {
 impl<T> Copy for Id<T> {}
 
 impl<T> Id<T> {
+    /// Returns the raw index backing this `Id`.
+    #[must_use]
+    pub fn index(self) -> usize {
+        self.index
+    }
+
     fn new(index: usize) -> Self {
         Id {
             index,
@@ -134,7 +140,7 @@ impl<T> IdVec<T> {
     pub fn insert(&mut self, value: T) -> Id<T> {
         let index = self.slots.len();
         self.slots.push(Slot::with(value));
-        
+
         Id::new(index)
     }
 
@@ -249,5 +255,11 @@ impl<T> Index<Id<T>> for IdVec<T> {
 
     fn index(&self, id: Id<T>) -> &Self::Output {
         self.get(&id)
+    }
+}
+
+impl<T> IndexMut<Id<T>> for IdVec<T> {
+    fn index_mut(&mut self, id: Id<T>) -> &mut Self::Output {
+        self.get_mut(&id)
     }
 }

@@ -310,6 +310,9 @@ impl<'bump, 'tcx> TypeChecker<'bump, 'tcx> {
                     for stmt in b.stmts {
                         walk_stmt(resolver, stmt, param_ids);
                     }
+                    if let Some(tail) = &b.tail {
+                        walk_expr(resolver, tail, param_ids);
+                    }
                 }
                 ExprKind::Field { receiver, .. } => walk_expr(resolver, receiver, param_ids),
                 ExprKind::Call { callee, args } | ExprKind::MethodCall { proc: callee, args, .. } => {
@@ -341,26 +344,20 @@ impl<'bump, 'tcx> TypeChecker<'bump, 'tcx> {
                     for s in b.stmts {
                         walk_stmt(resolver, s, param_ids);
                     }
+                    if let Some(tail) = &b.tail {
+                        walk_expr(resolver, tail, param_ids);
+                    }
                 }
                 Stmt::Binding { value: expr, .. } => walk_expr(resolver, expr, param_ids),
-                Stmt::Launch { callee, args, .. } => {
-                    walk_expr(resolver, callee, param_ids);
-                    for arg in *args {
-                        walk_expr(resolver, arg, param_ids);
-                    }
+                Stmt::Launch { call, .. } => {
+                    walk_expr(resolver, call, param_ids);
                 }
-                Stmt::Fork { callee, args, .. } => {
-                    walk_expr(resolver, callee, param_ids);
-                    for arg in *args {
-                        walk_expr(resolver, arg, param_ids);
-                    }
+                Stmt::Fork { call, .. } => {
+                    walk_expr(resolver, call, param_ids);
                 }
-                Stmt::Send { loco, callee, args, .. } => {
+                Stmt::Send { loco, call, .. } => {
                     walk_expr(resolver, loco, param_ids);
-                    walk_expr(resolver, callee, param_ids);
-                    for arg in *args {
-                        walk_expr(resolver, arg, param_ids);
-                    }
+                    walk_expr(resolver, call, param_ids);
                 }
             }
         }
@@ -529,7 +526,10 @@ impl<'bump, 'tcx> TypeChecker<'bump, 'tcx> {
                     },
                 )
             }
-            Stmt::Launch { callee, args, .. } => {
+            Stmt::Launch { call, .. } => {
+                let ExprKind::Call { callee, args } = &call.kind else {
+                    panic!("Launch statement must contain a Call expression");
+                };
                 let callee_hir = self.infer_expr(callee, decl_types);
                 let mut arg_hirs = Vec::with_capacity(args.len());
                 for arg in *args {
@@ -543,7 +543,10 @@ impl<'bump, 'tcx> TypeChecker<'bump, 'tcx> {
                     },
                 )
             }
-            Stmt::Fork { callee, args, .. } => {
+            Stmt::Fork { call, .. } => {
+                let ExprKind::Call { callee, args } = &call.kind else {
+                    panic!("Fork statement must contain a Call expression");
+                };
                 let callee_hir = self.infer_expr(callee, decl_types);
                 let mut arg_hirs = Vec::with_capacity(args.len());
                 for arg in *args {
@@ -557,8 +560,11 @@ impl<'bump, 'tcx> TypeChecker<'bump, 'tcx> {
                     },
                 )
             }
-            Stmt::Send { loco, callee, args, .. } => {
+            Stmt::Send { loco, call, .. } => {
                 let loco_hir = self.infer_expr(loco, decl_types);
+                let ExprKind::Call { callee, args } = &call.kind else {
+                    panic!("Send statement must contain a Call expression");
+                };
                 let callee_hir = self.infer_expr(callee, decl_types);
                 let mut arg_hirs = Vec::with_capacity(args.len());
                 for arg in *args {
