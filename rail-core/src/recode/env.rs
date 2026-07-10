@@ -244,6 +244,7 @@ impl<'prog> Env<'prog> {
                                 kind: ProcKind::Proc,
                                 name: interner::intern("__startup"),
                                 params: SmolVec::new(),
+                                param_ids: SmolVec::new(),
                                 ret: None,
                             };
                             self.store.define_proc(proc_id, proc_def);
@@ -305,6 +306,7 @@ impl<'prog> Env<'prog> {
                         kind: ProcKind::Proc,
                         name: def.name.name,
                         params,
+                        param_ids: SmolVec::new(),
                         ret,
                     },
                 )
@@ -350,6 +352,7 @@ impl<'prog> Env<'prog> {
                 kind: ProcKind::Proc,
                 name: def.name.name,
                 params,
+                param_ids: SmolVec::new(),
                 ret,
             },
         )
@@ -371,6 +374,7 @@ impl<'prog> Env<'prog> {
                 kind,
                 name: def_name.name,
                 params: SmolVec::new(),
+                param_ids: SmolVec::new(),
                 ret: Some(Ty::Unit),
             },
         )
@@ -656,6 +660,7 @@ impl<'prog> Env<'prog> {
                             Param(interner::intern(param_name), *param_ty)
                         }))
                         .collect(),
+                    param_ids: SmolVec::new(),
                     ret: Some(Ty::Unit),
                 };
                 (interner::intern(method_name), self.store.insert_proc(proc))
@@ -693,10 +698,11 @@ impl<'prog> Env<'prog> {
                                 .chain(params.iter().map(|(param_name, param_ty)| {
                                     Param(interner::intern(param_name), *param_ty)
                                 }))
-                                .collect(),
-                            ret: Some(Ty::Unit),
-                        };
-                        (interner::intern(method_name), self.store.insert_proc(proc))
+                                        .collect(),
+                                    param_ids: SmolVec::new(),
+                                    ret: Some(Ty::Unit),
+                                };
+                                (interner::intern(method_name), self.store.insert_proc(proc))
                     })
                     .collect();
 

@@ -92,6 +92,10 @@ impl DefStore {
     ///
     /// Panics in debug builds if the slot was never assigned.
     #[must_use]
+    pub fn proc_mut(&mut self, id: Id<ProcDef>) -> &mut ProcDef {
+        self.procs.get_mut(&id)
+    }
+
     pub fn device(&self, id: Id<DeviceDef>) -> &DeviceDef {
         self.devices.get(&id)
     }
@@ -135,12 +139,14 @@ mod tests {
             kind: ProcKind::Proc,
             name: crate::interner::intern("test_method"),
             params: SmolVec::new(),
+            param_ids: SmolVec::new(),
             ret: None,
         });
         let method2_id = store.insert_proc(ProcDef {
             kind: ProcKind::Proc,
             name: crate::interner::intern("test_method"),
             params: SmolVec::new(),
+            param_ids: SmolVec::new(),
             ret: None,
         });
 

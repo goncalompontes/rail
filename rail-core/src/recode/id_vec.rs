@@ -36,7 +36,7 @@ impl<T> Id<T> {
         self.index
     }
 
-    fn new(index: usize) -> Self {
+    pub(crate) fn new(index: usize) -> Self {
         Id {
             index,
             _phantom: PhantomData,

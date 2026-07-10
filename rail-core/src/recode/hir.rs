@@ -61,6 +61,19 @@ impl<K, V> IdMap<K, V> {
         self.slots.iter().filter_map(|s| s.as_ref())
     }
 
+    /// Iterate over all keys (IDs) that have been inserted.
+    pub fn keys(&self) -> impl Iterator<Item = Id<K>> {
+        self.slots
+            .iter()
+            .enumerate()
+            .filter_map(|(i, slot)| slot.as_ref().map(|_| Id::new(i)))
+    }
+
+    /// The number of slots allocated (including empty ones).
+    pub fn len(&self) -> usize {
+        self.slots.len()
+    }
+
     pub fn iter_mut(&mut self) -> impl Iterator<Item = &mut V> {
         self.slots.iter_mut().filter_map(|s| s.as_mut())
     }

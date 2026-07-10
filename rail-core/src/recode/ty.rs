@@ -61,27 +61,28 @@ pub enum ProcKind {
     Automation,
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct Field(pub Spur, pub Ty);
+
+#[derive(Debug, Default, Clone, Copy)]
+pub struct BindDef(pub Ty);
+
+pub type BindId = Id<BindDef>;
+
 #[derive(Debug, Default)]
 pub struct ProcDef {
     pub kind: ProcKind,
     pub name: Spur,
     pub params: SmolVec<Param>,
+    pub param_ids: SmolVec<BindId>,
     pub ret: Option<Ty>,
 }
-
-#[derive(Debug, Clone, Copy)]
-pub struct Field(pub Spur, pub Ty);
 
 #[derive(Debug, Default)]
 pub struct CompDef {
     pub fields: SmolVec<Field>,
     pub methods: SmolVec<(Spur, Id<ProcDef>)>,
 }
-
-#[derive(Debug, Default, Clone, Copy)]
-pub struct BindDef(pub Ty);
-
-pub type BindId = Id<BindDef>;
 
 // ── Device methods ────────────────────────────────────
 

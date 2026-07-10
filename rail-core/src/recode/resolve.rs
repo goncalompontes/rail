@@ -12,6 +12,8 @@ use crate::recode::id_vec::{Id, IdVec};
 use crate::recode::module_tree::{FileModule, ModuleId, ModuleKind};
 use crate::recode::rib::RibStack;
 use crate::recode::store::DefStore;
+use smolvec::SmolVec;
+
 use crate::recode::ty::{BindDef, BindId, Param, ProcDef, Ty};
 
 pub struct Resolve<'a> {
@@ -119,17 +121,19 @@ impl<'a> Resolve<'a> {
     ) {
         self.bindings.push_rib();
         self.inject_loco(store);
-        let proc = store.proc(
-            *module
-                .namespace
-                .lookup_proc(*def.name)
-                .expect("internal error: proc declared but missing from namespace"),
-        );
+        let proc_id = *module
+            .namespace
+            .lookup_proc(*def.name)
+            .expect("internal error: proc declared but missing from namespace");
+        let proc = store.proc(proc_id);
+        let mut param_ids: SmolVec<BindId> = SmolVec::new();
         for (ast_param, Param(name, ty)) in def.params.iter().zip(proc.params.clone().iter()) {
             let id = store.insert_bind(BindDef(*ty));
             self.bindings.insert(*&ast_param.name, id);
             binds.insert(ast_param.name.id, id);
+            param_ids.push(id);
         }
+        store.proc_mut(proc_id).param_ids = param_ids;
         self.walk_block(store, module, modules, binds, proc_refs, def.body);
         self.bindings.pop_rib();
     }
