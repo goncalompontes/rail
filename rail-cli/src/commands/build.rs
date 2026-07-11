@@ -4,7 +4,7 @@ use std::process;
 
 use bumpalo::Bump;
 
-use rail_core::compile::{RecodeError, RecodeSession};
+use rail_core::compile::{PipelineError, Session};
 use rail_core::codegen::hw::config::HardwareConfig;
 
 pub fn run(project_dir: &str, output_dir: &str) {
@@ -46,13 +46,13 @@ pub fn run(project_dir: &str, output_dir: &str) {
 
     // ── Compile ─────────────────────────────────────────────
     let arena = Bump::new();
-    let session = RecodeSession::new();
+    let session = Session::new();
 
     let output = match session.compile(project_dir, &hw_config, &arena) {
         Ok(out) => out,
         Err(err) => {
             match err {
-                RecodeError::Diagnostics(diags) => {
+                PipelineError::Diagnostics(diags) => {
                     for d in &diags {
                         eprintln!("error: {}", d.message);
                         for note in &d.notes {
@@ -60,7 +60,7 @@ pub fn run(project_dir: &str, output_dir: &str) {
                         }
                     }
                 }
-                RecodeError::CompileErrors(errs) => {
+                PipelineError::CompileErrors(errs) => {
                     for e in &errs {
                         eprintln!("type error: {e}");
                         for note in &e.notes {
@@ -68,7 +68,7 @@ pub fn run(project_dir: &str, output_dir: &str) {
                         }
                     }
                 }
-                RecodeError::LowerErrors(errs) => {
+                PipelineError::LowerErrors(errs) => {
                     for e in &errs {
                         eprintln!("lowering error: {}", e.kind);
                         for note in &e.notes {

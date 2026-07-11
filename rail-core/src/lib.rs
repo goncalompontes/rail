@@ -18,7 +18,7 @@
 //!
 //! | Module | Description |
 //! |--------|-------------|
-//! | `compile` | Top-level entry point (`RecodeSession::compile()`) |
+//! | `compile` | Top-level entry point (`Session::compile()`) |
 //! | `parser` | Lexer, AST types, parser combinators, pretty printer |
 //! | `semantic` | Name resolution, type checking, HIR construction |
 //! | `optimizer` | Optimization passes (const folding, DCE, inlining) |

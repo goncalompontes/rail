@@ -1,4 +1,4 @@
-//! Compiler error types — CompileError, LowerError, RecodeError, and their Display impls.
+//! Compiler error types — CompileError, LowerError, PipelineError, and their Display impls.
 use chumsky::span::SimpleSpan;
 
 use lasso::Spur;

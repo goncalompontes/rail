@@ -26,7 +26,7 @@ fn test_check_success() {
     let output = Command::new(env!("CARGO_BIN_EXE_rail-cli"))
         .args(["check", "--manifest-path", dir.path().to_str().unwrap()])
         .output()
-        .expect("failed to run railc-recode check");
+        .expect("failed to run rail-cli check");
 
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -56,7 +56,7 @@ fn test_build_success() {
             out_dir.to_str().unwrap(),
         ])
         .output()
-        .expect("failed to run railc-recode build");
+        .expect("failed to run rail-cli build");
 
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -92,7 +92,7 @@ fn test_build_no_main_rail() {
     let output = Command::new(env!("CARGO_BIN_EXE_rail-cli"))
         .args(["build", "--manifest-path", dir.path().to_str().unwrap()])
         .output()
-        .expect("failed to run railc-recode build");
+        .expect("failed to run rail-cli build");
 
     assert!(
         !output.status.success(),
@@ -107,7 +107,7 @@ fn test_check_no_main_rail() {
     let output = Command::new(env!("CARGO_BIN_EXE_rail-cli"))
         .args(["check", "--manifest-path", dir.path().to_str().unwrap()])
         .output()
-        .expect("failed to run railc-recode check");
+        .expect("failed to run rail-cli check");
 
     assert!(
         !output.status.success(),
@@ -139,7 +139,7 @@ fn test_build_no_hardware_config() {
             out_dir.to_str().unwrap(),
         ])
         .output()
-        .expect("failed to run railc-recode build");
+        .expect("failed to run rail-cli build");
 
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);

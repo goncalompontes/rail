@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use clap::{Parser, Subcommand};
 
 #[derive(Parser)]
-#[command(name = "railc-recode", about = "Rail DSL compiler (recode pipeline)")]
+#[command(name = "rail-cli", about = "Rail DSL compiler (compiler pipeline)")]
 struct Cli {
     #[command(subcommand)]
     command: Command,

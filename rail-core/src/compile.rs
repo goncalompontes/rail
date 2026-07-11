@@ -1,9 +1,9 @@
-//! Recode compilation pipeline — orchestrator that wires all recode stages together.
+//! Compiler compilation pipeline — orchestrator that wires all Compiler stages together.
 //!
-//! The [`RecodeSession`] provides a single entry point for compiling a Rail source
-//! directory through the entire recode pipeline: parse + name resolution, type
+//! The [`Session`] provides a single entry point for compiling a Rail source
+//! directory through the entire compiler pipeline: parse + name resolution, type
 //! checking, HIR construction, hardware allocation, optimization, and EXRAIL
-//! lowering. Intermediate results are exposed in [`RecodeOutput`] for debugging
+//! lowering. Intermediate results are exposed in [`CompileOutput`] for debugging
 //! and tooling.
 
 use std::fmt;
@@ -23,14 +23,14 @@ use crate::semantic::env::Env;
 use crate::semantic::ir::program::HirProgram;
 
 // ---------------------------------------------------------------------------
-// Task 1.1 — RecodeOutput
+// Task 1.1 — CompileOutput
 // ---------------------------------------------------------------------------
 
-/// The output of a successful compilation through the recode pipeline.
+/// The output of a successful compilation through the compiler pipeline.
 ///
 /// Mirrors the old pipeline's `CompileOutput` philosophy of exposing
 /// intermediate results for debugging and tooling.
-pub struct RecodeOutput<'prog> {
+pub struct CompileOutput<'prog> {
     /// The fully built environment — modules, store, and definitions.
     pub env: Env<'prog>,
     /// Type-checker results: expression-node-to-type and name-to-resolution maps.
@@ -43,9 +43,9 @@ pub struct RecodeOutput<'prog> {
     pub exrail: ExrailProgram,
 }
 
-impl fmt::Debug for RecodeOutput<'_> {
+impl fmt::Debug for CompileOutput<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("RecodeOutput")
+        f.debug_struct("CompileOutput")
             .field("tc_snapshot", &self.tc_snapshot)
             .field("hir", &"<HirProgram>")
             .field("allocation", &self.allocation)
@@ -55,14 +55,14 @@ impl fmt::Debug for RecodeOutput<'_> {
 }
 
 // ---------------------------------------------------------------------------
-// Task 1.2 — RecodeError
+// Task 1.2 — PipelineError
 // ---------------------------------------------------------------------------
 
-/// Errors that can occur during recode pipeline compilation.
+/// Errors that can occur during compiler pipeline compilation.
 ///
 /// Mirrors the old pipeline's `CompileError` per-variant pattern.
 #[derive(Debug)]
-pub enum RecodeError {
+pub enum PipelineError {
     /// Errors from the parsing and name resolution phase.
     Diagnostics(Vec<Diagnostic>),
     /// Errors from the type-checking phase.
@@ -71,56 +71,56 @@ pub enum RecodeError {
     LowerErrors(Vec<LowerError>),
 }
 
-impl fmt::Display for RecodeError {
+impl fmt::Display for PipelineError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            RecodeError::Diagnostics(diags) => {
+            PipelineError::Diagnostics(diags) => {
                 write!(f, "resolution/diagnostics errors ({} errors)", diags.len())
             }
-            RecodeError::CompileErrors(errs) => {
+            PipelineError::CompileErrors(errs) => {
                 write!(f, "type-checking errors ({} errors)", errs.len())
             }
-            RecodeError::LowerErrors(errs) => {
+            PipelineError::LowerErrors(errs) => {
                 write!(f, "lowering errors ({} errors)", errs.len())
             }
         }
     }
 }
 
-impl From<Vec<Diagnostic>> for RecodeError {
+impl From<Vec<Diagnostic>> for PipelineError {
     fn from(diags: Vec<Diagnostic>) -> Self {
-        RecodeError::Diagnostics(diags)
+        PipelineError::Diagnostics(diags)
     }
 }
 
-impl From<Vec<CompileError>> for RecodeError {
+impl From<Vec<CompileError>> for PipelineError {
     fn from(errors: Vec<CompileError>) -> Self {
-        RecodeError::CompileErrors(errors)
+        PipelineError::CompileErrors(errors)
     }
 }
 
-impl From<Vec<LowerError>> for RecodeError {
+impl From<Vec<LowerError>> for PipelineError {
     fn from(errors: Vec<LowerError>) -> Self {
-        RecodeError::LowerErrors(errors)
+        PipelineError::LowerErrors(errors)
     }
 }
 
 // ---------------------------------------------------------------------------
-// Task 1.3 — RecodeSession
+// Task 1.3 — Session
 // ---------------------------------------------------------------------------
 
-/// Compilation session for the recode pipeline.
+/// Compilation session for the compiler pipeline.
 ///
 /// Stateless — created per compilation.
-pub struct RecodeSession;
+pub struct Session;
 
-impl RecodeSession {
+impl Session {
     pub fn new() -> Self {
-        RecodeSession
+        Session
     }
 }
 
-impl Default for RecodeSession {
+impl Default for Session {
     fn default() -> Self {
         Self::new()
     }
@@ -130,8 +130,8 @@ impl Default for RecodeSession {
 // Task 1.4 — compile()
 // ---------------------------------------------------------------------------
 
-impl RecodeSession {
-    /// Compile a Rail program from a source directory through the recode pipeline.
+impl Session {
+    /// Compile a Rail program from a source directory through the compiler pipeline.
     ///
     /// # Arguments
     /// * `source_dir` — Directory containing `main.rail` and other source files
@@ -139,17 +139,17 @@ impl RecodeSession {
     /// * `arena` — Bump allocator for AST
     ///
     /// # Returns
-    /// * `Ok(RecodeOutput)` — compilation succeeded
-    /// * `Err(RecodeError)` — compilation failed at some stage
+    /// * `Ok(CompileOutput)` — compilation succeeded
+    /// * `Err(PipelineError)` — compilation failed at some stage
     #[allow(clippy::needless_pass_by_value)]
     pub fn compile<'prog>(
         &self,
         source_dir: &Path,
         hw_config: &HardwareConfig,
         arena: &'prog Bump,
-    ) -> Result<RecodeOutput<'prog>, RecodeError> {
+    ) -> Result<CompileOutput<'prog>, PipelineError> {
         // ── Stage 1: Parse + name resolution ──────────────────────────
-        let mut env = Env::build(source_dir, arena).map_err(RecodeError::Diagnostics)?;
+        let mut env = Env::build(source_dir, arena).map_err(PipelineError::Diagnostics)?;
 
         // ── Stage 2: Type checking ────────────────────────────────────
         // TypeChecker borrows `env` by `&mut`. The borrow is scoped so that
@@ -159,7 +159,7 @@ impl RecodeSession {
             type_checker.check()
         };
         if !compile_errors.is_empty() {
-            return Err(RecodeError::CompileErrors(compile_errors));
+            return Err(PipelineError::CompileErrors(compile_errors));
         }
         let tc_snapshot = tc_snapshot.expect(
             "TypeChecker returned Ok with no errors — TcSnapshot should always be present"
@@ -205,9 +205,9 @@ impl RecodeSession {
         // ── Stage 6: EXRAIL lowering ─────────────────────────────────
         let exrail = hir
             .lower_to_exrail(&board_allocation)
-            .map_err(RecodeError::LowerErrors)?;
+            .map_err(PipelineError::LowerErrors)?;
 
-        Ok(RecodeOutput {
+        Ok(CompileOutput {
             env,
             tc_snapshot,
             hir,
@@ -236,8 +236,8 @@ mod tests {
 
     #[test]
     fn session_new_and_default() {
-        let _session = RecodeSession::new();
-        let _default_session = RecodeSession::default();
+        let _session = Session::new();
+        let _default_session = Session::default();
         // Both are stateless, just verify they can be created.
         // No assertions needed — the test passes if construction succeeds.
     }
@@ -245,7 +245,7 @@ mod tests {
     #[test]
     fn compile_empty_dir_fails_with_diagnostics() {
         // Compiling a non-existent directory should produce Diagnostics errors.
-        let session = RecodeSession::new();
+        let session = Session::new();
         let bad_path = Path::new("/nonexistent/rail/project");
         let arena = Bump::new();
         let hw_config = empty_hw_config();
@@ -256,41 +256,41 @@ mod tests {
             "expected Err for nonexistent source directory"
         );
         match result {
-            Err(RecodeError::Diagnostics(_)) => {} // expected
+            Err(PipelineError::Diagnostics(_)) => {} // expected
             other => panic!("expected Diagnostics error, got: {other:?}"),
         }
     }
 
     #[test]
-    fn recode_error_display() {
-        let diag_err = RecodeError::Diagnostics(vec![]);
+    fn pipeline_error_display() {
+        let diag_err = PipelineError::Diagnostics(vec![]);
         assert!(diag_err.to_string().contains("diagnostics"));
 
-        let compile_err = RecodeError::CompileErrors(vec![]);
+        let compile_err = PipelineError::CompileErrors(vec![]);
         assert!(compile_err.to_string().contains("type-checking"));
 
-        let lower_err = RecodeError::LowerErrors(vec![]);
+        let lower_err = PipelineError::LowerErrors(vec![]);
         assert!(lower_err.to_string().contains("lowering"));
     }
 
     #[test]
-    fn recode_error_from_vecs() {
-        let _: RecodeError = Vec::<Diagnostic>::new().into();
-        let _: RecodeError = Vec::<CompileError>::new().into();
-        let _: RecodeError = Vec::<LowerError>::new().into();
+    fn Compiler_error_from_vecs() {
+        let _: PipelineError = Vec::<Diagnostic>::new().into();
+        let _: PipelineError = Vec::<CompileError>::new().into();
+        let _: PipelineError = Vec::<LowerError>::new().into();
     }
 
     #[test]
-    fn recode_output_struct_fields() {
-        // Verify RecodeOutput can be constructed (type-check only).
+    fn Compiler_output_struct_fields() {
+        // Verify CompileOutput can be constructed (type-check only).
         // Full construction requires a successful compile, tested separately.
-        let _ = std::mem::size_of::<RecodeOutput<'_>>();
+        let _ = std::mem::size_of::<CompileOutput<'_>>();
     }
 
     #[test]
-    fn recode_error_debug_and_display_consistency() {
+    fn Compiler_error_debug_and_display_consistency() {
         // Diagnostic doesn't implement Debug, so use CompileErrors variant.
-        let err = RecodeError::CompileErrors(vec![CompileError::new(
+        let err = PipelineError::CompileErrors(vec![CompileError::new(
             crate::error::CompileErrorKind::TypeMismatch {
                 expected: crate::semantic::ir::ty::Ty::Int,
                 found: crate::semantic::ir::ty::Ty::Bool,
