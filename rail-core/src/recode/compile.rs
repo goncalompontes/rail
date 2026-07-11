@@ -144,7 +144,7 @@ impl RecodeSession {
     pub fn compile<'prog>(
         &self,
         source_dir: &Path,
-        _hw_config: &HardwareConfig,
+        hw_config: &HardwareConfig,
         arena: &'prog Bump,
     ) -> Result<RecodeOutput<'prog>, RecodeError> {
         // ── Stage 1: Parse + name resolution ──────────────────────────
@@ -178,23 +178,20 @@ impl RecodeSession {
             builder.build()
         };
 
-        // ── Stage 4: HW allocation (board-level) ─────────────────────
-        // VPIN pin-level replacement (walking init bodies) is planned but
-        // not yet implemented (requires `DeviceDef::pin_requirements`).
-        // Board-level allocation provides the `AllocationResult` needed
-        // by the EXRAIL lowering stage.
-        let (board_allocation, allocation) = {
-            let board_alloc = AllocationResult {
-                boards: Vec::new(),
-                errors: Vec::new(),
-                next_free_vpin: 0,
-            };
-            let alloc = AllocateResult {
-                boards: board_alloc.boards.clone(),
-                pins: Vec::new(),
-                errors: board_alloc.errors.clone(),
-            };
-            (board_alloc, alloc)
+        // ── Stage 4: HW board allocation ─────────────────────────────
+        // Board-level allocation produces the `AllocationResult` needed
+        // by EXRAIL lowering (maps device kinds to board pin ranges).
+        // Returns an empty result if no hardware config is needed.
+        let board_allocation = crate::recode::hw::allocator::allocate(hw_config);
+        // Allocation per-pin data: populated by the HW allocation pass
+        // (passes::allocate) which walks init bodies and replaces device
+        // field values with concrete VPINs. The pass is not yet wired —
+        // VPIN replacement is deferred. Programs without device definitions
+        // compile successfully with the empty result.
+        let allocation = AllocateResult {
+            boards: board_allocation.boards.clone(),
+            pins: Vec::new(),
+            errors: Vec::new(),
         };
 
         // ── Stage 5: Optimization ─────────────────────────────────────
