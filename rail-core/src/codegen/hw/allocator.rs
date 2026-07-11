@@ -1,0 +1,280 @@
+//! Pin allocator — assigns VPINs to board instances and, eventually, to devices.
+//!
+//! The allocator processes a `HardwareConfig` and produces a flat list of
+//! allocated VPIN ranges per board instance, with full address conflict
+//! detection.
+
+use std::collections::HashSet;
+
+use chumsky::span::SimpleSpan;
+
+use super::config::{
+    AddressRange, BoardInstance, BoardType, HardwareConfig, PinCapabilities, PinKind,
+};
+use crate::semantic::ir::ty::DeviceKind;
+
+impl super::config::AddressRange {
+    /// Return all addresses in this range, skipping any in `excluded`.
+    pub fn available(&self, excluded: &HashSet<u8>) -> Vec<u8> {
+        (self.start..=self.end)
+            .filter(|a| !excluded.contains(a))
+            .collect()
+    }
+}
+
+/// A single allocated board on the I2C bus.
+#[derive(Debug, Clone)]
+pub struct AllocatedBoard {
+    /// The board type this was allocated from.
+    pub type_name: String,
+    /// The I2C address assigned to this board.
+    pub address: u8,
+    /// Pin capabilities (inherited from the board type).
+    pub pins: PinCapabilities,
+    /// The VPIN offset range assigned to this board's pins.
+    pub vpin_offset: u16,
+}
+
+/// Result of the allocation pass.
+#[derive(Debug, Clone)]
+pub struct AllocationResult {
+    pub boards: Vec<AllocatedBoard>,
+    pub errors: Vec<String>,
+    pub next_free_vpin: u16,
+}
+
+/// A single pin allocation: which board, which pin, the assigned VPIN, and the device kind.
+#[derive(Debug, Clone)]
+pub struct PinAllocation {
+    /// Index into the allocated boards list.
+    pub board_index: usize,
+    /// The pin number within the board.
+    pub pin: u8,
+    /// The assigned VPIN.
+    pub vpin: u16,
+    /// The kind of device this pin is allocated to.
+    pub device: DeviceKind,
+    /// Path to the device in the source (e.g. qualified name segments).
+    pub path: Vec<String>,
+    /// Span of the device MakeComposite in the source.
+    pub span: SimpleSpan,
+}
+
+/// Higher-level result of the HW allocation pass, including per-pin allocations.
+#[derive(Debug, Clone)]
+pub struct AllocateResult {
+    /// Allocated board instances.
+    pub boards: Vec<AllocatedBoard>,
+    /// Per-pin allocation details.
+    pub pins: Vec<PinAllocation>,
+    /// Errors encountered during allocation.
+    pub errors: Vec<String>,
+}
+
+/// Allocate all board instances from the config.
+///
+/// Returns both allocated boards and any errors (address conflicts, etc.).
+/// The caller decides whether to treat errors as fatal.
+pub fn allocate(config: &HardwareConfig) -> AllocationResult {
+    let mut boards: Vec<AllocatedBoard> = Vec::new();
+    let mut errors: Vec<String> = Vec::new();
+    let mut claimed: HashSet<u8> = HashSet::new();
+    let mut next_vpin: u16 = 0;
+
+    // Phase 1: collect all explicitly-address instances
+    for inst in &config.instance {
+        if let Some(addr) = inst.address {
+            let Some(board_type) = find_board_type(config, &inst.type_name) else {
+                errors.push(format!("unknown board type `{}`", inst.type_name));
+                continue;
+            };
+
+            if !claimed.insert(addr) {
+                errors.push(format!(
+                    "address 0x{addr:02X} claimed twice for `{}`",
+                    inst.type_name
+                ));
+                continue;
+            }
+
+            if addr < board_type.address_range.start || addr > board_type.address_range.end {
+                errors.push(format!(
+                    "address 0x{addr:02X} out of range for `{}` (0x{:02X}–0x{:02X})",
+                    inst.type_name, board_type.address_range.start, board_type.address_range.end
+                ));
+                continue;
+            }
+
+            boards.push(AllocatedBoard {
+                type_name: inst.type_name.clone(),
+                address: addr,
+                pins: board_type.pins.clone(),
+                vpin_offset: next_vpin,
+            });
+            match next_vpin.checked_add(board_type.pins.count as u16) {
+                Some(v) => next_vpin = v,
+                None => errors.push("VPIN overflow: too many boards allocated".into()),
+            }
+        }
+    }
+
+    // Phase 2: auto-allocate count-based instances
+    for inst in &config.instance {
+        let board_type = match find_board_type(config, &inst.type_name) {
+            Some(bt) => bt,
+            None => continue, // error already reported in Phase 1
+        };
+
+        let actual_count = if inst.address.is_some() {
+            0
+        } else {
+            inst.count
+        };
+
+        let available = board_type.address_range.available(&claimed);
+        if (available.len() as u8) < actual_count {
+            errors.push(format!(
+                "not enough free addresses for `{}` (need {}, have {} in range 0x{:02X}–0x{:02X})",
+                inst.type_name,
+                actual_count,
+                available.len(),
+                board_type.address_range.start,
+                board_type.address_range.end
+            ));
+            continue;
+        }
+
+        for &addr in available.iter().take(actual_count as usize) {
+            claimed.insert(addr);
+            boards.push(AllocatedBoard {
+                type_name: inst.type_name.clone(),
+                address: addr,
+                pins: board_type.pins.clone(),
+                vpin_offset: next_vpin,
+            });
+            match next_vpin.checked_add(board_type.pins.count as u16) {
+                Some(v) => next_vpin = v,
+                None => errors.push("VPIN overflow: too many boards allocated".into()),
+            }
+        }
+    }
+
+    AllocationResult {
+        boards,
+        errors,
+        next_free_vpin: next_vpin,
+    }
+}
+
+fn find_board_type<'a>(config: &'a HardwareConfig, name: &str) -> Option<&'a BoardType> {
+    config.board.iter().find(|b| b.name == name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_config() -> HardwareConfig {
+        HardwareConfig {
+            board: vec![
+                BoardType {
+                    name: "MCP23017_16io".into(),
+                    description: None,
+                    address_range: AddressRange {
+                        start: 0x20,
+                        end: 0x27,
+                    },
+                    pins: PinCapabilities {
+                        kind: vec![PinKind::DigitalIn, PinKind::DigitalOut],
+                        count: 16,
+                    },
+                },
+                BoardType {
+                    name: "PCA9685_16pwm".into(),
+                    description: None,
+                    address_range: AddressRange {
+                        start: 0x40,
+                        end: 0x7F,
+                    },
+                    pins: PinCapabilities {
+                        kind: vec![PinKind::PWM],
+                        count: 16,
+                    },
+                },
+            ],
+            instance: vec![
+                BoardInstance {
+                    type_name: "MCP23017_16io".into(),
+                    count: 2,
+                    address: None,
+                },
+                BoardInstance {
+                    type_name: "PCA9685_16pwm".into(),
+                    count: 1,
+                    address: Some(0x40),
+                },
+            ],
+        }
+    }
+
+    #[test]
+    fn allocates_addresses() {
+        let config = sample_config();
+        let result = allocate(&config);
+        assert!(result.errors.is_empty(), "{:?}", result.errors);
+        // Phase 1 (explicit): PCA at 0x40
+        // Phase 2 (auto): 2 × MCP23017 at 0x20, 0x21 = 3 boards
+        assert_eq!(result.boards.len(), 3);
+        assert_eq!(result.boards[0].address, 0x40); // explicit first
+        assert_eq!(result.boards[1].address, 0x20); // then auto
+        assert_eq!(result.boards[2].address, 0x21);
+    }
+
+    #[test]
+    fn vpin_offsets_sequential() {
+        let config = sample_config();
+        let result = allocate(&config);
+        assert!(result.errors.is_empty());
+        // Phase 1 (explicit): PCA at vpin 0 (16 pins)
+        // Phase 2 (auto): MCP #1 at vpin 16, MCP #2 at vpin 32
+        assert_eq!(result.boards[0].vpin_offset, 0); // PCA
+        assert_eq!(result.boards[1].vpin_offset, 16); // MCP #1
+        assert_eq!(result.boards[2].vpin_offset, 32); // MCP #2
+    }
+
+    #[test]
+    fn address_conflict_detected() {
+        let config = HardwareConfig {
+            instance: vec![
+                BoardInstance {
+                    type_name: "MCP23017_16io".into(),
+                    count: 1,
+                    address: Some(0x20), // same address!
+                },
+                BoardInstance {
+                    type_name: "MCP23017_16io".into(),
+                    count: 1,
+                    address: Some(0x20), // same address!
+                },
+            ],
+            ..sample_config()
+        };
+        let result = allocate(&config);
+        // One error about duplicate address
+        assert!(!result.errors.is_empty());
+    }
+
+    #[test]
+    fn not_enough_addresses() {
+        let config = HardwareConfig {
+            instance: vec![BoardInstance {
+                type_name: "MCP23017_16io".into(),
+                count: 10, // only 8 addresses available (0x20-0x27)
+                address: None,
+            }],
+            ..sample_config()
+        };
+        let result = allocate(&config);
+        assert!(!result.errors.is_empty());
+    }
+}

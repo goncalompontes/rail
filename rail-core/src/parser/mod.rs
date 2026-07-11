@@ -21,7 +21,16 @@ use chumsky::{
 };
 use std::cell::Cell;
 
-use crate::lexer::Token;
+use crate::parser::lexer::Token;
+
+// ── Module declarations ──────────────────────────────────
+
+pub mod ast;
+pub mod combinator;
+pub mod lexer;
+pub mod pretty;
+
+// ── Types ────────────────────────────────────────────────
 
 /// the chumsky error type for rail programs.
 pub type Error<'tok, 'src> = Rich<'tok, Token<'src>>;
@@ -35,23 +44,6 @@ pub type MapExtra<'a, 'b, I, E> = chumsky::input::MapExtra<'a, 'b, I, E>;
 /// shorthand for a boxed chumsky parser that uses our [`Extra`] state.
 pub type BoxedParser<'tok, 'src, 'bump, I, O> =
     chumsky::Boxed<'tok, 'tok, I, O, Extra<'tok, 'src, 'bump>>;
-
-// sub-modules, one per grammar production:
-pub(super) mod util;
-
-pub mod expr;
-pub mod stmt;
-
-pub mod actor;
-pub mod automation;
-pub mod binding;
-pub mod composite;
-pub mod import;
-pub mod proc;
-pub mod program;
-pub mod route;
-pub mod startup;
-pub mod types;
 
 /// A unique identifier for an AST node.
 ///

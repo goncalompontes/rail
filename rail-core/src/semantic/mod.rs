@@ -1,12 +1,3 @@
-pub mod checker;
-pub mod error;
-pub mod hir;
-pub mod import_loader;
+pub mod check;
+pub mod env;
 pub mod ir;
-pub mod resolution;
-pub mod resolution_error;
-pub mod resolver;
-pub mod scope;
-pub mod session;
-pub mod type_builder;
-pub mod type_check;

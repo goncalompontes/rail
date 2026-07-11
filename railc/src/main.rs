@@ -1,14 +1,13 @@
-//! Rail compiler CLI — command-line interface for the Rail DSL compiler.
+//! Rail compiler CLI — command-line interface for the Rail DSL compiler (recode pipeline).
 //!
 //! Usage: `railc <source-file>`
-//!
-//! Compiles a Rail source file and displays any errors using
-//! ariadne's rich diagnostic output.
 
 use std::path::PathBuf;
 
-use rail_core::diagnostic::Diagnostic;
-use rail_core::semantic::session::{CompileError, Session};
+use bumpalo::Bump;
+
+use rail_core::codegen::hw::config::HardwareConfig;
+use rail_core::compile::{RecodeError, RecodeSession};
 
 mod render;
 
@@ -21,7 +20,7 @@ fn main() {
 
     let path = PathBuf::from(&args[1]);
 
-    // Determine the source directory (parent of the file, or "." for bare filenames).
+    // Determine the source directory
     let source_dir = path
         .parent()
         .map(|p| {
@@ -33,18 +32,31 @@ fn main() {
         })
         .unwrap_or_else(|| PathBuf::from("."));
 
-    let arena = bumpalo::Bump::new();
-    let mut session = Session::new();
+    // Load hardware config if it exists
+    let hw_config_path = source_dir.join("hardware.toml");
+    let hw_config = if hw_config_path.exists() {
+        let toml_str = std::fs::read_to_string(&hw_config_path)
+            .unwrap_or_else(|e| { eprintln!("Error reading hardware.toml: {e}"); std::process::exit(1); });
+        match HardwareConfig::parse(&toml_str) {
+            Ok(cfg) => cfg,
+            Err(errors) => {
+                for err in &errors { eprintln!("Error in hardware.toml: {err}"); }
+                std::process::exit(1);
+            }
+        }
+    } else {
+        HardwareConfig { board: vec![], instance: vec![] }
+    };
 
-    match session.compile(&source_dir, &arena) {
+    let arena = Bump::new();
+    let session = RecodeSession::new();
+
+    match session.compile(&source_dir, &hw_config, &arena) {
         Ok(output) => {
-            // Successful compilation — shows pipeline results.
+            let proc_count = output.hir.proc_bodies.keys().count();
+            let dev_count = output.allocation.pins.len();
             println!(
-                "Compilation successful: {} procedures, {} resolutions, {} MIR blocks, {} EXRAIL sequences",
-                output.hir.proc_table.iter().count(),
-                output.resolutions.len(),
-                output.mir.procs.len(),
-                output.exrail.sequences.len(),
+                "Compilation successful: {proc_count} procedures, {dev_count} device allocations"
             );
         }
         Err(err) => {
@@ -55,25 +67,22 @@ fn main() {
                     std::process::exit(1);
                 }
             };
-
-            let diagnostics = compile_error_to_diagnostics(&err);
+            let diagnostics = recode_error_to_diagnostics(&err);
             render::render_diagnostics(&source, &diagnostics);
             std::process::exit(1);
         }
     }
 }
 
-/// Convert a [`CompileError`] into a list of [`Diagnostic`] values.
-fn compile_error_to_diagnostics(err: &CompileError<'_>) -> Vec<Diagnostic> {
+/// Convert a [`RecodeError`] into a list of [`Diagnostic`] values.
+fn recode_error_to_diagnostics(err: &RecodeError) -> Vec<rail_core::shared::diagnostic::Diagnostic> {
     match err {
-        CompileError::Resolution(errors) => {
-            errors.iter().map(|e| Diagnostic::from(e.clone())).collect()
+        RecodeError::Diagnostics(diags) => diags.clone(),
+        RecodeError::CompileErrors(errs) => {
+            errs.iter().map(|e| rail_core::shared::diagnostic::Diagnostic::from(e.clone())).collect()
         }
-        CompileError::TypeCheck(errors) => {
-            errors.iter().map(|e| Diagnostic::from(e.clone())).collect()
-        }
-        CompileError::Lower(errors) => {
-            errors.iter().map(|e| Diagnostic::from(e.clone())).collect()
+        RecodeError::LowerErrors(errs) => {
+            errs.iter().map(|e| rail_core::shared::diagnostic::Diagnostic::from(e.clone())).collect()
         }
     }
 }

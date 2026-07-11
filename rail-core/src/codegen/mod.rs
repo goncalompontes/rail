@@ -1,6 +1,5 @@
-//! Code generation modules.
-//!
-//! These modules translate the compiled MIR into target-specific output formats.
-//! Currently only EXRAIL (DCC-EX CommandStation) is supported.
-
-pub mod exrail;
+pub mod hw;
+pub mod ir;
+pub mod lower;
+pub mod render;
+pub mod types;

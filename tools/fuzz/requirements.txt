@@ -1,2 +1,0 @@
-# rail-fuzz: Rail semantic-aware program generator
-# No dependencies beyond Python 3.10+ standard library.

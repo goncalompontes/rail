@@ -4,7 +4,7 @@
 //! output using ariadne's built-in rendering.
 
 use ariadne::{Label, Report, ReportKind, Source};
-use rail_core::diagnostic::Diagnostic;
+use rail_core::shared::diagnostic::Diagnostic;
 
 /// Render a list of [`Diagnostic`] values to stderr as ariadne reports.
 ///

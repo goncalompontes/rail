@@ -5,21 +5,27 @@
 //! The compilation pipeline:
 //! 1. **Lexer** — tokenizes Rail source into tokens
 //! 2. **Parser** — parses tokens into an arena-allocated AST
-//! 3. **Name Resolution** — resolves all name references to their definitions
-//! 4. **Type Checker** — checks types and produces HIR
-//! 5. **MIR Lowering** — lowers HIR to a CFG-based MIR
-//! 6. **Optimization** — constant folding, propagation, dead code elimination
-//! 7. **Codegen** — (planned) EXRAIL output
+//! 3. **Env Build** — name resolution + module loading + prelude injection
+//! 4. **Type Checker** — checks types and produces type snapshots
+//! 5. **HIR Construction** — builds the HIR program from typed AST
+//! 6. **HW Allocation** — assigns VPINs to device definitions
+//! 7. **Optimization** — constant folding, dead code elimination
+//! 8. **EXRAIL Lowering** — lowers HIR to EXRAIL instructions
 //!
 //! ## Modules
 //!
-//! - [`ast`] — AST type definitions (arena-allocated)
-//! - [`interner`] — global string interner
-//! - [`lexer`] — tokenizer
-//! - [`parser`] — chumsky-based parser combinators
-//! - [`semantic`] — name resolution, type checking, HIR
-//! - [`optimizer`] — MIR types, lowering, and optimization passes
-//! - [`pretty`] — AST pretty printer
+//! - [`parser::ast`] — AST type definitions (arena-allocated)
+//! - [`parser::lexer`] — tokenizer
+//! - [`parser::combinator`] — chumsky-based parser combinators
+//! - [`parser::pretty`] — AST pretty printer
+//! - [`shared::interner`] — global string interner
+//! - [`shared::diagnostic`] — lightweight diagnostic types
+//! - [`compile`] — top-level compilation entry point
+//! - [`error`] — compilation error types
+//! - [`core`] — core ID types (Id, IdVec, IdMap)
+//! - [`semantic`] — environment, HIR types, type checking
+//! - [`optimizer`] — optimization passes and driver
+//! - [`codegen`] — EXRAIL lowering, rendering, hardware allocation
 //! - [`unit`] — unit tests and test utilities
 
 // Enable pedantic clippy lints for high code quality
@@ -34,27 +40,18 @@
     clippy::cast_precision_loss,    // necessary for int→float conversions
 )]
 
-/// AST type definitions (arena-allocated).
-pub mod ast;
-/// Code generation modules (EXRAIL output).
-pub mod codegen;
-/// Lightweight diagnostic types that bridge compiler errors and CLI rendering.
-pub mod diagnostic;
-/// Global string interner backed by [`lasso`].
-pub mod interner;
-/// Tokenizer and lexer.
-pub mod lexer;
-/// MIR types, lowering, and optimization passes.
-pub mod optimizer;
-/// Chumsky-based parser combinators.
+/// Chumsky-based parser combinators (includes AST, lexer, pretty printer).
 pub mod parser;
-/// AST pretty printer.
-pub mod pretty;
-/// Name resolution, type checking, HIR.
-pub mod semantic;
+/// Shared utilities (diagnostics, interner).
+pub mod shared;
 /// Standard library — embedded prelude source and built-in definitions.
 pub mod stdlib;
+/// Compilation pipeline modules.
+pub mod codegen;
+pub mod compile;
+pub mod core;
+pub mod error;
+pub mod optimizer;
+pub mod semantic;
 /// Unit tests and test utilities.
 pub mod unit;
-
-pub mod recode;
