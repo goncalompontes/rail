@@ -1,5 +1,5 @@
 [package]
-name = "railc-recode"
+name = "rail-cli"
 version.workspace = true
 description = "Rail DSL compiler CLI (recode pipeline)"
 license.workspace = true

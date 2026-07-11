@@ -1,3 +1,4 @@
+//! Dead code elimination pass — removes unreachable procedures and unused bindings.
 use std::collections::HashSet;
 
 use crate::{

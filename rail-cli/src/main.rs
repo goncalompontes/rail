@@ -1,3 +1,4 @@
+//! Rail DSL CLI — command-line interface for compiling, checking, and configuring Rail projects.
 use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};

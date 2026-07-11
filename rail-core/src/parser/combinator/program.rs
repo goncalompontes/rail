@@ -1,3 +1,5 @@
+//! Parser for top-level program structure.
+
 use chumsky::{IterParser, Parser, input::ValueInput, primitive::choice, span::SimpleSpan};
 
 use crate::{

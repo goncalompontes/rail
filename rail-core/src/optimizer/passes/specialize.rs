@@ -1,3 +1,4 @@
+//! Monomorphization specialization pass — creates specialized versions of generic procedures.
 use std::sync::Arc;
 
 use smolvec::SmolVec;

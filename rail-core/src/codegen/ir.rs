@@ -13,11 +13,25 @@ use super::types::*;
 
 // ── Top-level program ─────────────────────────────────────
 
+/// A fully typed EXRAIL program ready for C++ rendering.
+///
+/// Contains a sequence of [`ExrailItem`] entries — definitions,
+/// sequences, event handlers, and HAL declarations — that represent
+/// the entire compiled model railroad automation. The type system
+/// guarantees that all references (pin IDs, sequence IDs, loco IDs)
+/// are internally consistent.
 #[derive(Debug, Clone)]
 pub struct ExrailProgram {
     pub items: Vec<ExrailItem>,
 }
 
+/// A top-level item in an EXRAIL program.
+///
+/// Each variant corresponds to a section of the generated C++ header:
+/// hardware definitions (turnouts, signals, sensors, etc.), executable
+/// sequences (procedures, routes, automations), event handlers that
+/// trigger sequences on hardware state changes, and HAL board
+/// declarations that describe the physical I/O layout.
 #[derive(Debug, Clone)]
 pub enum ExrailItem {
     Definition(ExrailDefinition),

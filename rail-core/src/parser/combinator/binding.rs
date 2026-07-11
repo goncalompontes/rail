@@ -1,3 +1,5 @@
+//! Parser for binding declarations.
+
 use chumsky::{
     Parser,
     input::ValueInput,

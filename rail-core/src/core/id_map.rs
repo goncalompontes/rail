@@ -1,3 +1,4 @@
+//! Type-safe indexed map — `IdMap<K, V>` backed by `Vec<Option<V>>`.
 use std::marker::PhantomData;
 
 use super::id::Id;

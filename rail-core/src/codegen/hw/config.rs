@@ -61,6 +61,13 @@ const fn one() -> u8 { 1 }
 
 // ── Top-level config ─────────────────────────────────────
 
+/// Top-level hardware configuration describing the physical I/O layout.
+///
+/// Specifies available I/O board types (`board`) and how many instances
+/// of each are installed (`instance`). The allocator uses this to assign
+/// VPINs to device definitions during compilation.
+///
+/// Parsed from a TOML configuration file using serde deserialization.
 #[derive(Debug, Clone, Deserialize)]
 pub struct HardwareConfig {
     #[serde(default)]

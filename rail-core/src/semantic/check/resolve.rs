@@ -1,3 +1,4 @@
+//! Name resolution — resolves identifiers to their definitions using RibStacks.
 use std::collections::HashMap;
 use std::ops::Range;
 

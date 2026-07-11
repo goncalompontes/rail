@@ -1,3 +1,5 @@
+//! Parser for procedure definitions.
+
 use chumsky::{Parser, input::ValueInput, primitive::just, span::SimpleSpan};
 
 use crate::{

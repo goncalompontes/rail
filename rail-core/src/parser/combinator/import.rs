@@ -1,3 +1,5 @@
+//! Parser for import declarations.
+
 use chumsky::{Parser, input::ValueInput, primitive::just, span::SimpleSpan};
 
 use crate::{parser::ast::ImportDecl, parser::lexer::Token};

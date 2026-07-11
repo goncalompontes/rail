@@ -1,3 +1,4 @@
+//! Tokenizer — logos-based lexer that produces a token stream from Rail source text.
 use std::fmt;
 use std::ops::Range;
 

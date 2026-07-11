@@ -1,6 +1,6 @@
 //! parser state: `ParseState` and `NodeId` generation.
 //!
-//! chumsky needs the parser state to implement [`Inspector`]. we use this
+//! chumsky needs the parser state to implement `Inspector`. we use this
 //! to thread two things through every parser combinator:
 //!
 //! * a bump arena (`Bump`) — all ast nodes are arena-allocated so we never
@@ -100,7 +100,7 @@ impl NodeIdGen {
 /// chumsky parser state that bundles the bump arena + id generator.
 ///
 /// parser combinators access it through `e.state()` (the `MapExtra` argument).
-/// because it implements [`Inspector`] with a unit `Checkpoint`, chumsky knows
+/// because it implements `Inspector` with a unit `Checkpoint`, chumsky knows
 /// how to save/rewind state during backtracking — we just don't actually need
 /// to do anything special on rewind since id generation is monotonic anyway.
 #[derive(Debug)]

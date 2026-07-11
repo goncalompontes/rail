@@ -2,8 +2,7 @@
 resolver = "3"
 members = [
     "rail-core",
-    "railc",
-    "railc-recode",
+    "rail-cli",
 ]
 
 [workspace.package]

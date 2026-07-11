@@ -1,3 +1,4 @@
+//! Module context — per-module type-checking state (ModuleCtx).
 use std::collections::HashMap;
 use std::path::Path;
 

@@ -1,3 +1,4 @@
+//! Namespace — module-level symbol tables for types, procs, and imports.
 use std::collections::HashMap;
 
 use lasso::Spur;

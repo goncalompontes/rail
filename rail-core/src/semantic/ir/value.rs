@@ -1,3 +1,4 @@
+//! Constant-folded values — Value enum variants representing compile-time constants.
 use std::hash::{Hash, Hasher};
 use std::marker::PhantomData;
 use std::sync::Arc;

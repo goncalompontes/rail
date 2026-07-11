@@ -1,3 +1,4 @@
+//! Scope management — Rib and RibStack for lexical scope tracking.
 use std::collections::HashMap;
 
 use lasso::Spur;

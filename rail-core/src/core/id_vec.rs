@@ -1,3 +1,4 @@
+//! Type-safe indexed vector — `IdVec<T>` backed by `Vec<Slot<T>>`.
 use std::marker::PhantomData;
 use std::ops::{Index, IndexMut};
 
@@ -52,6 +53,15 @@ impl<T> Slot<T> {
     }
 }
 
+/// A type-safe indexed vector backed by `Vec<Slot<T>>`.
+///
+/// Each element is identified by an [`Id<T>`] rather than a raw index.
+/// Slots are allocated via [`allocate`](IdVec::allocate) then filled
+/// via [`assign`](IdVec::assign), enabling two-phase construction
+/// where IDs must be known before values are computed.
+///
+/// Debug assertions verify that every slot is filled before it is read,
+/// catching use-before-assign bugs at development time.
 #[derive(Debug, Clone)]
 pub struct IdVec<T> {
     slots: Vec<Slot<T>>,

@@ -1,3 +1,4 @@
+//! Type-safe identifier — a newtype index `Id<T>` with phantom type parameter.
 use std::hash::{Hash, Hasher};
 use std::marker::PhantomData;
 

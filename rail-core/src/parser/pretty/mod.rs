@@ -1,3 +1,4 @@
+//! AST pretty printer — renders parsed programs back to source text.
 use core::fmt;
 
 use crate::parser::ast::Program;

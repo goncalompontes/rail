@@ -1,32 +1,33 @@
-//! # Rail Core
+//! # Rail Core — DSL Compiler for Model Railroad Automation
 //!
-//! A compiler for the Rail DSL, targeting DCC-EX `CommandStation` EXRAIL.
+//! A compiler for the Rail DSL, targeting DCC-EX CommandStation EXRAIL.
+//! Compiles Rail source files into C++ headers for model railroad control.
 //!
-//! The compilation pipeline:
+//! ## Pipeline
+//!
 //! 1. **Lexer** — tokenizes Rail source into tokens
 //! 2. **Parser** — parses tokens into an arena-allocated AST
 //! 3. **Env Build** — name resolution + module loading + prelude injection
 //! 4. **Type Checker** — checks types and produces type snapshots
 //! 5. **HIR Construction** — builds the HIR program from typed AST
-//! 6. **HW Allocation** — assigns VPINs to device definitions
-//! 7. **Optimization** — constant folding, dead code elimination
-//! 8. **EXRAIL Lowering** — lowers HIR to EXRAIL instructions
+//! 6. **Optimization** — constant folding, specialization, inlining, DCE
+//! 7. **EXRAIL Lowering** — lowers HIR to EXRAIL instructions
+//! 8. **C++ Rendering** — generates `myAutomation.h` header output
 //!
-//! ## Modules
+//! ## Module Overview
 //!
-//! - [`parser::ast`] — AST type definitions (arena-allocated)
-//! - [`parser::lexer`] — tokenizer
-//! - [`parser::combinator`] — chumsky-based parser combinators
-//! - [`parser::pretty`] — AST pretty printer
-//! - [`shared::interner`] — global string interner
-//! - [`shared::diagnostic`] — lightweight diagnostic types
-//! - [`compile`] — top-level compilation entry point
-//! - [`error`] — compilation error types
-//! - [`core`] — core ID types (Id, IdVec, IdMap)
-//! - [`semantic`] — environment, HIR types, type checking
-//! - [`optimizer`] — optimization passes and driver
-//! - [`codegen`] — EXRAIL lowering, rendering, hardware allocation
-//! - [`unit`] — unit tests and test utilities
+//! | Module | Description |
+//! |--------|-------------|
+//! | `compile` | Top-level entry point (`RecodeSession::compile()`) |
+//! | `parser` | Lexer, AST types, parser combinators, pretty printer |
+//! | `semantic` | Name resolution, type checking, HIR construction |
+//! | `optimizer` | Optimization passes (const folding, DCE, inlining) |
+//! | `codegen` | EXRAIL lowering, C++ rendering, hardware config |
+//! | `core` | Foundational types (`Id`, `IdVec`, `IdMap`) |
+//! | `error` | Compiler error types (`CompileError`, `LowerError`) |
+//! | `shared` | Diagnostics and string interner |
+//! | `stdlib` | Embedded standard library files |
+//! | `unit` | Test utilities |
 
 // Enable pedantic clippy lints for high code quality
 #![warn(clippy::pedantic)]

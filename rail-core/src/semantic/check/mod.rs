@@ -1,3 +1,4 @@
+//! Semantic analysis checks — type checking, name resolution, and HIR building.
 pub mod builder;
 pub mod ctx;
 pub mod module_tree;

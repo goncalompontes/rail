@@ -1,3 +1,4 @@
+//! AST pretty printer for declarations (procedures, composites, bindings).
 use core::fmt;
 
 use super::{DisplayWith, PrettyCtx};

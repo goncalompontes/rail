@@ -1,3 +1,4 @@
+//! AST pretty printer for statements (bindings, launch, fork, send).
 use core::fmt;
 
 use super::{DisplayWith, PrettyCtx};

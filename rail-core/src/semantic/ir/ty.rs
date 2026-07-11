@@ -1,8 +1,19 @@
+//! Type system — Ty, DeviceDef, ProcDef, CompDef, and device method definitions.
 use lasso::Spur;
 use smolvec::SmolVec;
 
 use crate::core::id::Id;
 
+/// The type of an expression in the Rail type system.
+///
+/// Primitives (`Int`, `Float`, `Bool`, `String`, `Char`) are represented
+/// directly. User-defined composite types, procedure types, and device
+/// types are referenced via [`Id`] handles into the definition store.
+///
+/// `Ty::Error` is a sentinel used by the type checker to suppress
+/// cascading error messages — once a type error is detected, affected
+/// expressions are assigned `Error` so that later passes (which expect
+/// well-typed input) do not produce spurious diagnostics.
 #[derive(Debug, Default, Clone, Copy, PartialEq)]
 pub enum Ty {
     Int,
@@ -66,6 +77,13 @@ pub enum DeviceKind {
     Roster,
 }
 
+/// A device type definition in the Rail type system.
+///
+/// Devices represent physical model railroad hardware (turnouts, signals,
+/// sensors, locomotives) and are defined in the standard library. Each
+/// device has a [`DeviceKind`], a set of typed fields, methods that map
+/// to EXRAIL hardware instructions, and optional VPIN pin requirements
+/// for hardware allocation.
 #[derive(Debug, Default)]
 pub struct DeviceDef {
     pub kind: DeviceKind,
@@ -95,6 +113,14 @@ pub struct BindDef(pub Ty);
 
 pub type BindId = Id<BindDef>;
 
+/// A procedure definition in the Rail type system.
+///
+/// Procedures are the callable unit of Rail code. Each has a [`ProcKind`]
+/// (plain procedure, route, or automation), a name, a parameter list with
+/// associated binding IDs, and an optional return type annotation.
+///
+/// `ProcDef` is stored in the definition store and referenced by
+/// [`Id<ProcDef>`] throughout the compiler.
 #[derive(Debug, Default, Clone)]
 pub struct ProcDef {
     pub kind: ProcKind,

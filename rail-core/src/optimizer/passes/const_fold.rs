@@ -1,3 +1,4 @@
+//! Constant folding pass — evaluates constant expressions at compile time.
 use std::collections::HashMap;
 
 use crate::{

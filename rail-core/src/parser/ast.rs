@@ -1,6 +1,6 @@
 //! ast types for rail programs.
 //!
-//! every ast node is generic over a span type `S` (defaults to [`SimpleSpan`]).
+//! every ast node is generic over a span type `S` (defaults to `SimpleSpan`).
 //! this lets downstream passes swap in richer span types (e.g. for error
 //! reporting) without changing the tree shape.
 //!

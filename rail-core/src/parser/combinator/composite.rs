@@ -1,3 +1,5 @@
+//! Parser for composite definitions.
+
 use chumsky::{
     IterParser, Parser,
     input::ValueInput,

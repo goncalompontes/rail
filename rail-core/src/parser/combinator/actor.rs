@@ -1,3 +1,5 @@
+//! Parser for actor definitions.
+
 use chumsky::{
     IterParser, Parser,
     input::ValueInput,

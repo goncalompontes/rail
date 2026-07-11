@@ -1,3 +1,4 @@
+//! Optimization driver — runs the fixed-point optimization loop over all passes.
 use crate::semantic::ir::program::HirProgram;
 use crate::optimizer::passes::{self, specialize::MonoCtx};
 

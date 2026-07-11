@@ -1,3 +1,5 @@
+//! Parser for statements.
+
 use chumsky::{
     IterParser, Parser,
     input::ValueInput,

@@ -1,0 +1,300 @@
+//! Built-in device types — the DEVICE_TYPES table and register_builtins().
+//!
+//! Defines the standard set of device types (turnout, signal, sensor, loco, roster)
+//! that every Rail program can use. The `register_builtins` method installs these
+//! types plus an implicit loco into each module's namespace before user
+//! declarations are processed.
+
+use std::iter;
+
+use lasso::Spur;
+use smolvec::SmolVec;
+
+use crate::{
+    core::id::Id,
+    semantic::check::module_tree::ModuleKind,
+    semantic::ir::ty::{DeviceDef, DeviceKind, Field, Param, ProcDef, ProcKind, Ty},
+    shared::interner,
+};
+
+use super::Env;
+
+/// Each built-in device entry:
+/// (type_name, kind, [(field_name, field_ty)], [(method_name, [(param_name, param_ty)])])
+const DEVICE_TYPES: &[(&str, DeviceKind, &[(&str, Ty)], &[(&str, &[(&str, Ty)])])] = &[
+    (
+        "turnout",
+        DeviceKind::Turnout,
+        &[("pin", Ty::Int), ("addr", Ty::Int)],
+        &[("throw", &[]), ("close", &[])],
+    ),
+    (
+        "signal",
+        DeviceKind::Signal,
+        &[("pin", Ty::Int), ("addr", Ty::Int)],
+        &[("red", &[]), ("green", &[]), ("amber", &[])],
+    ),
+    (
+        "sensor",
+        DeviceKind::Sensor,
+        &[("pin", Ty::Int)],
+        &[("wait", &[])],
+    ),
+    (
+        "loco",
+        DeviceKind::Loco,
+        &[("addr", Ty::Int)],
+        &[
+            ("forward", &[("speed", Ty::Int)]),
+            ("reverse", &[("speed", Ty::Int)]),
+            ("stop", &[]),
+            ("set_speed", &[("speed", Ty::Int)]),
+            ("function_on", &[("n", Ty::Int)]),
+            ("function_off", &[("n", Ty::Int)]),
+        ],
+    ),
+    ("roster", DeviceKind::Roster, &[], &[]),
+];
+
+impl<'prog> Env<'prog> {
+    /// Register built-in device types (Turnout, Signal, Sensor, Loco, Roster)
+    /// into every module's namespace before user declarations are processed.
+    ///
+    /// For each device type:
+    /// - Allocates a `DeviceDef` in `DefStore`
+    /// - Creates `ProcDef` entries for all device methods and stores them in `DeviceDef.methods`
+    /// - Registers the type name (e.g. `turnout`) in each module's `types` namespace
+    ///
+    /// No constructor procs or method procs are registered in the `procs` namespace —
+    /// methods are resolved via `DeviceDef.methods` lookup at type-check time.
+    ///
+    /// This must be called before `declare()` so that user code can reference
+    /// device type names in type annotations.
+    pub fn register_builtins(&mut self) {
+        let implicit_id = self.store.allocate_device();
+        let implicit_methods: [(&str, &[(&str, Ty)]); 6] = [
+            ("forward", &[("speed", Ty::Int)]),
+            ("reverse", &[("speed", Ty::Int)]),
+            ("stop", &[]),
+            ("set_speed", &[("speed", Ty::Int)]),
+            ("function_on", &[("n", Ty::Int)]),
+            ("function_off", &[("n", Ty::Int)]),
+        ];
+        let method_defs: SmolVec<(Spur, Id<ProcDef>)> = implicit_methods
+            .iter()
+            .map(|(method_name, params)| {
+                let proc = ProcDef {
+                    kind: ProcKind::Proc,
+                    name: interner::intern(method_name),
+                    params: iter::once(Param(interner::intern("self"), Ty::Device(implicit_id)))
+                        .chain(params.iter().map(|(param_name, param_ty)| {
+                            Param(interner::intern(param_name), *param_ty)
+                        }))
+                        .collect(),
+                    param_ids: SmolVec::new(),
+                    ret: Some(Ty::Unit),
+                };
+                (interner::intern(method_name), self.store.insert_proc(proc))
+            })
+            .collect();
+        let implicit_def = DeviceDef {
+            kind: DeviceKind::ImplicitLoco,
+            fields: SmolVec::new(),
+            methods: method_defs,
+            pin_requirements: Vec::new(),
+        };
+        self.store.define_device(&implicit_id, implicit_def);
+
+        for (_, module) in self.modules.iter_mut() {
+            let ModuleKind::File(module) = module else {
+                continue;
+            };
+
+            for (type_name, kind, fields, methods) in DEVICE_TYPES {
+                let name = interner::intern(type_name);
+
+                // Skip if already declared (user code shadowing not allowed)
+                if module.namespace.lookup_type(name).is_some() {
+                    continue;
+                }
+
+                let id = self.store.allocate_device();
+
+                let method_defs: SmolVec<(Spur, Id<ProcDef>)> = methods
+                    .iter()
+                    .map(|(method_name, params)| {
+                        let proc = ProcDef {
+                            kind: ProcKind::Proc,
+                            name: interner::intern(method_name),
+                            params: iter::once(Param(
+                                interner::intern("self"),
+                                Ty::Device(id),
+                            ))
+                            .chain(params.iter().map(|(param_name, param_ty)| {
+                                Param(interner::intern(param_name), *param_ty)
+                            }))
+                            .collect(),
+                            param_ids: SmolVec::new(),
+                            ret: Some(Ty::Unit),
+                        };
+                        (interner::intern(method_name), self.store.insert_proc(proc))
+                    })
+                    .collect();
+
+                let def = DeviceDef {
+                    kind: *kind,
+                    fields: fields
+                        .iter()
+                        .map(|(field_name, field_ty)| {
+                            Field(interner::intern(field_name), *field_ty)
+                        })
+                        .collect(),
+                    methods: method_defs,
+                    pin_requirements: Vec::new(),
+                };
+                self.store.define_device(&id, def);
+
+                module.namespace.insert_type(name, Ty::Device(id));
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::id_vec::IdVec;
+    use crate::semantic::check::module_tree::{FileModule, ModuleKind};
+    use crate::semantic::check::store::DefStore;
+    use crate::semantic::ir::ty::DeviceKind;
+
+    #[test]
+    fn device_type_table_has_five_entries() {
+        assert_eq!(DEVICE_TYPES.len(), 5);
+        assert_eq!(DEVICE_TYPES[0].0, "turnout");
+        assert_eq!(DEVICE_TYPES[1].0, "signal");
+        assert_eq!(DEVICE_TYPES[2].0, "sensor");
+        assert_eq!(DEVICE_TYPES[3].0, "loco");
+        assert_eq!(DEVICE_TYPES[4].0, "roster");
+    }
+
+    #[test]
+    fn turnout_has_two_methods() {
+        let entry = &DEVICE_TYPES[0];
+        assert_eq!(entry.1, DeviceKind::Turnout);
+        assert_eq!(entry.3.len(), 2);
+        assert_eq!(entry.3[0].0, "throw");
+        assert_eq!(entry.3[1].0, "close");
+    }
+
+    #[test]
+    fn signal_has_three_methods() {
+        let entry = &DEVICE_TYPES[1];
+        assert_eq!(entry.1, DeviceKind::Signal);
+        assert_eq!(entry.3.len(), 3);
+        assert_eq!(entry.3[0].0, "red");
+        assert_eq!(entry.3[1].0, "green");
+        assert_eq!(entry.3[2].0, "amber");
+    }
+
+    #[test]
+    fn sensor_has_one_method() {
+        let entry = &DEVICE_TYPES[2];
+        assert_eq!(entry.1, DeviceKind::Sensor);
+        assert_eq!(entry.3.len(), 1);
+        assert_eq!(entry.3[0].0, "wait");
+    }
+
+    #[test]
+    fn loco_has_six_methods() {
+        let entry = &DEVICE_TYPES[3];
+        assert_eq!(entry.1, DeviceKind::Loco);
+        assert_eq!(entry.3.len(), 6);
+        assert_eq!(entry.3[0].0, "forward");
+        assert_eq!(entry.3[1].0, "reverse");
+        assert_eq!(entry.3[2].0, "stop");
+        assert_eq!(entry.3[3].0, "set_speed");
+        assert_eq!(entry.3[4].0, "function_on");
+        assert_eq!(entry.3[5].0, "function_off");
+    }
+
+    #[test]
+    fn roster_has_no_methods() {
+        let entry = &DEVICE_TYPES[4];
+        assert_eq!(entry.1, DeviceKind::Roster);
+        assert!(entry.3.is_empty());
+    }
+
+    #[test]
+    fn register_builtins_does_not_crash_with_empty_env() {
+        use bumpalo::Bump;
+        let arena = Bump::new();
+        let mut env = Env {
+            modules: IdVec::new(),
+            root_id: IdVec::<ModuleKind>::new().allocate(),
+            store: DefStore::new(),
+            arena: &arena,
+        };
+        env.register_builtins();
+    }
+
+    #[test]
+    fn register_builtins_registers_type_names_in_namespace() {
+        use bumpalo::Bump;
+        use std::collections::HashMap;
+        use std::path::PathBuf;
+
+        use crate::parser::ast::Program;
+        use crate::semantic::check::namespace::Namespace;
+
+        let arena = Bump::new();
+
+        // Build a minimal empty program
+        let items: &[crate::parser::ast::ProgramItem] = &[];
+        let program = arena.alloc(Program { items });
+
+        let mut modules = IdVec::new();
+        let file_id = modules.insert(ModuleKind::File(FileModule {
+            program,
+            namespace: Namespace::with_builtins(),
+            rel_path: PathBuf::from("test.rail"),
+            binds: HashMap::new(),
+            proc_refs: HashMap::new(),
+            startup_proc: None,
+        }));
+
+        let store = DefStore::new();
+
+        let mut env = Env {
+            modules,
+            root_id: file_id,
+            store,
+            arena: &arena,
+        };
+
+        env.register_builtins();
+
+        // Verify every device type is registered in the namespace
+        let first_module: &FileModule = match &env.modules[file_id] {
+            ModuleKind::File(m) => m,
+            _ => unreachable!(),
+        };
+        for (type_name, _kind, _fields, _methods) in DEVICE_TYPES {
+            let spur = interner::intern(type_name);
+            assert!(
+                first_module.namespace.lookup_type(spur).is_some(),
+                "device type `{type_name}` should be registered in namespace"
+            );
+        }
+
+        // Verify methods are NOT in proc namespace
+        let no_proc_names = ["throw", "close", "red", "green", "amber", "forward", "wait"];
+        for name in &no_proc_names {
+            let spur = interner::intern(name);
+            assert!(
+                first_module.namespace.lookup_proc(spur).is_none(),
+                "method `{name}` should NOT be in proc namespace"
+            );
+        }
+    }
+}

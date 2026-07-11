@@ -1,3 +1,4 @@
+//! HIR builder — constructs HirProgram from the type-checker's TcSnapshot.
 use std::collections::HashMap;
 use std::sync::Arc;
 

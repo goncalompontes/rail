@@ -1,3 +1,4 @@
+//! AST pretty printer for expressions (binary, unary, calls, literals).
 use core::fmt;
 
 use super::{DisplayWith, PrettyCtx};

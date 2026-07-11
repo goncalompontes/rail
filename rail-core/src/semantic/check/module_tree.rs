@@ -1,3 +1,4 @@
+//! Module tree — FileModule and FolderModule for organizing source files.
 use std::collections::HashMap;
 use std::path::PathBuf;
 

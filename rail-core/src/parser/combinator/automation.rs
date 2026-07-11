@@ -1,3 +1,5 @@
+//! Parser for automation definitions.
+
 use chumsky::{Parser, input::ValueInput, primitive::just, select, span::SimpleSpan};
 
 use crate::{

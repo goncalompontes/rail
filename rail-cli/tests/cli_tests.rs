@@ -23,7 +23,7 @@ fn project_dir() -> tempfile::TempDir {
 fn test_check_success() {
     let dir = project_dir();
 
-    let output = Command::new(env!("CARGO_BIN_EXE_railc-recode"))
+    let output = Command::new(env!("CARGO_BIN_EXE_rail-cli"))
         .args(["check", "--manifest-path", dir.path().to_str().unwrap()])
         .output()
         .expect("failed to run railc-recode check");
@@ -47,7 +47,7 @@ fn test_build_success() {
     let out_dir = dir.path().join("out");
     std::fs::create_dir(&out_dir).expect("failed to create out dir");
 
-    let output = Command::new(env!("CARGO_BIN_EXE_railc-recode"))
+    let output = Command::new(env!("CARGO_BIN_EXE_rail-cli"))
         .args([
             "build",
             "--manifest-path",
@@ -89,7 +89,7 @@ fn test_build_success() {
 fn test_build_no_main_rail() {
     let dir = tempfile::tempdir().expect("failed to create temp dir");
 
-    let output = Command::new(env!("CARGO_BIN_EXE_railc-recode"))
+    let output = Command::new(env!("CARGO_BIN_EXE_rail-cli"))
         .args(["build", "--manifest-path", dir.path().to_str().unwrap()])
         .output()
         .expect("failed to run railc-recode build");
@@ -104,7 +104,7 @@ fn test_build_no_main_rail() {
 fn test_check_no_main_rail() {
     let dir = tempfile::tempdir().expect("failed to create temp dir");
 
-    let output = Command::new(env!("CARGO_BIN_EXE_railc-recode"))
+    let output = Command::new(env!("CARGO_BIN_EXE_rail-cli"))
         .args(["check", "--manifest-path", dir.path().to_str().unwrap()])
         .output()
         .expect("failed to run railc-recode check");
@@ -130,7 +130,7 @@ fn test_build_no_hardware_config() {
     let out_dir = dir.path().join("out");
     std::fs::create_dir(&out_dir).expect("failed to create out dir");
 
-    let output = Command::new(env!("CARGO_BIN_EXE_railc-recode"))
+    let output = Command::new(env!("CARGO_BIN_EXE_rail-cli"))
         .args([
             "build",
             "--manifest-path",

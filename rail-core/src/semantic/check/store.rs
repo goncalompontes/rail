@@ -1,3 +1,4 @@
+//! Definition store — DefStore, the central repository for all declared definitions.
 use crate::core::id::Id;
 use crate::core::id_vec::IdVec;
 use crate::semantic::ir::ty::{BindDef, CompDef, DeviceDef, ProcDef, Ty};

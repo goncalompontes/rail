@@ -1,3 +1,4 @@
+//! HIR program structures — HirProgram, HirProc, HirBlock, HirExpr, and the expression pool.
 use std::sync::Arc;
 
 use chumsky::span::SimpleSpan;
