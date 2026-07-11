@@ -26,12 +26,15 @@ impl DefStore {
             devices: IdVec::new(),
         }
     }
+    #[must_use]
     pub fn allocate_comp(&mut self) -> Id<CompDef> {
         self.comps.allocate()
     }
+    #[must_use]
     pub fn allocate_proc(&mut self) -> Id<ProcDef> {
         self.procs.allocate()
     }
+    #[must_use]
     pub fn allocate_bind(&mut self) -> Id<BindDef> {
         self.binds.allocate()
     }
@@ -46,14 +49,17 @@ impl DefStore {
         self.binds.assign(id, def);
     }
 
+    #[must_use]
     pub fn insert_proc(&mut self, def: ProcDef) -> Id<ProcDef> {
         self.procs.insert(def)
     }
 
+    #[must_use]
     pub fn insert_comp(&mut self, def: CompDef) -> Id<CompDef> {
         self.comps.insert(def)
     }
 
+    #[must_use]
     pub fn insert_bind(&mut self, def: BindDef) -> Id<BindDef> {
         self.binds.insert(def)
     }
@@ -72,6 +78,7 @@ impl DefStore {
     }
 
     /// Reserve a slot for a new [`DeviceDef`] and return its [`Id`].
+    #[must_use]
     pub fn allocate_device(&mut self) -> Id<DeviceDef> {
         self.devices.allocate()
     }
@@ -82,6 +89,7 @@ impl DefStore {
     }
 
     /// Allocate and fill a device slot in one operation.
+    #[must_use]
     pub fn insert_device(&mut self, def: DeviceDef) -> Id<DeviceDef> {
         self.devices.insert(def)
     }
@@ -96,6 +104,7 @@ impl DefStore {
         self.procs.get_mut(&id)
     }
 
+    #[must_use]
     pub fn device(&self, id: Id<DeviceDef>) -> &DeviceDef {
         self.devices.get(&id)
     }

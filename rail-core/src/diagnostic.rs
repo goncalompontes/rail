@@ -10,6 +10,7 @@ use std::ops::Range;
 use crate::lexer::LexError;
 use crate::optimizer::types::LowerError;
 use crate::semantic::resolution::ResolutionError;
+use crate::recode::error::CompileError;
 use crate::semantic::type_check::TypeError;
 
 /// A lightweight diagnostic that carries a span, message, and notes.
@@ -50,6 +51,16 @@ impl From<LowerError> for Diagnostic {
             span: err.span.map_or(0..0, |s| s.start..s.end),
             message: err.to_string(),
             notes: Vec::new(),
+        }
+    }
+}
+
+impl From<CompileError> for Diagnostic {
+    fn from(err: CompileError) -> Self {
+        Diagnostic {
+            span: err.span.start..err.span.end,
+            message: err.to_string(),
+            notes: err.notes,
         }
     }
 }

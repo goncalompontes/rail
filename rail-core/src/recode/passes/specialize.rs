@@ -1,4 +1,3 @@
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use smolvec::SmolVec;
@@ -6,11 +5,10 @@ use smolvec::SmolVec;
 use crate::interner;
 use crate::recode::{
     hir::{
-        HirBlock, HirExpr, HirExprKind, HirProc, HirProgram, HirStmt, HirTerminator, IdMap, Value,
+        HirBlock, HirExpr, HirExprKind, HirProc, HirProgram, HirStmt, Value,
     },
     id_vec::{Id, IdVec},
-    store::DefStore,
-    ty::{BindDef, BindId, ProcDef, ProcKind, Ty},
+    ty::{BindDef, ProcDef},
 };
 
 #[derive(Debug, Clone, PartialEq)]
@@ -193,7 +191,7 @@ fn expr_compute_keys(
 
 type BindMap<'a> = Vec<(Id<BindDef>, &'a Value)>;
 
-fn specialize_proc(proc: &mut HirProc, ctx: &mut MonoCtx, args: &[Value]) {
+fn specialize_proc(proc: &mut HirProc, _ctx: &mut MonoCtx, args: &[Value]) {
     let mut env = proc
         .params
         .iter()

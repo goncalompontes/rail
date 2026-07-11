@@ -17,14 +17,16 @@ macro_rules! checked_int {
         impl $name {
             /// Try to create a value. Returns `None` if out of range.
             #[must_use]
+            #[allow(unused_comparisons)]
             pub const fn new(val: $inner) -> Option<Self> {
-                if val <= $max { Some(Self(val)) } else { None }
+                if <$inner>::MAX == $max || val <= $max { Some(Self(val)) } else { None }
             }
 
             /// Create a value, panicking if out of range.
             #[must_use]
+            #[allow(unused_comparisons)]
             pub fn new_checked(val: $inner) -> Self {
-                assert!(val <= $max, "{} must be <= {}, got {}", stringify!($name), stringify!($max), val);
+                assert!(<$inner>::MAX == $max || val <= $max, "{} must be <= {}, got {}", stringify!($name), stringify!($max), val);
                 Self(val)
             }
 

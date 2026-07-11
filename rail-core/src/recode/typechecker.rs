@@ -5,16 +5,16 @@ use chumsky::span::SimpleSpan;
 use lasso::Spur;
 
 use crate::ast::{
-    self, BinaryOp, BindingKind, Expr, ExprKind, Ident, InitKind, Literal, PathIdent, ProgramItem, Stmt, UnaryOp,
+    self, BinaryOp, BindingKind, Expr, ExprKind, InitKind, Literal, PathIdent, ProgramItem, Stmt, UnaryOp,
 };
 use crate::interner;
 use crate::parser::NodeId;
 use crate::recode::ctx::ModuleCtx;
 use crate::recode::env::Env;
 use crate::recode::error::{CompileError, CompileErrorKind, ResolvedKind, SpurPath};
-use crate::recode::id_vec::{Id, IdVec};
-use crate::recode::module_tree::{FileModule, ModuleId, ModuleKind};
-use crate::recode::ty::{BindDef, CompDef, DeviceDef, DeviceMethod, Field, ProcDef, Ty};
+use crate::recode::id_vec::Id;
+use crate::recode::module_tree::{ModuleId, ModuleKind};
+use crate::recode::ty::{DeviceMethod, ProcDef, Ty};
 
 // ── TcResult ─────────────────────────────────────────────
 
@@ -89,6 +89,13 @@ impl<'prog> TypeChecker<'prog> {
                 ProgramItem::Route(def) => Self::check_body_with_loco(&mut ctx, def.body),
                 ProgramItem::Automation(def) => Self::check_body_with_loco(&mut ctx, def.body),
                 ProgramItem::Startup(block) => Self::check_startup(&mut ctx, block),
+                ProgramItem::Composite(def) => {
+                    for item in def.items {
+                        if let ast::CompositeItem::Proc(method_def) = item {
+                            Self::check_proc(&mut ctx, method_def);
+                        }
+                    }
+                }
                 _ => {}
             }
         }
@@ -108,7 +115,22 @@ impl<'prog> TypeChecker<'prog> {
                 ctx.define_bind(param.name.id, resolved);
             }
         }
-        Self::infer_block(ctx, def.body);
+        let inferred_ret = Self::infer_block(ctx, def.body);
+
+        // F-11: Compare inferred return type against declared return type annotation.
+        if let Some(ret_ty) = &def.ret_ty {
+            let resolved_ret = ctx.resolve_type(&ret_ty.path);
+            if !resolved_ret.is_error() && !inferred_ret.is_error() && inferred_ret != resolved_ret {
+                ctx.errors.push(CompileError::new(
+                    CompileErrorKind::ReturnTypeMismatch {
+                        proc_name: SpurPath::from(&def.name),
+                        annotated: resolved_ret,
+                        inferred: inferred_ret,
+                    },
+                    def.name.span,
+                ));
+            }
+        }
     }
 
     fn check_body_with_loco(ctx: &mut ModuleCtx<'_, 'prog>, body: &ast::Block<'prog>) {
@@ -427,7 +449,7 @@ impl<'prog> TypeChecker<'prog> {
             Some(fields) => fields.iter().map(|f| (f.0, f.1)).collect(),
             None => {
                 ctx.errors.push(CompileError::new(
-                    CompileErrorKind::TypeMismatch { expected: Ty::Error, found: comp_ty },
+                    CompileErrorKind::TypeNotConstructable { ty: comp_ty },
                     init.span,
                 ));
                 return Ty::Error;
@@ -532,7 +554,7 @@ impl<'prog> TypeChecker<'prog> {
                 if named_fields.len() == field_info.len() {
                     for (idx, covered) in covered.iter().enumerate() {
                         if !covered {
-                            let (name, _) = field_info[idx];
+                            let (_name, _) = field_info[idx];
                             ctx.errors.push(CompileError::new(
                                 CompileErrorKind::InitArgCount {
                                     expected: field_info.len(),
@@ -591,4 +613,229 @@ impl<'prog> TypeChecker<'prog> {
             }
         }
     }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::recode::env::Env;
+    use bumpalo::Bump;
+    use std::path::Path;
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    static TEST_DIR_COUNTER: AtomicU32 = AtomicU32::new(0);
+
+    /// A temporary directory that is cleaned up on drop.
+    struct TestDir {
+        path: std::path::PathBuf,
+    }
+
+    impl TestDir {
+        fn new() -> Self {
+            let n = TEST_DIR_COUNTER.fetch_add(1, Ordering::Relaxed);
+            let path = std::env::temp_dir().join(format!("rail_tc_{n}"));
+            std::fs::create_dir_all(&path)
+                .unwrap_or_else(|e| panic!("failed to create temp dir {path:?}: {e}"));
+            Self { path }
+        }
+
+        fn write_source(&self, source: &str) {
+            let file = self.path.join("test.rail");
+            std::fs::write(&file, source)
+                .unwrap_or_else(|e| panic!("failed to write {file:?}: {e}"));
+        }
+
+        fn path(&self) -> &Path {
+            &self.path
+        }
+    }
+
+    impl Drop for TestDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.path);
+        }
+    }
+
+    /// Parse and type-check a Rail source string, returning the errors.
+    /// Panics if parsing or name resolution fails.
+    fn check_source(source: &str) -> Vec<CompileError> {
+        let dir = TestDir::new();
+        dir.write_source(source);
+
+        let arena = Bump::new();
+        let mut env = Env::build(dir.path(), &arena).unwrap_or_else(|diags| {
+            let msgs: Vec<String> = diags.iter().map(|d| format!("  {:?}: {}", d.span, d.message)).collect();
+            panic!(
+                "Env::build failed with {} diagnostics:\n{}\nSource:\n{source}",
+                diags.len(),
+                msgs.join("\n"),
+            );
+        });
+
+        let (errors, _snapshot) = TypeChecker::new(&mut env).check();
+        errors
+    }
+
+    // ── Expression type errors ───────────────────────────────
+
+    #[test]
+    fn binary_op_type_mismatch() {
+        let errors = check_source("proc f() { 1 + true; }");
+        assert_eq!(errors.len(), 1, "expected 1 error, got: {errors:#?}");
+        assert!(matches!(errors[0].kind, CompileErrorKind::BinaryOpType { .. }));
+    }
+
+    #[test]
+    fn unary_op_type_mismatch() {
+        let errors = check_source("proc f() { not 1; }");
+        assert_eq!(errors.len(), 1, "expected 1 error, got: {errors:#?}");
+        assert!(matches!(errors[0].kind, CompileErrorKind::UnaryOpType { op: UnaryOp::Not, .. }));
+    }
+
+    /// Note: `if` expressions in proc bodies require parser support (F-01).
+    /// Once the parser supports `if`, un-ignore these tests.
+    #[test]
+    #[ignore = "parser does not support `if` in proc bodies yet (F-01)"]
+    fn if_cond_not_bool() {
+        let errors = check_source("proc f() -> Int { if 1 { 42 } else { 0 } }");
+        assert_eq!(errors.len(), 1, "expected 1 error, got: {errors:#?}");
+        assert!(matches!(errors[0].kind, CompileErrorKind::IfCondNotBool { .. }));
+    }
+
+    #[test]
+    #[ignore = "parser does not support `if` in proc bodies yet (F-01)"]
+    fn if_branch_type_mismatch() {
+        let errors = check_source("proc f() -> Int { if true { 1 } else { true } }");
+        assert_eq!(errors.len(), 1, "expected 1 error, got: {errors:#?}");
+        assert!(matches!(errors[0].kind, CompileErrorKind::IfBranchMismatch { .. }));
+    }
+
+    // ── Init errors ──────────────────────────────────────────
+
+    #[test]
+    fn init_arg_count_mismatch() {
+        // Built-in device `turnout` has 2 fields (pin: Int, addr: Int).
+        // Passing 0 args should produce InitArgCount.
+        let errors = check_source("let x = new turnout()\n");
+        assert_eq!(errors.len(), 1, "expected 1 error, got: {errors:#?}");
+        if let CompileErrorKind::InitArgCount { expected, found } = &errors[0].kind {
+            assert_eq!(*expected, 2);
+            assert_eq!(*found, 0);
+        } else {
+            panic!("expected InitArgCount, got: {:?}", errors[0].kind);
+        }
+    }
+
+    #[test]
+    fn init_arg_type_mismatch() {
+        // Built-in device `turnout` has fields (pin: Int, addr: Int).
+        // Passing true (Bool) as arg[0] should produce InitArgType.
+        let errors = check_source("let x = new turnout(true, 1)\n");
+        assert_eq!(errors.len(), 1, "expected 1 error, got: {errors:#?}");
+        assert!(
+            matches!(&errors[0].kind, CompileErrorKind::InitArgType { index: 0, expected: Ty::Int, found: Ty::Bool }),
+            "expected InitArgType(index=0, Int, Bool), got: {:?}",
+            errors[0].kind
+        );
+    }
+
+    #[test]
+    #[ignore = "parser does not support named field init syntax yet"]
+    fn duplicate_field_name() {
+        let errors = check_source(
+            "composite TwoFields { a: Int b: Bool }\n\
+             let x = new TwoFields { a: 1, a: 2 }\n",
+        );
+        assert_eq!(errors.len(), 1, "expected 1 error, got: {errors:#?}");
+        assert!(
+            matches!(&errors[0].kind, CompileErrorKind::DuplicateFieldName { .. }),
+            "expected DuplicateFieldName, got: {:?}",
+            errors[0].kind
+        );
+    }
+
+    // ── Field/method errors ──────────────────────────────────
+
+    #[test]
+    fn field_access_on_non_composite() {
+        let errors = check_source("proc f() -> Int { 1.field }");
+        assert_eq!(errors.len(), 1, "expected 1 error, got: {errors:#?}");
+        assert!(
+            matches!(&errors[0].kind, CompileErrorKind::FieldAccessOnNonComposite { found: Ty::Int, .. }),
+            "expected FieldAccessOnNonComposite, got: {:?}",
+            errors[0].kind
+        );
+    }
+
+    #[test]
+    fn method_not_found() {
+        // Create a composite with a method, then call a non-existent method on it.
+        let errors = check_source(
+            "composite MyType { a: Int }\n\
+             let x = new MyType(42)\n\
+             proc f() { x.nonexistent() }\n",
+        );
+        assert!(
+            errors.iter().any(|e| matches!(&e.kind, CompileErrorKind::MethodNotFound { .. })),
+            "expected MethodNotFound, got errors: {errors:#?}"
+        );
+    }
+
+    // ── Return type annotation error ─────────────────────────
+
+    #[test]
+    fn return_type_mismatch() {
+        let errors = check_source("proc f() -> Int { true }");
+        assert_eq!(errors.len(), 1, "expected 1 error, got: {errors:#?}");
+        assert!(
+            matches!(&errors[0].kind, CompileErrorKind::ReturnTypeMismatch { annotated: Ty::Int, inferred: Ty::Bool, .. }),
+            "expected ReturnTypeMismatch(Int, Bool), got: {:?}",
+            errors[0].kind
+        );
+    }
+
+    // ── Success path ─────────────────────────────────────────
+
+    #[test]
+    fn type_check_simple_proc() {
+        // A valid proc with binary ops, let bindings, and binding references.
+        let errors = check_source("proc f() -> Int { let x = 1 + 2; x }");
+        assert!(
+            errors.is_empty(),
+            "expected no type errors, got: {errors:#?}"
+        );
+    }
+
+    // ── Call errors ──────────────────────────────────────────
+
+    #[test]
+    fn call_arg_count_mismatch() {
+        let errors = check_source(
+            "proc foo(x: Int) -> Int { x }\nproc f() { foo(); }",
+        );
+        assert_eq!(errors.len(), 1, "expected 1 error, got: {errors:#?}");
+        if let CompileErrorKind::CallArgCount { expected, found, .. } = &errors[0].kind {
+            assert_eq!(*expected, 1, "expected 1 arg, got CallArgCount({expected}, {found})");
+            assert_eq!(*found, 0);
+        } else {
+            panic!("expected CallArgCount, got: {:?}", errors[0].kind);
+        }
+    }
+
+    #[test]
+    fn call_arg_type_mismatch() {
+        let errors = check_source(
+            "proc bar(x: Int) -> Int { x }\nproc f() { bar(true); }",
+        );
+        assert_eq!(errors.len(), 1, "expected 1 error, got: {errors:#?}");
+        assert!(matches!(&errors[0].kind, CompileErrorKind::CallArgType { index: 0, expected: Ty::Int, found: Ty::Bool }));
+    }
+
+    #[test]
+    fn not_callable() {
+        let errors = check_source("proc f() { let x = 42; x(); }");
+        assert_eq!(errors.len(), 1, "expected 1 error, got: {errors:#?}");
+        assert!(matches!(&errors[0].kind, CompileErrorKind::NotCallable { found: Ty::Int }));
+    }
+
 }

@@ -18,6 +18,23 @@ pub enum Ty {
     Unit,
 }
 
+impl std::fmt::Display for Ty {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Ty::Int => write!(f, "Int"),
+            Ty::Float => write!(f, "Float"),
+            Ty::Bool => write!(f, "Bool"),
+            Ty::String => write!(f, "String"),
+            Ty::Char => write!(f, "Char"),
+            Ty::Composite(id) => write!(f, "Composite({:?})", id),
+            Ty::Proc(id) => write!(f, "Proc({:?})", id),
+            Ty::Device(id) => write!(f, "Device({:?})", id),
+            Ty::Error => write!(f, "<error>"),
+            Ty::Unit => write!(f, "Unit"),
+        }
+    }
+}
+
 impl Ty {
     /// Returns `true` if this type represents a type error sentinel.
     #[must_use]
@@ -36,7 +53,13 @@ impl Ty {
 pub enum DeviceKind {
     #[default]
     Turnout,
+    PinTurnout,
+    DccTurnout,
+    ServoTurnout,
+    VirtualTurnout,
     Signal,
+    DccSignal,
+    ServoSignal,
     Sensor,
     Loco,
     ImplicitLoco,

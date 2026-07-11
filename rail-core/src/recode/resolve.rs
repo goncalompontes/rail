@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::ops::Range;
 
 use crate::ast::{
-    self, BindingKind, CompositeItem, Expr, ExprKind, FieldValue, InitKind, Ident, PathIdent,
+    self, BindingKind, CompositeItem, Expr, ExprKind, FieldValue, InitKind, PathIdent,
     ProgramItem, Stmt,
 };
 use crate::diagnostic::Diagnostic;
@@ -127,8 +127,8 @@ impl<'a> Resolve<'a> {
             .expect("internal error: proc declared but missing from namespace");
         let proc = store.proc(proc_id);
         let mut param_ids: SmolVec<BindId> = SmolVec::new();
-        for (ast_param, Param(name, ty)) in def.params.iter().zip(proc.params.clone().iter()) {
-            let id = store.insert_bind(BindDef(*ty));
+        for (ast_param, Param(_name, _ty)) in def.params.iter().zip(proc.params.clone().iter()) {
+            let id = store.allocate_bind();
             self.bindings.insert(*&ast_param.name, id);
             binds.insert(ast_param.name.id, id);
             param_ids.push(id);
@@ -277,7 +277,7 @@ impl<'a> Resolve<'a> {
                     self.walk_expr(store, module, modules, binds, proc_refs, arg);
                 }
             }
-            ExprKind::MethodCall { proc, method, args } => {
+            ExprKind::MethodCall { proc, method: _, args } => {
                 self.walk_expr(store, module, modules, binds, proc_refs, proc);
                 for arg in *args {
                     self.walk_expr(store, module, modules, binds, proc_refs, arg);

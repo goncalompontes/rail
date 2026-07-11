@@ -21,12 +21,23 @@ pub enum ExrailItem {
     Definition(ExrailDefinition),
     Sequence(ExrailSequence),
     EventHandler(EventTrigger),
+    Hal(HalDeclaration),
+    HalIgnoreDefaults,
 }
 
 #[derive(Debug, Clone)]
 pub struct EventHandler {
     pub trigger: EventTrigger,
     pub handler: SequenceId,
+}
+
+/// A HAL board declaration.
+#[derive(Debug, Clone)]
+pub struct HalDeclaration {
+    pub device_type: String,
+    pub address: u8,
+    pub pin_count: u8,
+    pub board_number: u8,
 }
 
 // ── Signal kind ───────────────────────────────────────────

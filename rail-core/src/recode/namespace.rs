@@ -28,12 +28,12 @@ impl<'prog> Namespace<'prog> {
     #[must_use]
     pub fn builtins() -> [(Spur, Ty); 6] {
         [
-            (interner::intern("float"), Ty::Float),
-            (interner::intern("bool"), Ty::Bool),
-            (interner::intern("int"), Ty::Int),
-            (interner::intern("string"), Ty::String),
-            (interner::intern("char"), Ty::Char),
-            (interner::intern("unit"), Ty::Unit),
+            (interner::intern("Float"), Ty::Float),
+            (interner::intern("Bool"), Ty::Bool),
+            (interner::intern("Int"), Ty::Int),
+            (interner::intern("String"), Ty::String),
+            (interner::intern("Char"), Ty::Char),
+            (interner::intern("Unit"), Ty::Unit),
         ]
     }
 
@@ -235,7 +235,9 @@ impl<'prog> Namespace<'prog> {
                 continue;
             };
             let found = match kind {
-                ImportKind::Wildcard => file.namespace.procs.contains_key(&name),
+                ImportKind::Wildcard => file.namespace.procs.get(&name)
+                    .map(|(_, vis)| *vis == ast::Visibility::Public)
+                    .unwrap_or(false),
                 ImportKind::Selected(names) => names.contains(&name),
             };
             if found

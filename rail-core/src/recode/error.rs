@@ -6,6 +6,61 @@ use crate::ast::{BinaryOp, UnaryOp};
 use crate::recode::id_vec::Id;
 use crate::recode::ty::{BindDef, CompDef, DeviceMethod, ProcDef, Ty};
 
+// ── LowerError ──────────────────────────────────────────
+
+/// An error produced during HIR→EXRAIL lowering.
+#[derive(Debug, Clone)]
+pub struct LowerError {
+    pub kind: LowerErrorKind,
+    pub span: SimpleSpan,
+    pub notes: Vec<String>,
+}
+
+impl LowerError {
+    pub fn new(kind: LowerErrorKind, span: SimpleSpan) -> Self {
+        Self { kind, span, notes: Vec::new() }
+    }
+
+    pub fn with_note(mut self, note: impl Into<String>) -> Self {
+        self.notes.push(note.into());
+        self
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LowerErrorKind {
+    /// Device init body didn't fold to a constant value.
+    UnloweredDevice,
+    /// IntrinsicCall device reference couldn't be resolved.
+    UnresolvedDevice,
+    /// Expression can't be represented in EXRAIL.
+    UnlowerableExpression,
+    /// Sequence ID space exhausted (past 32767).
+    SequenceIdOverflow,
+    /// A required field extraction failed (range, type, etc.).
+    FieldError,
+    /// Construct not yet supported by the lowering pass.
+    NotYetSupported,
+    /// Hardware allocation failure.
+    AllocationFailed {
+        message: String,
+    },
+}
+
+impl std::fmt::Display for LowerErrorKind {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            LowerErrorKind::UnloweredDevice => write!(f, "device value could not be lowered to a constant"),
+            LowerErrorKind::UnresolvedDevice => write!(f, "unresolved device reference"),
+            LowerErrorKind::UnlowerableExpression => write!(f, "expression cannot be represented in EXRAIL"),
+            LowerErrorKind::SequenceIdOverflow => write!(f, "sequence ID overflow (maximum 32767)"),
+            LowerErrorKind::FieldError => write!(f, "field extraction error"),
+            LowerErrorKind::NotYetSupported => write!(f, "construct not yet supported"),
+            LowerErrorKind::AllocationFailed { message } => write!(f, "allocation failed: {message}"),
+        }
+    }
+}
+
 /// A type error produced during type checking.
 ///
 /// Contains all information needed for diagnostic rendering:
@@ -124,6 +179,85 @@ pub enum CompileErrorKind {
     DuplicateFieldName {
         field_name: SpurPath,
     },
+    /// A type that cannot be constructed with `new`.
+    TypeNotConstructable {
+        ty: Ty,
+    },
+}
+
+impl std::fmt::Display for CompileErrorKind {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            CompileErrorKind::TypeMismatch { expected, found } => {
+                write!(f, "expected type `{expected:?}`, found `{found:?}`")
+            }
+            CompileErrorKind::BinaryOpType { op, lhs, rhs } => {
+                write!(f, "binary operator `{op:?}` cannot be applied to types `{lhs:?}` and `{rhs:?}`")
+            }
+            CompileErrorKind::UnaryOpType { op, found } => {
+                write!(f, "unary operator `{op:?}` cannot be applied to type `{found:?}`")
+            }
+            CompileErrorKind::IfCondNotBool { found } => {
+                write!(f, "if condition must be `Bool`, found `{found:?}`")
+            }
+            CompileErrorKind::IfBranchMismatch { then_ty, else_ty } => {
+                write!(f, "if branches have incompatible types: `{then_ty:?}` and `{else_ty:?}`")
+            }
+            CompileErrorKind::CallArgCount { proc_name, expected, found } => {
+                write!(f, "procedure `{proc_name}` expects {expected} arguments, got {found}")
+            }
+            CompileErrorKind::CallArgType { index, expected, found } => {
+                write!(f, "argument {index} of procedure expects `{expected:?}`, found `{found:?}`")
+            }
+            CompileErrorKind::NotCallable { found } => {
+                write!(f, "type `{found:?}` is not callable")
+            }
+            CompileErrorKind::UnknownTypeName { path } => {
+                write!(f, "unknown type name `{path}`")
+            }
+            CompileErrorKind::UnresolvedName { path } => {
+                write!(f, "unresolved name `{path}`")
+            }
+            CompileErrorKind::FieldAccessOnNonComposite { found, field_name } => {
+                write!(f, "cannot access field `{field_name}` on non-composite type `{found:?}`")
+            }
+            CompileErrorKind::FieldNotFound { field_name } => {
+                write!(f, "field `{field_name}` not found")
+            }
+            CompileErrorKind::InitArgCount { expected, found } => {
+                write!(f, "composite constructor expects {expected} arguments, got {found}")
+            }
+            CompileErrorKind::InitArgType { index, expected, found } => {
+                write!(f, "constructor argument {index} expects `{expected:?}`, found `{found:?}`")
+            }
+            CompileErrorKind::MethodNotFound { receiver_ty, method, .. } => {
+                write!(f, "method `{method}` not found on type `{receiver_ty:?}`")
+            }
+            CompileErrorKind::BindingTypeAnnotationMismatch { annotated, inferred } => {
+                write!(f, "binding type annotation says `{annotated:?}`, but inferred type is `{inferred:?}`")
+            }
+            CompileErrorKind::ReturnTypeMismatch { proc_name, annotated, inferred } => {
+                write!(f, "procedure `{proc_name}` return type is `{annotated:?}`, but inferred type is `{inferred:?}`")
+            }
+            CompileErrorKind::DuplicateFieldName { field_name } => {
+                write!(f, "duplicate field name `{field_name}` in constructor")
+            }
+            CompileErrorKind::TypeNotConstructable { ty } => {
+                write!(f, "type `{ty:?}` cannot be constructed with `new`")
+            }
+        }
+    }
+}
+
+impl std::fmt::Display for CompileError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.kind)?;
+        if !self.notes.is_empty() {
+            let n = self.notes.len();
+            write!(f, " (+ {n} note{})", if n == 1 { "" } else { "s" })?;
+        }
+        Ok(())
+    }
 }
 
 /// A resolved path — either a bare name or a multi-segment path.

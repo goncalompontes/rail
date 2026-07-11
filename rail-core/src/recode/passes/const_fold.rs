@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use crate::{
     ast::{BinaryOp, UnaryOp},
     recode::{
-        hir::{HirBlock, HirExpr, HirExprKind, HirProc, HirProgram, HirStmt, Value},
+        hir::{HirBlock, HirExpr, HirExprKind, HirProgram, HirStmt, Value},
         id_vec::{Id, IdVec},
         store::DefStore,
         ty::{BindDef, Ty},
@@ -27,10 +27,6 @@ pub fn apply(program: &mut HirProgram) -> bool {
         const_fold_block(&mut proc.body, &mut ctx, &mut changed);
     }
     changed
-}
-
-fn const_fold_proc(proc: &mut HirProc, ctx: &mut Ctx, changed: &mut bool) {
-    const_fold_block(&mut proc.body, ctx, changed);
 }
 
 fn const_fold_block(block: &mut HirBlock, ctx: &mut Ctx, changed: &mut bool) {
@@ -106,8 +102,10 @@ fn const_fold_expr(exprs: &mut IdVec<HirExpr>, id: Id<HirExpr>, ctx: &mut Ctx, c
             }
         }
         HirExprKind::BindRef { id: bind, .. } => {
-            exprs.get_mut(&id).kind = HirExprKind::Const(ctx.env[bind].clone());
-            *changed = true;
+            if let Some(value) = ctx.env.get(bind).cloned() {
+                exprs.get_mut(&id).kind = HirExprKind::Const(value);
+                *changed = true;
+            }
         }
         HirExprKind::Binary { op, lhs, rhs } => {
             let op = *op;

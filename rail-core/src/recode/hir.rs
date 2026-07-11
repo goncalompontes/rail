@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::hash::Hasher;
-use std::iter;
+
 use std::marker::PhantomData;
 use std::sync::Arc;
 
@@ -13,14 +13,13 @@ use lasso::Spur;
 use crate::ast::{
     self, BinaryOp, ExprKind, FieldValue, InitKind, Literal, ProgramItem, Stmt, UnaryOp,
 };
-use crate::interner;
 use crate::parser::NodeId;
-use crate::recode::error::{CompileError, CompileErrorKind, ResolvedKind};
+use crate::recode::error::ResolvedKind;
 use crate::recode::id_vec::{Id, IdVec};
 use crate::recode::module_tree::{FileModule, ModuleId, ModuleKind};
 use crate::recode::store::DefStore;
 use crate::recode::ty::{
-    BindDef, BindId, CompDef, DeviceDef, DeviceMethod, Field, ProcDef, ProcKind, Ty,
+    BindDef, BindId, CompDef, DeviceDef, DeviceMethod, ProcDef, ProcKind, Ty,
 };
 
 // ── Secondary storage (type-safe Id-indexed map) ──────────
@@ -498,7 +497,7 @@ pub struct HirBuilder<'a, 'prog> {
     modules: &'a IdVec<ModuleKind<'prog>>,
     nodes: &'a HashMap<NodeId, Ty>,
     resolved: &'a HashMap<NodeId, ResolvedKind>,
-    root_id: ModuleId<'prog>,
+    _root_id: ModuleId<'prog>,
 }
 
 impl<'a, 'prog> HirBuilder<'a, 'prog> {
@@ -514,13 +513,13 @@ impl<'a, 'prog> HirBuilder<'a, 'prog> {
             modules,
             nodes,
             resolved,
-            root_id,
+            _root_id: root_id,
         }
     }
 
     /// Run the lowering pass. Produces `HirProgram` with typed bodies
     /// for every valid procedure.
-    pub fn build(mut self) -> HirProgram {
+    pub fn build(self) -> HirProgram {
         let mut proc_bodies = IdMap::new();
         let mut init_bodies = IdMap::new();
         let mut startup_proc = None;
@@ -570,6 +569,27 @@ impl<'a, 'prog> HirBuilder<'a, 'prog> {
                             let phir = self.build_block_with_proc(module, proc_id, block);
                             proc_bodies.insert(proc_id, phir);
                             startup_proc = Some(proc_id);
+                        }
+                    }
+                    ProgramItem::Composite(def) => {
+                        // Lower composite method bodies to HIR.
+                        // Method proc IDs are stored in CompDef.methods (not in the namespace).
+                        if let Some(&Ty::Composite(comp_id)) = module.namespace.lookup_type(def.name.name) {
+                            let comp = self.store.comp(comp_id);
+                            for item in def.items {
+                                if let ast::CompositeItem::Proc(method_def) = item {
+                                    if let Some(&method_id) = comp.methods.iter()
+                                        .find(|(name, _)| *name == method_def.name.name)
+                                        .map(|(_, id)| id)
+                                    {
+                                        let mut phir = self.build_block_with_proc(module, method_id, method_def.body);
+                                        phir.params = method_def.params.iter()
+                                            .map(|p| module.binds[&p.name.id])
+                                            .collect();
+                                        proc_bodies.insert(method_id, phir);
+                                    }
+                                }
+                            }
                         }
                     }
                     _ => {}
@@ -718,7 +738,7 @@ impl<'a, 'prog> HirBuilder<'a, 'prog> {
                 }
             }
 
-            ExprKind::Field { receiver, name } => {
+            ExprKind::Field { receiver, name: _ } => {
                 let receiver_id = self.build_expr(binds, exprs, receiver);
                 let (comp_id, idx) = self
                     .resolved
@@ -733,7 +753,7 @@ impl<'a, 'prog> HirBuilder<'a, 'prog> {
             }
 
             ExprKind::Call { callee, args } => {
-                let callee_id = self.build_expr(binds, exprs, callee);
+                let _callee_id = self.build_expr(binds, exprs, callee);
                 let arg_ids: Vec<Id<HirExpr>> = args
                     .iter()
                     .map(|a| self.build_expr(binds, exprs, a))
@@ -749,7 +769,7 @@ impl<'a, 'prog> HirBuilder<'a, 'prog> {
                 }
             }
 
-            ExprKind::MethodCall { proc, method, args } => {
+            ExprKind::MethodCall { proc, method: _, args } => {
                 let receiver_id = self.build_expr(binds, exprs, proc);
                 let mut all_args = vec![receiver_id];
                 all_args.extend(args.iter().map(|a| self.build_expr(binds, exprs, a)));
@@ -926,13 +946,19 @@ impl<'a, 'prog> HirBuilder<'a, 'prog> {
         match value {
             FieldValue::Ref(ident) => {
                 let id = exprs.allocate();
-                let ty = self.nodes.get(&ident.id).copied().unwrap_or(Ty::Error);
+                let mut ty = self.nodes.get(&ident.id).copied().unwrap_or(Ty::Error);
                 let kind = match self.resolved.get(&ident.id) {
                     Some(ResolvedKind::BindRef(bind_id)) => HirExprKind::BindRef {
                         name: ident.name,
                         id: *bind_id,
                     },
-                    _ => HirExprKind::Const(Value::Unit),
+                    _ => {
+                        // TODO: TcSnapshot should have complete resolution data for named field refs.
+                        // If we reach here there's a gap — emit error-typed const so downstream
+                        // passes know the value is invalid.
+                        ty = Ty::Error;
+                        HirExprKind::Const(Value::Unit)
+                    },
                 };
                 exprs.assign(
                     &id,
@@ -954,31 +980,31 @@ impl<'a, 'prog> HirBuilder<'a, 'prog> {
 impl IdVec<HirExpr> {
     pub(crate) fn for_children(&self, id: Id<HirExpr>, mut visit: impl FnMut(&Self, Id<HirExpr>)) {
         match &self[id].kind {
-            HirExprKind::Call { callee, args } => {
+            HirExprKind::Call { callee: _, args } => {
                 for arg in args.iter() {
                     visit(self, *arg);
                 }
             }
             HirExprKind::FieldAccess {
                 receiver,
-                comp,
-                field,
+                comp: _,
+                field: _,
             } => {
                 let receiver_id = *receiver;
                 visit(self, receiver_id);
             }
-            HirExprKind::MakeComposite { ty, args } => {
+            HirExprKind::MakeComposite { ty: _, args } => {
                 for arg in args.iter() {
                     visit(self, *arg);
                 }
             }
-            HirExprKind::Binary { op, lhs, rhs } => {
+            HirExprKind::Binary { op: _, lhs, rhs } => {
                 let lhs_id = *lhs;
                 let rhs_id = *rhs;
                 visit(self, lhs_id);
                 visit(self, rhs_id);
             }
-            HirExprKind::Unary { op, operand } => {
+            HirExprKind::Unary { op: _, operand } => {
                 let operand_id = *operand;
                 visit(self, operand_id);
             }
@@ -1032,31 +1058,31 @@ impl IdVec<HirExpr> {
         mut visit: impl FnMut(&mut Self, Id<HirExpr>),
     ) {
         match &mut self[id].kind {
-            HirExprKind::Call { callee, args } => {
+            HirExprKind::Call { callee: _, args } => {
                 for arg in args.clone().iter() {
                     visit(self, *arg);
                 }
             }
             HirExprKind::FieldAccess {
                 receiver,
-                comp,
-                field,
+                comp: _,
+                field: _,
             } => {
                 let receiver_id = *receiver;
                 visit(self, receiver_id);
             }
-            HirExprKind::MakeComposite { ty, args } => {
+            HirExprKind::MakeComposite { ty: _, args } => {
                 for arg in args.clone().iter() {
                     visit(self, *arg);
                 }
             }
-            HirExprKind::Binary { op, lhs, rhs } => {
+            HirExprKind::Binary { op: _, lhs, rhs } => {
                 let lhs_id = *lhs;
                 let rhs_id = *rhs;
                 visit(self, lhs_id);
                 visit(self, rhs_id);
             }
-            HirExprKind::Unary { op, operand } => {
+            HirExprKind::Unary { op: _, operand } => {
                 let operand_id = *operand;
                 visit(self, operand_id);
             }
