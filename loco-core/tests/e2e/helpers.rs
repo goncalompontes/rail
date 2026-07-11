@@ -3,8 +3,8 @@
 //! These helpers compile Rail source and inspect EXRAIL output.
 
 use bumpalo::Bump;
-use rail_core::codegen::exrail::ir::{ExrailProgram, Inst};
-use rail_core::semantic::session::Session;
+use loco_core::codegen::exrail::ir::{ExrailProgram, Inst};
+use loco_core::semantic::session::Session;
 
 /// Compile a Rail source string into an `ExrailProgram`.
 ///

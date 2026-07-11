@@ -1,6 +1,6 @@
-//! # Rail Core — DSL Compiler for Model Railroad Automation
+//! # Loco Core — DSL Compiler for Model Railroad Automation
 //!
-//! A compiler for the Rail DSL, targeting DCC-EX CommandStation EXRAIL.
+//! A compiler for the Loco DSL, targeting DCC-EX CommandStation EXRAIL.
 //! Compiles Rail source files into C++ headers for model railroad control.
 //!
 //! ## Pipeline

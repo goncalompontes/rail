@@ -1,78 +1,3 @@
-{"ts":"2026-07-11T18:14:04.111Z","event":"memory_update_start","sessionID":"ses_0ad9d99faffeV7RR2OdQtUITCU","reason":"session_idle","mode":"clean","model":"opencode/deepseek-v4-flash","deltaEntries":3}
-{"ts":"2026-07-11T18:14:04.228Z","event":"side_session_created","sessionID":"ses_0ad9d0da3ffeDDoJbhBlsA9s0D"}
-{"ts":"2026-07-11T18:14:04.274Z","event":"side_session_summarize_done","sessionID":"ses_0ad9d0da3ffeDDoJbhBlsA9s0D","resultChars":4654,"resultPreview":"You are a short‑term session memory processor for an OpenCode plugin.\n\nYou are NOT the coding agent. You are a clean‑roo"}
-{"ts":"2026-07-11T18:14:04.293Z","event":"memory_inject_start","sessionID":"ses_0aea9e8feffegGWM37ceA4S20a","bytes":10056}
-{"ts":"2026-07-11T18:14:04.293Z","event":"memory_inject_done","sessionID":"ses_0aea9e8feffegGWM37ceA4S20a"}
-{"ts":"2026-07-11T18:14:05.836Z","event":"memory_update_chunk_done","sessionID":"ses_0ad9d99faffeV7RR2OdQtUITCU","reason":"session_idle","chunkEntries":3,"processedEntries":3,"totalEntries":3,"checkpointID":"msg_f5262d8fa001lhQVQ6eKsv6QGg","bytes":1991}
-{"ts":"2026-07-11T18:14:05.836Z","event":"memory_update_done","sessionID":"ses_0ad9d99faffeV7RR2OdQtUITCU","reason":"session_idle","processedEntries":3,"newestMessageID":""}
-{"ts":"2026-07-11T18:14:37.319Z","event":"checkpoint_empty_id_warning","sessionID":"ses_0ad9cddd0ffeC0Jvd26DjLFs9v","detail":"lastProcessedMessageID is empty, treating as no checkpoint. Delta will start from most recent messages."}
-{"ts":"2026-07-11T18:14:37.460Z","event":"memory_update_start","sessionID":"ses_0ad9cddd0ffeC0Jvd26DjLFs9v","reason":"session_idle","mode":"clean","model":"opencode/deepseek-v4-flash","deltaEntries":2}
-{"ts":"2026-07-11T18:14:37.578Z","event":"side_session_created","sessionID":"ses_0ad9c8b5dffeARpKeybF7S4MLW"}
-{"ts":"2026-07-11T18:14:37.597Z","event":"side_session_summarize_done","sessionID":"ses_0ad9c8b5dffeARpKeybF7S4MLW","resultChars":6460,"resultPreview":"You are a short‑term session memory processor for an OpenCode plugin.\n\nYou are NOT the coding agent. You are a clean‑roo"}
-{"ts":"2026-07-11T18:14:37.639Z","event":"memory_update_chunk_done","sessionID":"ses_0ad9cddd0ffeC0Jvd26DjLFs9v","reason":"session_idle","chunkEntries":2,"processedEntries":2,"totalEntries":2,"checkpointID":"msg_f52635b66001pmREHiYFXBQMrS","bytes":3797}
-{"ts":"2026-07-11T18:14:37.639Z","event":"memory_update_done","sessionID":"ses_0ad9cddd0ffeC0Jvd26DjLFs9v","reason":"session_idle","processedEntries":2,"newestMessageID":""}
-{"ts":"2026-07-11T18:14:37.758Z","event":"memory_inject_skipped","sessionID":"ses_0aea9e8feffegGWM37ceA4S20a","reason":"remind_every_n","remindEveryN":4,"userTurnCount":17}
-{"ts":"2026-07-11T18:14:47.430Z","event":"memory_inject_skipped","sessionID":"ses_0aea9e8feffegGWM37ceA4S20a","reason":"remind_every_n","remindEveryN":4,"userTurnCount":18}
-{"ts":"2026-07-11T18:15:14.077Z","event":"memory_update_start","sessionID":"ses_0aea9e8feffegGWM37ceA4S20a","reason":"session_idle","mode":"clean","model":"opencode/deepseek-v4-flash","deltaEntries":19}
-{"ts":"2026-07-11T18:15:14.221Z","event":"side_session_created","sessionID":"ses_0ad9bfc4fffeL9W2anwfJwZoXm"}
-{"ts":"2026-07-11T18:15:14.238Z","event":"side_session_summarize_done","sessionID":"ses_0ad9bfc4fffeL9W2anwfJwZoXm","resultChars":25463,"resultPreview":"You are a short‑term session memory processor for an OpenCode plugin.\n\nYou are NOT the coding agent. You are a clean‑roo"}
-{"ts":"2026-07-11T18:15:14.280Z","event":"memory_update_chunk_done","sessionID":"ses_0aea9e8feffegGWM37ceA4S20a","reason":"session_idle","chunkEntries":19,"processedEntries":19,"totalEntries":19,"checkpointID":"msg_f526395ef0010HyZptX2TVvpFE","bytes":10034}
-{"ts":"2026-07-11T18:15:14.280Z","event":"memory_update_done","sessionID":"ses_0aea9e8feffegGWM37ceA4S20a","reason":"session_idle","processedEntries":19,"newestMessageID":""}
-{"ts":"2026-07-11T18:15:26.765Z","event":"checkpoint_empty_id_warning","sessionID":"ses_0ad9c0ce1ffeRpG2TNRHzf1DE1","detail":"lastProcessedMessageID is empty, treating as no checkpoint. Delta will start from most recent messages."}
-{"ts":"2026-07-11T18:15:26.768Z","event":"collect_recent_messages_empty","sessionID":"ses_0ad9c0ce1ffeRpG2TNRHzf1DE1","rows":0,"sinceMessageID":"","foundCheckpoint":false}
-{"ts":"2026-07-11T18:15:26.769Z","event":"memory_update_skipped","sessionID":"ses_0ad9c0ce1ffeRpG2TNRHzf1DE1","reason":"session_idle","detail":"no_visible_recent_messages"}
-{"ts":"2026-07-11T18:16:58.517Z","event":"memory_inject_skipped","sessionID":"ses_0aea9e8feffegGWM37ceA4S20a","reason":"remind_every_n","remindEveryN":4,"userTurnCount":19}
-{"ts":"2026-07-11T18:21:15.429Z","event":"checkpoint_empty_id_warning","sessionID":"ses_0ad99f81fffeWNmW3jz6FeeyFe","detail":"lastProcessedMessageID is empty, treating as no checkpoint. Delta will start from most recent messages."}
-{"ts":"2026-07-11T18:21:15.562Z","event":"memory_update_start","sessionID":"ses_0ad99f81fffeWNmW3jz6FeeyFe","reason":"session_idle","mode":"clean","model":"opencode/deepseek-v4-flash","deltaEntries":13}
-{"ts":"2026-07-11T18:21:15.678Z","event":"side_session_created","sessionID":"ses_0ad967847ffe3tplc3B5BMKvdY"}
-{"ts":"2026-07-11T18:21:15.694Z","event":"side_session_summarize_done","sessionID":"ses_0ad967847ffe3tplc3B5BMKvdY","resultChars":13337,"resultPreview":"You are a short‑term session memory processor for an OpenCode plugin.\n\nYou are NOT the coding agent. You are a clean‑roo"}
-{"ts":"2026-07-11T18:21:15.736Z","event":"memory_update_chunk_done","sessionID":"ses_0ad99f81fffeWNmW3jz6FeeyFe","reason":"session_idle","chunkEntries":13,"processedEntries":13,"totalEntries":13,"checkpointID":"msg_f52695f4c001rMZkjRaD9thHD2","bytes":10057}
-{"ts":"2026-07-11T18:21:15.736Z","event":"memory_update_done","sessionID":"ses_0ad99f81fffeWNmW3jz6FeeyFe","reason":"session_idle","processedEntries":13,"newestMessageID":""}
-{"ts":"2026-07-11T18:21:15.844Z","event":"memory_inject_start","sessionID":"ses_0aea9e8feffegGWM37ceA4S20a","bytes":10034}
-{"ts":"2026-07-11T18:21:15.849Z","event":"memory_inject_done","sessionID":"ses_0aea9e8feffegGWM37ceA4S20a"}
-{"ts":"2026-07-11T18:29:47.385Z","event":"checkpoint_empty_id_warning","sessionID":"ses_0ad961c25ffecr3cPimc3Fi3Ya","detail":"lastProcessedMessageID is empty, treating as no checkpoint. Delta will start from most recent messages."}
-{"ts":"2026-07-11T18:29:47.547Z","event":"memory_update_start","sessionID":"ses_0ad961c25ffecr3cPimc3Fi3Ya","reason":"session_idle","mode":"clean","model":"opencode/deepseek-v4-flash","deltaEntries":15}
-{"ts":"2026-07-11T18:29:47.681Z","event":"side_session_created","sessionID":"ses_0ad8ea855ffevKuRrOTN3gFEPp"}
-{"ts":"2026-07-11T18:29:47.693Z","event":"side_session_summarize_done","sessionID":"ses_0ad8ea855ffevKuRrOTN3gFEPp","resultChars":11823,"resultPreview":"You are a short‑term session memory processor for an OpenCode plugin.\n\nYou are NOT the coding agent. You are a clean‑roo"}
-{"ts":"2026-07-11T18:29:47.729Z","event":"memory_update_chunk_done","sessionID":"ses_0ad961c25ffecr3cPimc3Fi3Ya","reason":"session_idle","chunkEntries":15,"processedEntries":15,"totalEntries":15,"checkpointID":"msg_f5271250c001C3f0tyAavDOCJ5","bytes":9160}
-{"ts":"2026-07-11T18:29:47.730Z","event":"memory_update_done","sessionID":"ses_0ad961c25ffecr3cPimc3Fi3Ya","reason":"session_idle","processedEntries":15,"newestMessageID":""}
-{"ts":"2026-07-11T18:29:47.874Z","event":"memory_inject_skipped","sessionID":"ses_0aea9e8feffegGWM37ceA4S20a","reason":"remind_every_n","remindEveryN":4,"userTurnCount":21}
-{"ts":"2026-07-11T18:44:22.872Z","event":"checkpoint_empty_id_warning","sessionID":"ses_0ad8e878dffeLkumdbS7R6S4vq","detail":"lastProcessedMessageID is empty, treating as no checkpoint. Delta will start from most recent messages."}
-{"ts":"2026-07-11T18:44:23.039Z","event":"memory_update_start","sessionID":"ses_0ad8e878dffeLkumdbS7R6S4vq","reason":"session_idle","mode":"clean","model":"opencode/deepseek-v4-flash","deltaEntries":29}
-{"ts":"2026-07-11T18:44:23.130Z","event":"side_session_created","sessionID":"ses_0ad814c7cffePx2kiMw8Z4mOzr"}
-{"ts":"2026-07-11T18:44:23.155Z","event":"side_session_summarize_done","sessionID":"ses_0ad814c7cffePx2kiMw8Z4mOzr","resultChars":9594,"resultPreview":"You are a short‑term session memory processor for an OpenCode plugin.\n\nYou are NOT the coding agent. You are a clean‑roo"}
-{"ts":"2026-07-11T18:44:23.212Z","event":"memory_inject_skipped","sessionID":"ses_0aea9e8feffegGWM37ceA4S20a","reason":"remind_every_n","remindEveryN":4,"userTurnCount":22}
-{"ts":"2026-07-11T18:44:23.748Z","event":"memory_update_chunk_done","sessionID":"ses_0ad8e878dffeLkumdbS7R6S4vq","reason":"session_idle","chunkEntries":29,"processedEntries":29,"totalEntries":29,"checkpointID":"msg_f527e8f6a001W4RVWMUNXyBZ1v","bytes":6931}
-{"ts":"2026-07-11T18:44:23.947Z","event":"memory_update_done","sessionID":"ses_0ad8e878dffeLkumdbS7R6S4vq","reason":"session_idle","processedEntries":29,"newestMessageID":""}
-{"ts":"2026-07-11T18:44:40.127Z","event":"memory_update_start","sessionID":"ses_0aea9e8feffegGWM37ceA4S20a","reason":"session_idle","mode":"clean","model":"opencode/deepseek-v4-flash","deltaEntries":4}
-{"ts":"2026-07-11T18:44:40.250Z","event":"side_session_created","sessionID":"ses_0ad8109afffeHOKLBdFzwF4A1J"}
-{"ts":"2026-07-11T18:44:40.267Z","event":"side_session_summarize_done","sessionID":"ses_0ad8109afffeHOKLBdFzwF4A1J","resultChars":15113,"resultPreview":"You are a short‑term session memory processor for an OpenCode plugin.\n\nYou are NOT the coding agent. You are a clean‑roo"}
-{"ts":"2026-07-11T18:44:41.581Z","event":"memory_update_chunk_done","sessionID":"ses_0aea9e8feffegGWM37ceA4S20a","reason":"session_idle","chunkEntries":4,"processedEntries":4,"totalEntries":4,"checkpointID":"msg_f527eaf38001hzoAT1LZKU7Gv9","bytes":10195}
-{"ts":"2026-07-11T18:44:41.581Z","event":"memory_update_done","sessionID":"ses_0aea9e8feffegGWM37ceA4S20a","reason":"session_idle","processedEntries":4,"newestMessageID":""}
-{"ts":"2026-07-11T18:46:22.475Z","event":"memory_inject_skipped","sessionID":"ses_0aea9e8feffegGWM37ceA4S20a","reason":"remind_every_n","remindEveryN":4,"userTurnCount":23}
-{"ts":"2026-07-11T18:46:35.817Z","event":"memory_inject_start","sessionID":"ses_0aea9e8feffegGWM37ceA4S20a","bytes":10195}
-{"ts":"2026-07-11T18:46:35.818Z","event":"memory_inject_done","sessionID":"ses_0aea9e8feffegGWM37ceA4S20a"}
-{"ts":"2026-07-11T18:47:04.497Z","event":"memory_inject_skipped","sessionID":"ses_0aea9e8feffegGWM37ceA4S20a","reason":"remind_every_n","remindEveryN":4,"userTurnCount":25}
-{"ts":"2026-07-11T18:47:11.902Z","event":"memory_inject_skipped","sessionID":"ses_0aea9e8feffegGWM37ceA4S20a","reason":"remind_every_n","remindEveryN":4,"userTurnCount":26}
-{"ts":"2026-07-11T18:47:24.631Z","event":"memory_update_start","sessionID":"ses_0aea9e8feffegGWM37ceA4S20a","reason":"session_idle","mode":"clean","model":"opencode/deepseek-v4-flash","deltaEntries":2}
-{"ts":"2026-07-11T18:47:24.745Z","event":"side_session_created","sessionID":"ses_0ad7e8718ffeDET7aDmjOq4TDz"}
-{"ts":"2026-07-11T18:47:24.758Z","event":"side_session_summarize_done","sessionID":"ses_0ad7e8718ffeDET7aDmjOq4TDz","resultChars":13445,"resultPreview":"You are a short‑term session memory processor for an OpenCode plugin.\n\nYou are NOT the coding agent. You are a clean‑roo"}
-{"ts":"2026-07-11T18:47:24.896Z","event":"memory_update_chunk_done","sessionID":"ses_0aea9e8feffegGWM37ceA4S20a","reason":"session_idle","chunkEntries":2,"processedEntries":2,"totalEntries":2,"checkpointID":"msg_f528142a3001WX1E8UYZTOBqAy","bytes":10053}
-{"ts":"2026-07-11T18:47:24.896Z","event":"memory_update_done","sessionID":"ses_0aea9e8feffegGWM37ceA4S20a","reason":"session_idle","processedEntries":2,"newestMessageID":""}
-{"ts":"2026-07-11T18:50:31.351Z","event":"memory_inject_skipped","sessionID":"ses_0aea9e8feffegGWM37ceA4S20a","reason":"remind_every_n","remindEveryN":4,"userTurnCount":27}
-{"ts":"2026-07-11T18:51:35.477Z","event":"checkpoint_empty_id_warning","sessionID":"ses_0ad7b75f2ffeVYEDZqRRZxhaZo","detail":"lastProcessedMessageID is empty, treating as no checkpoint. Delta will start from most recent messages."}
-{"ts":"2026-07-11T18:51:35.573Z","event":"memory_update_start","sessionID":"ses_0ad7b75f2ffeVYEDZqRRZxhaZo","reason":"session_idle","mode":"clean","model":"opencode/deepseek-v4-flash","deltaEntries":10}
-{"ts":"2026-07-11T18:51:35.672Z","event":"side_session_created","sessionID":"ses_0ad7ab2e3ffe84ObicKuSVhbql"}
-{"ts":"2026-07-11T18:51:35.684Z","event":"side_session_summarize_done","sessionID":"ses_0ad7ab2e3ffe84ObicKuSVhbql","resultChars":5867,"resultPreview":"You are a short‑term session memory processor for an OpenCode plugin.\n\nYou are NOT the coding agent. You are a clean‑roo"}
-{"ts":"2026-07-11T18:51:35.721Z","event":"memory_update_chunk_done","sessionID":"ses_0ad7b75f2ffeVYEDZqRRZxhaZo","reason":"session_idle","chunkEntries":10,"processedEntries":10,"totalEntries":10,"checkpointID":"msg_f52853499001Xi3wswmbpqjla9","bytes":3204}
-{"ts":"2026-07-11T18:51:35.721Z","event":"memory_update_done","sessionID":"ses_0ad7b75f2ffeVYEDZqRRZxhaZo","reason":"session_idle","processedEntries":10,"newestMessageID":""}
-{"ts":"2026-07-11T18:51:35.816Z","event":"memory_inject_start","sessionID":"ses_0aea9e8feffegGWM37ceA4S20a","bytes":10053}
-{"ts":"2026-07-11T18:51:35.816Z","event":"memory_inject_done","sessionID":"ses_0aea9e8feffegGWM37ceA4S20a"}
-{"ts":"2026-07-11T18:52:05.714Z","event":"memory_inject_skipped","sessionID":"ses_0aea9e8feffegGWM37ceA4S20a","reason":"remind_every_n","remindEveryN":4,"userTurnCount":29}
-{"ts":"2026-07-11T18:52:17.957Z","event":"memory_update_start","sessionID":"ses_0aea9e8feffegGWM37ceA4S20a","reason":"session_idle","mode":"clean","model":"opencode/deepseek-v4-flash","deltaEntries":2}
-{"ts":"2026-07-11T18:52:18.110Z","event":"side_session_created","sessionID":"ses_0ad7a0d3cffe96kKWWlTM0gbds"}
-{"ts":"2026-07-11T18:52:18.127Z","event":"side_session_summarize_done","sessionID":"ses_0ad7a0d3cffe96kKWWlTM0gbds","resultChars":14009,"resultPreview":"You are a short‑term session memory processor for an OpenCode plugin.\n\nYou are NOT the coding agent. You are a clean‑roo"}
-{"ts":"2026-07-11T18:52:20.992Z","event":"memory_update_chunk_done","sessionID":"ses_0aea9e8feffegGWM37ceA4S20a","reason":"session_idle","chunkEntries":2,"processedEntries":2,"totalEntries":2,"checkpointID":"msg_f5285befa001F1kopbF3yWmpoy","bytes":10028}
 {"ts":"2026-07-11T18:52:20.993Z","event":"memory_update_done","sessionID":"ses_0aea9e8feffegGWM37ceA4S20a","reason":"session_idle","processedEntries":2,"newestMessageID":""}
 {"ts":"2026-07-11T18:53:21.073Z","event":"memory_inject_skipped","sessionID":"ses_0aea9e8feffegGWM37ceA4S20a","reason":"remind_every_n","remindEveryN":4,"userTurnCount":30}
 {"ts":"2026-07-11T18:57:24.418Z","event":"checkpoint_empty_id_warning","sessionID":"ses_0ad78d488ffe7JmcKY84lRB0qy","detail":"lastProcessedMessageID is empty, treating as no checkpoint. Delta will start from most recent messages."}
@@ -314,3 +239,80 @@
 {"ts":"2026-07-11T20:27:40.162Z","event":"memory_inject_skipped","sessionID":"ses_0aea9e8feffegGWM37ceA4S20a","reason":"remind_every_n","remindEveryN":4,"userTurnCount":5}
 {"ts":"2026-07-11T20:27:53.780Z","event":"memory_inject_skipped","sessionID":"ses_0aea9e8feffegGWM37ceA4S20a","reason":"remind_every_n","remindEveryN":4,"userTurnCount":6}
 {"ts":"2026-07-11T20:28:10.660Z","event":"memory_inject_skipped","sessionID":"ses_0aea9e8feffegGWM37ceA4S20a","reason":"remind_every_n","remindEveryN":4,"userTurnCount":7}
+{"ts":"2026-07-11T21:33:19.065Z","event":"checkpoint_empty_id_warning","sessionID":"ses_0ace813b0ffe5F7cm9AXPuclDp","detail":"lastProcessedMessageID is empty, treating as no checkpoint. Delta will start from most recent messages."}
+{"ts":"2026-07-11T21:33:19.178Z","event":"memory_update_start","sessionID":"ses_0ace813b0ffe5F7cm9AXPuclDp","reason":"session_idle","mode":"clean","model":"opencode/deepseek-v4-flash","deltaEntries":9}
+{"ts":"2026-07-11T21:33:19.300Z","event":"side_session_created","sessionID":"ses_0ace6a224ffeBpUn9aHgb86a4e"}
+{"ts":"2026-07-11T21:33:19.315Z","event":"side_session_summarize_done","sessionID":"ses_0ace6a224ffeBpUn9aHgb86a4e","resultChars":9288,"resultPreview":"You are a short‑term session memory processor for an OpenCode plugin.\n\nYou are NOT the coding agent. You are a clean‑roo"}
+{"ts":"2026-07-11T21:33:19.498Z","event":"memory_update_chunk_done","sessionID":"ses_0ace813b0ffe5F7cm9AXPuclDp","reason":"session_idle","chunkEntries":9,"processedEntries":9,"totalEntries":9,"checkpointID":"msg_f531945f00013rY6E0WACCqMhd","bytes":6625}
+{"ts":"2026-07-11T21:33:19.498Z","event":"memory_update_done","sessionID":"ses_0ace813b0ffe5F7cm9AXPuclDp","reason":"session_idle","processedEntries":9,"newestMessageID":""}
+{"ts":"2026-07-11T21:33:29.209Z","event":"checkpoint_empty_id_warning","sessionID":"ses_0ace7fd1fffespiMyAf4R0CBBd","detail":"lastProcessedMessageID is empty, treating as no checkpoint. Delta will start from most recent messages."}
+{"ts":"2026-07-11T21:33:35.200Z","event":"memory_update_start","sessionID":"ses_0ace7fd1fffespiMyAf4R0CBBd","reason":"session_idle","mode":"clean","model":"opencode/deepseek-v4-flash","deltaEntries":10}
+{"ts":"2026-07-11T21:33:35.311Z","event":"side_session_created","sessionID":"ses_0ace66390ffeVxZb6Cx0jdJZUX"}
+{"ts":"2026-07-11T21:33:35.345Z","event":"side_session_summarize_done","sessionID":"ses_0ace66390ffeVxZb6Cx0jdJZUX","resultChars":7080,"resultPreview":"You are a short‑term session memory processor for an OpenCode plugin.\n\nYou are NOT the coding agent. You are a clean‑roo"}
+{"ts":"2026-07-11T21:33:35.391Z","event":"memory_inject_start","sessionID":"ses_0aea9e8feffegGWM37ceA4S20a","bytes":10060}
+{"ts":"2026-07-11T21:33:35.391Z","event":"memory_inject_done","sessionID":"ses_0aea9e8feffegGWM37ceA4S20a"}
+{"ts":"2026-07-11T21:33:36.708Z","event":"memory_update_chunk_done","sessionID":"ses_0ace7fd1fffespiMyAf4R0CBBd","reason":"session_idle","chunkEntries":10,"processedEntries":10,"totalEntries":10,"checkpointID":"msg_f53196dda001DqNkv8ToCZm5Nr","bytes":4417}
+{"ts":"2026-07-11T21:33:36.708Z","event":"memory_update_done","sessionID":"ses_0ace7fd1fffespiMyAf4R0CBBd","reason":"session_idle","processedEntries":10,"newestMessageID":""}
+{"ts":"2026-07-11T21:34:42.182Z","event":"checkpoint_empty_id_warning","sessionID":"ses_0ace5f7d7ffe9ONbpgQTSn6Wa2","detail":"lastProcessedMessageID is empty, treating as no checkpoint. Delta will start from most recent messages."}
+{"ts":"2026-07-11T21:34:42.273Z","event":"memory_update_start","sessionID":"ses_0ace5f7d7ffe9ONbpgQTSn6Wa2","reason":"session_idle","mode":"clean","model":"opencode/deepseek-v4-flash","deltaEntries":6}
+{"ts":"2026-07-11T21:34:42.376Z","event":"side_session_created","sessionID":"ses_0ace55d99ffeoBGZWbuF4qCwOc"}
+{"ts":"2026-07-11T21:34:42.395Z","event":"side_session_summarize_done","sessionID":"ses_0ace55d99ffeoBGZWbuF4qCwOc","resultChars":5039,"resultPreview":"You are a short‑term session memory processor for an OpenCode plugin.\n\nYou are NOT the coding agent. You are a clean‑roo"}
+{"ts":"2026-07-11T21:34:42.432Z","event":"memory_update_chunk_done","sessionID":"ses_0ace5f7d7ffe9ONbpgQTSn6Wa2","reason":"session_idle","chunkEntries":6,"processedEntries":6,"totalEntries":6,"checkpointID":"msg_f531a831f001KZxIuV616zf0q2","bytes":2376}
+{"ts":"2026-07-11T21:34:42.432Z","event":"memory_update_done","sessionID":"ses_0ace5f7d7ffe9ONbpgQTSn6Wa2","reason":"session_idle","processedEntries":6,"newestMessageID":""}
+{"ts":"2026-07-11T21:34:42.525Z","event":"memory_inject_skipped","sessionID":"ses_0aea9e8feffegGWM37ceA4S20a","reason":"remind_every_n","remindEveryN":4,"userTurnCount":5}
+{"ts":"2026-07-11T21:34:58.056Z","event":"memory_inject_skipped","sessionID":"ses_0aea9e8feffegGWM37ceA4S20a","reason":"remind_every_n","remindEveryN":4,"userTurnCount":6}
+{"ts":"2026-07-11T21:35:34.620Z","event":"memory_inject_skipped","sessionID":"ses_0aea9e8feffegGWM37ceA4S20a","reason":"remind_every_n","remindEveryN":4,"userTurnCount":7}
+{"ts":"2026-07-11T21:35:43.190Z","event":"memory_inject_start","sessionID":"ses_0aea9e8feffegGWM37ceA4S20a","bytes":10060}
+{"ts":"2026-07-11T21:35:43.190Z","event":"memory_inject_done","sessionID":"ses_0aea9e8feffegGWM37ceA4S20a"}
+{"ts":"2026-07-11T21:37:42.632Z","event":"plugin_loaded","model":"opencode/deepseek-v4-flash","mode":"clean"}
+{"ts":"2026-07-11T21:43:12.919Z","event":"memory_inject_skipped","sessionID":"ses_0aea9e8feffegGWM37ceA4S20a","reason":"remind_every_n","remindEveryN":4,"userTurnCount":1}
+{"ts":"2026-07-11T21:46:07.725Z","event":"memory_inject_skipped","sessionID":"ses_0aea9e8feffegGWM37ceA4S20a","reason":"remind_every_n","remindEveryN":4,"userTurnCount":2}
+{"ts":"2026-07-11T21:46:25.902Z","event":"memory_inject_skipped","sessionID":"ses_0aea9e8feffegGWM37ceA4S20a","reason":"remind_every_n","remindEveryN":4,"userTurnCount":3}
+{"ts":"2026-07-11T21:46:40.340Z","event":"memory_inject_start","sessionID":"ses_0aea9e8feffegGWM37ceA4S20a","bytes":10060}
+{"ts":"2026-07-11T21:46:40.341Z","event":"memory_inject_done","sessionID":"ses_0aea9e8feffegGWM37ceA4S20a"}
+{"ts":"2026-07-11T21:46:53.737Z","event":"memory_inject_skipped","sessionID":"ses_0aea9e8feffegGWM37ceA4S20a","reason":"remind_every_n","remindEveryN":4,"userTurnCount":5}
+{"ts":"2026-07-11T21:47:03.440Z","event":"memory_inject_skipped","sessionID":"ses_0aea9e8feffegGWM37ceA4S20a","reason":"remind_every_n","remindEveryN":4,"userTurnCount":6}
+{"ts":"2026-07-11T21:49:28.077Z","event":"plugin_loaded","model":"opencode/deepseek-v4-flash","mode":"clean"}
+{"ts":"2026-07-11T21:49:39.558Z","event":"memory_inject_skipped","sessionID":"ses_0aea9e8feffegGWM37ceA4S20a","reason":"remind_every_n","remindEveryN":4,"userTurnCount":1}
+{"ts":"2026-07-11T21:50:15.852Z","event":"memory_inject_skipped","sessionID":"ses_0aea9e8feffegGWM37ceA4S20a","reason":"remind_every_n","remindEveryN":4,"userTurnCount":2}
+{"ts":"2026-07-11T21:50:58.007Z","event":"memory_inject_skipped","sessionID":"ses_0aea9e8feffegGWM37ceA4S20a","reason":"remind_every_n","remindEveryN":4,"userTurnCount":3}
+{"ts":"2026-07-11T21:51:08.478Z","event":"memory_inject_start","sessionID":"ses_0aea9e8feffegGWM37ceA4S20a","bytes":10060}
+{"ts":"2026-07-11T21:51:08.478Z","event":"memory_inject_done","sessionID":"ses_0aea9e8feffegGWM37ceA4S20a"}
+{"ts":"2026-07-11T21:51:23.133Z","event":"memory_inject_skipped","sessionID":"ses_0aea9e8feffegGWM37ceA4S20a","reason":"remind_every_n","remindEveryN":4,"userTurnCount":5}
+{"ts":"2026-07-11T21:51:34.847Z","event":"memory_inject_skipped","sessionID":"ses_0aea9e8feffegGWM37ceA4S20a","reason":"remind_every_n","remindEveryN":4,"userTurnCount":6}
+{"ts":"2026-07-11T21:51:43.584Z","event":"memory_inject_skipped","sessionID":"ses_0aea9e8feffegGWM37ceA4S20a","reason":"remind_every_n","remindEveryN":4,"userTurnCount":7}
+{"ts":"2026-07-11T21:51:59.931Z","event":"memory_inject_start","sessionID":"ses_0aea9e8feffegGWM37ceA4S20a","bytes":10060}
+{"ts":"2026-07-11T21:51:59.934Z","event":"memory_inject_done","sessionID":"ses_0aea9e8feffegGWM37ceA4S20a"}
+{"ts":"2026-07-11T21:52:10.482Z","event":"memory_inject_skipped","sessionID":"ses_0aea9e8feffegGWM37ceA4S20a","reason":"remind_every_n","remindEveryN":4,"userTurnCount":9}
+{"ts":"2026-07-11T21:52:19.264Z","event":"memory_inject_skipped","sessionID":"ses_0aea9e8feffegGWM37ceA4S20a","reason":"remind_every_n","remindEveryN":4,"userTurnCount":10}
+{"ts":"2026-07-11T21:52:28.670Z","event":"memory_inject_skipped","sessionID":"ses_0aea9e8feffegGWM37ceA4S20a","reason":"remind_every_n","remindEveryN":4,"userTurnCount":11}
+{"ts":"2026-07-11T21:52:41.540Z","event":"memory_inject_start","sessionID":"ses_0aea9e8feffegGWM37ceA4S20a","bytes":10060}
+{"ts":"2026-07-11T21:52:41.540Z","event":"memory_inject_done","sessionID":"ses_0aea9e8feffegGWM37ceA4S20a"}
+{"ts":"2026-07-11T21:53:17.694Z","event":"checkpoint_empty_id_warning","sessionID":"ses_0acd4c1c6ffeuqynnrQWsMFKry","detail":"lastProcessedMessageID is empty, treating as no checkpoint. Delta will start from most recent messages."}
+{"ts":"2026-07-11T21:53:17.811Z","event":"memory_update_start","sessionID":"ses_0acd4c1c6ffeuqynnrQWsMFKry","reason":"session_idle","mode":"clean","model":"opencode/deepseek-v4-flash","deltaEntries":4}
+{"ts":"2026-07-11T21:53:17.900Z","event":"side_session_created","sessionID":"ses_0acd45808ffeRFSDVJtf7tPEaQ"}
+{"ts":"2026-07-11T21:53:17.932Z","event":"side_session_summarize_done","sessionID":"ses_0acd45808ffeRFSDVJtf7tPEaQ","resultChars":5254,"resultPreview":"You are a short‑term session memory processor for an OpenCode plugin.\n\nYou are NOT the coding agent. You are a clean‑roo"}
+{"ts":"2026-07-11T21:53:17.986Z","event":"memory_inject_skipped","sessionID":"ses_0aea9e8feffegGWM37ceA4S20a","reason":"remind_every_n","remindEveryN":4,"userTurnCount":13}
+{"ts":"2026-07-11T21:53:18.526Z","event":"memory_update_chunk_done","sessionID":"ses_0acd4c1c6ffeuqynnrQWsMFKry","reason":"session_idle","chunkEntries":4,"processedEntries":4,"totalEntries":4,"checkpointID":"msg_f532b86af0017abQr5mnGW5H9G","bytes":2591}
+{"ts":"2026-07-11T21:53:18.530Z","event":"memory_update_done","sessionID":"ses_0acd4c1c6ffeuqynnrQWsMFKry","reason":"session_idle","processedEntries":4,"newestMessageID":""}
+{"ts":"2026-07-11T21:53:45.285Z","event":"memory_update_start","sessionID":"ses_0aea9e8feffegGWM37ceA4S20a","reason":"session_idle","mode":"clean","model":"opencode/deepseek-v4-flash","deltaEntries":16}
+{"ts":"2026-07-11T21:53:45.473Z","event":"side_session_created","sessionID":"ses_0acd3eca7ffeSInpjZv7Tt2aP2"}
+{"ts":"2026-07-11T21:53:45.503Z","event":"side_session_summarize_done","sessionID":"ses_0acd3eca7ffeSInpjZv7Tt2aP2","resultChars":21671,"resultPreview":"You are a short‑term session memory processor for an OpenCode plugin.\n\nYou are NOT the coding agent. You are a clean‑roo"}
+{"ts":"2026-07-11T21:53:46.901Z","event":"memory_update_chunk_done","sessionID":"ses_0aea9e8feffegGWM37ceA4S20a","reason":"session_idle","chunkEntries":16,"processedEntries":16,"totalEntries":16,"checkpointID":"msg_f532ba2120019QiNej30idYZV2","bytes":10067}
+{"ts":"2026-07-11T21:53:46.901Z","event":"memory_update_done","sessionID":"ses_0aea9e8feffegGWM37ceA4S20a","reason":"session_idle","processedEntries":16,"newestMessageID":""}
+{"ts":"2026-07-11T21:54:02.382Z","event":"checkpoint_empty_id_warning","sessionID":"ses_0acd40cfeffeKIdVvVlgx2q61v","detail":"lastProcessedMessageID is empty, treating as no checkpoint. Delta will start from most recent messages."}
+{"ts":"2026-07-11T21:54:02.384Z","event":"collect_recent_messages_empty","sessionID":"ses_0acd40cfeffeKIdVvVlgx2q61v","rows":0,"sinceMessageID":"","foundCheckpoint":false}
+{"ts":"2026-07-11T21:54:02.384Z","event":"memory_update_skipped","sessionID":"ses_0acd40cfeffeKIdVvVlgx2q61v","reason":"session_idle","detail":"no_visible_recent_messages"}
+{"ts":"2026-07-11T22:04:28.620Z","event":"plugin_loaded","model":"opencode/deepseek-v4-flash","mode":"clean"}
+{"ts":"2026-07-11T22:47:41.938Z","event":"memory_inject_skipped","sessionID":"ses_0aea9e8feffegGWM37ceA4S20a","reason":"remind_every_n","remindEveryN":4,"userTurnCount":1}
+{"ts":"2026-07-11T22:48:23.703Z","event":"memory_inject_skipped","sessionID":"ses_0aea9e8feffegGWM37ceA4S20a","reason":"remind_every_n","remindEveryN":4,"userTurnCount":2}
+{"ts":"2026-07-11T22:48:33.851Z","event":"memory_inject_skipped","sessionID":"ses_0aea9e8feffegGWM37ceA4S20a","reason":"remind_every_n","remindEveryN":4,"userTurnCount":3}
+{"ts":"2026-07-11T22:48:48.066Z","event":"memory_inject_start","sessionID":"ses_0aea9e8feffegGWM37ceA4S20a","bytes":10067}
+{"ts":"2026-07-11T22:48:48.066Z","event":"memory_inject_done","sessionID":"ses_0aea9e8feffegGWM37ceA4S20a"}
+{"ts":"2026-07-11T22:49:06.537Z","event":"memory_inject_skipped","sessionID":"ses_0aea9e8feffegGWM37ceA4S20a","reason":"remind_every_n","remindEveryN":4,"userTurnCount":5}
+{"ts":"2026-07-11T22:49:19.755Z","event":"memory_inject_skipped","sessionID":"ses_0aea9e8feffegGWM37ceA4S20a","reason":"remind_every_n","remindEveryN":4,"userTurnCount":6}
+{"ts":"2026-07-11T22:49:31.722Z","event":"memory_inject_skipped","sessionID":"ses_0aea9e8feffegGWM37ceA4S20a","reason":"remind_every_n","remindEveryN":4,"userTurnCount":7}
+{"ts":"2026-07-11T22:49:40.214Z","event":"memory_inject_start","sessionID":"ses_0aea9e8feffegGWM37ceA4S20a","bytes":10067}
+{"ts":"2026-07-11T22:49:40.214Z","event":"memory_inject_done","sessionID":"ses_0aea9e8feffegGWM37ceA4S20a"}
+{"ts":"2026-07-11T22:49:48.272Z","event":"memory_inject_skipped","sessionID":"ses_0aea9e8feffegGWM37ceA4S20a","reason":"remind_every_n","remindEveryN":4,"userTurnCount":9}
+{"ts":"2026-07-11T22:50:06.278Z","event":"memory_inject_skipped","sessionID":"ses_0aea9e8feffegGWM37ceA4S20a","reason":"remind_every_n","remindEveryN":4,"userTurnCount":10}

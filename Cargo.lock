@@ -393,6 +393,36 @@ dependencies = [
 ]
 
 [[package]]
+name = "loco-cli"
+version = "0.0.0"
+dependencies = [
+ "bumpalo",
+ "clap",
+ "colored",
+ "dialoguer",
+ "loco-core",
+ "tempfile",
+ "toml_edit",
+]
+
+[[package]]
+name = "loco-core"
+version = "0.0.0"
+dependencies = [
+ "ariadne",
+ "bumpalo",
+ "chumsky",
+ "either",
+ "lasso",
+ "logos",
+ "serde",
+ "slotmap",
+ "smolvec",
+ "toml",
+ "walkdir",
+]
+
+[[package]]
 name = "logos"
 version = "0.16.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -497,36 +527,6 @@ name = "r-efi"
 version = "6.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8dcc9c7d52a811697d2151c701e0d08956f92b0e24136cf4cf27b57a6a0d9bf"
-
-[[package]]
-name = "rail-cli"
-version = "0.0.0"
-dependencies = [
- "bumpalo",
- "clap",
- "colored",
- "dialoguer",
- "rail-core",
- "tempfile",
- "toml_edit",
-]
-
-[[package]]
-name = "rail-core"
-version = "0.0.0"
-dependencies = [
- "ariadne",
- "bumpalo",
- "chumsky",
- "either",
- "lasso",
- "logos",
- "serde",
- "slotmap",
- "smolvec",
- "toml",
- "walkdir",
-]
 
 [[package]]
 name = "redox_syscall"

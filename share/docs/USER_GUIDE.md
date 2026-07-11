@@ -6,17 +6,17 @@
 git clone https://github.com/pontes/rail
 cd rail
 cargo build --release
-./target/release/rail-cli --help
+./target/release/loco-cli --help
 ```
 
-Requires Rust nightly. The binary is named `rail-cli`.
+Requires Rust nightly. The binary is named `loco-cli`.
 
 ## Commands
 
 ### `init` — Create a new project
 
 ```bash
-rail-cli init [project-dir]
+loco-cli init [project-dir]
 ```
 
 Interactive prompts for project name, description, and author. Creates:
@@ -31,14 +31,14 @@ Interactive prompts for project name, description, and author. Creates:
 Optionally initializes a git repository.
 
 ```bash
-rail-cli init my-layout       # Create new project in my-layout/
-rail-cli init --force .       # Overwrite existing project in current dir
+loco-cli init my-layout       # Create new project in my-layout/
+loco-cli init --force .       # Overwrite existing project in current dir
 ```
 
 ### `check` — Validate a project
 
 ```bash
-rail-cli check [--manifest-path <path>]
+loco-cli check [--manifest-path <path>]
 ```
 
 Parses and type-checks the project without generating output. Reports errors with source spans and notes.
@@ -51,14 +51,14 @@ The check command:
 5. Prints a summary (procedure count, device allocations)
 
 ```bash
-rail-cli check                              # Check current directory
-rail-cli check --manifest-path my-layout    # Check specific project
+loco-cli check                              # Check current directory
+loco-cli check --manifest-path my-layout    # Check specific project
 ```
 
 ### `build` — Compile to EXRAIL
 
 ```bash
-rail-cli build [--manifest-path <path>] [--output-dir <path>]
+loco-cli build [--manifest-path <path>] [--output-dir <path>]
 ```
 
 Runs the full compilation pipeline and generates output files.
@@ -81,25 +81,25 @@ Runs the full compilation pipeline and generates output files.
 | `build/wiring_report.txt` | VPIN assignment table showing which board/pin maps to which device |
 
 ```bash
-rail-cli build                              # Build current dir, output to build/
-rail-cli build --manifest-path my-layout    # Build specific project
-rail-cli build --output-dir out             # Custom output directory
+loco-cli build                              # Build current dir, output to build/
+loco-cli build --manifest-path my-layout    # Build specific project
+loco-cli build --output-dir out             # Custom output directory
 ```
 
 ### `config` — Manage hardware configuration
 
 ```bash
-rail-cli config list
-rail-cli config board add
-rail-cli config instance add
+loco-cli config list
+loco-cli config board add
+loco-cli config instance add
 ```
 
 Interactive subcommands for managing `hardware.toml`.
 
 ```bash
-rail-cli config list              # Show current board types and instances
-rail-cli config board add         # Add a new board type definition
-rail-cli config instance add      # Add a board instance
+loco-cli config list              # Show current board types and instances
+loco-cli config board add         # Add a new board type definition
+loco-cli config instance add      # Add a board instance
 ```
 
 ## Project File Format
@@ -162,7 +162,7 @@ See [RAIL_SYNTAX.md](RAIL_SYNTAX.md) for the complete language reference.
 
 | Symptom | Likely Cause |
 |---------|-------------|
-| `no main.rail found` | Wrong directory — run from a project initialized with `rail-cli init` |
+| `no main.rail found` | Wrong directory — run from a project initialized with `loco-cli init` |
 | `type error: expected type ..., found ...` | Type mismatch in your Rail source — check the reported source span |
 | `lowering error:` | An expression cannot be represented in EXRAIL — check device definitions |
 | `Error in hardware.toml` | Malformed TOML or invalid hardware configuration |

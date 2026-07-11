@@ -1,4 +1,4 @@
-# Rail DSL Compiler
+# Loco DSL Compiler
 
 [![CI](https://github.com/pontes/rail/actions/workflows/ci.yml/badge.svg)](https://github.com/pontes/rail/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-MIT%2FApache--2.0-blue.svg)](LICENSE-MIT)
@@ -11,14 +11,14 @@ Rail lets you describe layout behavior — turnouts, signals, sensors, and autom
 
 ```bash
 # Create a new project
-cargo run --bin rail-cli -- init my-project
+cargo run --bin loco-cli -- init my-project
 cd my-project
 
 # Check for errors
-cargo run --bin rail-cli -- check
+cargo run --bin loco-cli -- check
 
 # Build to generate EXRAIL output
-cargo run --bin rail-cli -- build
+cargo run --bin loco-cli -- build
 ```
 
 ## Installation
@@ -29,7 +29,7 @@ Build from source:
 git clone https://github.com/pontes/rail
 cd rail
 cargo build --release
-./target/release/rail-cli --help
+./target/release/loco-cli --help
 ```
 
 Requires Rust nightly. See [CONTRIBUTING.md](share/CONTRIBUTING.md) for build instructions.
@@ -39,7 +39,7 @@ Requires Rust nightly. See [CONTRIBUTING.md](share/CONTRIBUTING.md) for build in
 ```
 rail/
 ├── Cargo.toml              # Workspace root
-├── rail-core/              # Compiler library
+├── loco-core/              # Compiler library
 │   └── src/
 │       ├── compile.rs      # Top-level RecodeSession API
 │       ├── parser/         # Lexer, AST, combinator parser, pretty printer
@@ -50,7 +50,7 @@ rail/
 │       ├── shared/         # Diagnostics, string interner
 │       ├── stdlib/         # Embedded prelude and built-in device types
 │       └── error.rs        # CompileError, LowerError
-├── rail-cli/              # CLI binary (init, check, build, config)
+├── loco-cli/              # CLI binary (init, check, build, config)
 │   └── src/
 │       ├── main.rs
 │       └── commands/      # init, check, build, config

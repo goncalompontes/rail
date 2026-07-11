@@ -694,10 +694,7 @@ mod tests {
         assert!(matches!(errors[0].kind, CompileErrorKind::UnaryOpType { op: UnaryOp::Not, .. }));
     }
 
-    /// Note: `if` expressions in proc bodies require parser support (F-01).
-    /// Once the parser supports `if`, un-ignore these tests.
     #[test]
-    #[ignore = "parser does not support `if` in proc bodies yet (F-01)"]
     fn if_cond_not_bool() {
         let errors = check_source("proc f() -> Int { if 1 { 42 } else { 0 } }");
         assert_eq!(errors.len(), 1, "expected 1 error, got: {errors:#?}");
@@ -705,7 +702,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "parser does not support `if` in proc bodies yet (F-01)"]
     fn if_branch_type_mismatch() {
         let errors = check_source("proc f() -> Int { if true { 1 } else { true } }");
         assert_eq!(errors.len(), 1, "expected 1 error, got: {errors:#?}");

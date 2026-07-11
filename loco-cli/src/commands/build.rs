@@ -4,8 +4,8 @@ use std::process;
 
 use bumpalo::Bump;
 
-use rail_core::compile::{PipelineError, Session};
-use rail_core::codegen::hw::config::HardwareConfig;
+use loco_core::compile::{PipelineError, Session};
+use loco_core::codegen::hw::config::HardwareConfig;
 
 pub fn run(project_dir: &str, output_dir: &str) {
     let project_dir = Path::new(project_dir);

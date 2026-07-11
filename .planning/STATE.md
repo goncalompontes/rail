@@ -119,6 +119,7 @@
 - **next_action:** "Run /fd-execute to begin Wave 1: Lexer error type"
 
 ## Session History
+- 2026-07-11T21:53:04.680Z — ultrawork completed: COMPLETED — if/else expression support
 - 2026-07-11T18:14:44.270Z — ultrawork completed: COMPLETED — MVP gaps + doc cleanup + recode restructure
 - 2026-07-11T17:45:18.527Z — ultrawork started: MVP gaps + doc organization + recode restructure
 - 2026-07-11T17:37:36.373Z — Phase 24 marked done via /fd-done
@@ -346,7 +347,7 @@ design_override_reason: "CLI tool — no UI design needed"
 - **steps_pending:** [discuss, plan, execute, verify, manual_pass]
 plan_file: /home/pontes/rail/.planning/phases/phase-24/PLAN.md
 status: complete
-last_action: "ultrawork completed: COMPLETED — MVP gaps + doc cleanup + recode restructure"
+last_action: "ultrawork completed: COMPLETED — if/else expression support"
 next_action: "run /fd-done to close the phase"
 plan_confirmed: true
 completed_at: 2026-07-08T13:46:00Z

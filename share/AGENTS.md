@@ -46,9 +46,9 @@ npx harness-memory dream:run       — run dream consolidation
 
 - `cargo build` — Build all crates
 - `cargo test` — Run all tests
-- `cargo build -p rail-core` — Build core only
+- `cargo build -p loco-core` — Build core only
 - `cargo build -p railc` — Build CLI only
-- `cargo test -p rail-core` — Test core only
+- `cargo test -p loco-core` — Test core only
 
 ## Rust Codebase Tools
 

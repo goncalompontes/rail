@@ -23,10 +23,10 @@ fn project_dir() -> tempfile::TempDir {
 fn test_check_success() {
     let dir = project_dir();
 
-    let output = Command::new(env!("CARGO_BIN_EXE_rail-cli"))
+    let output = Command::new(env!("CARGO_BIN_EXE_loco-cli"))
         .args(["check", "--manifest-path", dir.path().to_str().unwrap()])
         .output()
-        .expect("failed to run rail-cli check");
+        .expect("failed to run loco-cli check");
 
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -47,7 +47,7 @@ fn test_build_success() {
     let out_dir = dir.path().join("out");
     std::fs::create_dir(&out_dir).expect("failed to create out dir");
 
-    let output = Command::new(env!("CARGO_BIN_EXE_rail-cli"))
+    let output = Command::new(env!("CARGO_BIN_EXE_loco-cli"))
         .args([
             "build",
             "--manifest-path",
@@ -56,7 +56,7 @@ fn test_build_success() {
             out_dir.to_str().unwrap(),
         ])
         .output()
-        .expect("failed to run rail-cli build");
+        .expect("failed to run loco-cli build");
 
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -89,10 +89,10 @@ fn test_build_success() {
 fn test_build_no_main_rail() {
     let dir = tempfile::tempdir().expect("failed to create temp dir");
 
-    let output = Command::new(env!("CARGO_BIN_EXE_rail-cli"))
+    let output = Command::new(env!("CARGO_BIN_EXE_loco-cli"))
         .args(["build", "--manifest-path", dir.path().to_str().unwrap()])
         .output()
-        .expect("failed to run rail-cli build");
+        .expect("failed to run loco-cli build");
 
     assert!(
         !output.status.success(),
@@ -104,10 +104,10 @@ fn test_build_no_main_rail() {
 fn test_check_no_main_rail() {
     let dir = tempfile::tempdir().expect("failed to create temp dir");
 
-    let output = Command::new(env!("CARGO_BIN_EXE_rail-cli"))
+    let output = Command::new(env!("CARGO_BIN_EXE_loco-cli"))
         .args(["check", "--manifest-path", dir.path().to_str().unwrap()])
         .output()
-        .expect("failed to run rail-cli check");
+        .expect("failed to run loco-cli check");
 
     assert!(
         !output.status.success(),
@@ -130,7 +130,7 @@ fn test_build_no_hardware_config() {
     let out_dir = dir.path().join("out");
     std::fs::create_dir(&out_dir).expect("failed to create out dir");
 
-    let output = Command::new(env!("CARGO_BIN_EXE_rail-cli"))
+    let output = Command::new(env!("CARGO_BIN_EXE_loco-cli"))
         .args([
             "build",
             "--manifest-path",
@@ -139,7 +139,7 @@ fn test_build_no_hardware_config() {
             out_dir.to_str().unwrap(),
         ])
         .output()
-        .expect("failed to run rail-cli build");
+        .expect("failed to run loco-cli build");
 
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);

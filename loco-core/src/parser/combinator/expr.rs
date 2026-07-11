@@ -143,6 +143,17 @@ where
         },
     );
 
+    let if_expr = just(Token::If)
+        .ignore_then(expr_parser.clone())
+        .then(expr_parser.clone())
+        .then(just(Token::Else).ignore_then(expr_parser.clone()).or_not())
+        .map_with(
+            |((cond, then_expr), else_expr), e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
+                let id = e.state().next_id();
+                ExprKind::if_expr(e.state().arena, e.span(), cond, then_expr, else_expr, id)
+            },
+        );
+
     let block = block_parser(expr_parser).map_with(|b, e| {
         let id = e.state().next_id();
         ExprKind::block_expr(e.state().arena, e.span(), b, id)
@@ -150,6 +161,7 @@ where
 
     literal_parser()
         .or(path_expr_parser())
+        .or(if_expr)
         .or(group)
         .or(block)
         .boxed()

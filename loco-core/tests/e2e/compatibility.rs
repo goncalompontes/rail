@@ -9,7 +9,7 @@
 //! enabled: `cargo test --features e2e-compat -p rail-core`
 
 use bumpalo::Bump;
-use rail_core::semantic::session::Session;
+use loco_core::semantic::session::Session;
 
 /// Run a single compatibility test: write source to a temp dir, attempt
 /// compilation, print a structured result line, and never panic.
@@ -40,9 +40,9 @@ fn run_compat_test(source: &str, test_name: &str) {
         Err(e) => {
             // Determine the error category from the variant name.
             let category = match &e {
-                rail_core::semantic::session::CompileError::Resolution(_) => "ResolutionError",
-                rail_core::semantic::session::CompileError::TypeCheck(_) => "TypeError",
-                rail_core::semantic::session::CompileError::Lower(_) => "LowerError",
+                loco_core::semantic::session::CompileError::Resolution(_) => "ResolutionError",
+                loco_core::semantic::session::CompileError::TypeCheck(_) => "TypeError",
+                loco_core::semantic::session::CompileError::Lower(_) => "LowerError",
             };
             eprintln!("COMPAT ERROR ({test_name}): {category}");
             for line in format!("{e}").lines() {

@@ -1,12 +1,12 @@
 [package]
-name = "rail-cli"
+name = "loco-cli"
 version.workspace = true
 description = "Rail DSL compiler CLI (recode pipeline)"
 license.workspace = true
 edition.workspace = true
 
 [dependencies]
-rail-core = { path = "../rail-core" }
+loco-core = { path = "../loco-core" }
 clap = { version = "4", features = ["derive"] }
 dialoguer = "0.11"
 toml_edit = "0.22"

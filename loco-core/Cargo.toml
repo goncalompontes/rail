@@ -1,5 +1,5 @@
 [package]
-name = "rail-core"
+name = "loco-core"
 version.workspace = true
 description = "Rail DSL compiler core — lexer, parser, type checker, HIR, MIR, and optimization passes"
 license.workspace = true

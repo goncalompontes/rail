@@ -76,6 +76,18 @@ impl<'a> LowerCtx<'a> {
             }
             HirExprKind::Const(_) => vec![], // no-op in statement position
             HirExprKind::Block(block) => self.lower_block(block).stmts,
+            // `if` in expression position: const-fold already handles
+            // compile-time-known conditions. Runtime if/else is
+            // statement-level in EXRAIL and not yet supported here.
+            HirExprKind::If { .. } => {
+                self.errors.push(LowerError::new(
+                    LowerErrorKind::NotYetSupported,
+                    expr.span,
+                ).with_note(
+                    "if/else conditions must be compile-time constant for EXRAIL codegen",
+                ));
+                vec![]
+            }
             _ => {
                 self.errors.push(LowerError::new(
                     LowerErrorKind::UnlowerableExpression,

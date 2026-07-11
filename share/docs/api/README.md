@@ -1,4 +1,4 @@
-# rail-core API Reference
+# loco-core API Reference
 
 ## Top-Level Entry Point
 

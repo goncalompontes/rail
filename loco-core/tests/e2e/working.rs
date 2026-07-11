@@ -4,8 +4,8 @@
 //! resolve, type-check, lower, and codegen.
 
 use crate::helpers::{assert_exrail_contains, compile_rail};
-use rail_core::codegen::exrail::ir::Inst;
-use rail_core::codegen::exrail::{LocoId, SignalId, SpeedValue, TurnoutId, VPin};
+use loco_core::codegen::exrail::ir::Inst;
+use loco_core::codegen::exrail::{LocoId, SignalId, SpeedValue, TurnoutId, VPin};
 
 /// Compile a minimal Rail program with `throw` and `close` intrinsics
 /// and verify it produces at least one EXRAIL sequence.
