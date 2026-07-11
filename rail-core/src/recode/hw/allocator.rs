@@ -6,9 +6,12 @@
 
 use std::collections::HashSet;
 
+use chumsky::span::SimpleSpan;
+
 use super::config::{
     AddressRange, BoardInstance, BoardType, HardwareConfig, PinCapabilities, PinKind,
 };
+use crate::recode::ty::DeviceKind;
 
 impl super::config::AddressRange {
     /// Return all addresses in this range, skipping any in `excluded`.
@@ -38,6 +41,34 @@ pub struct AllocationResult {
     pub boards: Vec<AllocatedBoard>,
     pub errors: Vec<String>,
     pub next_free_vpin: u16,
+}
+
+/// A single pin allocation: which board, which pin, the assigned VPIN, and the device kind.
+#[derive(Debug, Clone)]
+pub struct PinAllocation {
+    /// Index into the allocated boards list.
+    pub board_index: usize,
+    /// The pin number within the board.
+    pub pin: u8,
+    /// The assigned VPIN.
+    pub vpin: u16,
+    /// The kind of device this pin is allocated to.
+    pub device: DeviceKind,
+    /// Path to the device in the source (e.g. qualified name segments).
+    pub path: Vec<String>,
+    /// Span of the device MakeComposite in the source.
+    pub span: SimpleSpan,
+}
+
+/// Higher-level result of the HW allocation pass, including per-pin allocations.
+#[derive(Debug, Clone)]
+pub struct AllocateResult {
+    /// Allocated board instances.
+    pub boards: Vec<AllocatedBoard>,
+    /// Per-pin allocation details.
+    pub pins: Vec<PinAllocation>,
+    /// Errors encountered during allocation.
+    pub errors: Vec<String>,
 }
 
 /// Allocate all board instances from the config.

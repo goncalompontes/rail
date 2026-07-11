@@ -22,6 +22,7 @@ pub type TcResult<T> = Result<T, ()>;
 
 // ── TcSnapshot ───────────────────────────────────────────
 
+#[derive(Debug)]
 pub struct TcSnapshot {
     pub nodes: HashMap<NodeId, Ty>,
     pub resolved: HashMap<NodeId, ResolvedKind>,
@@ -29,12 +30,12 @@ pub struct TcSnapshot {
 
 // ── TypeChecker ──────────────────────────────────────────
 
-pub struct TypeChecker<'prog> {
-    env: &'prog mut Env<'prog>,
+pub struct TypeChecker<'env, 'prog> {
+    env: &'env mut Env<'prog>,
 }
 
-impl<'prog> TypeChecker<'prog> {
-    pub fn new(env: &'prog mut Env<'prog>) -> Self {
+impl<'env, 'prog> TypeChecker<'env, 'prog> {
+    pub fn new(env: &'env mut Env<'prog>) -> Self {
         Self { env }
     }
 

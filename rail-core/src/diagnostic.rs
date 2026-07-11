@@ -19,6 +19,7 @@ use crate::semantic::type_check::TypeError;
 /// an ariadne `Report`. The span is stored as `Range<usize>` (byte-offset
 /// start and end) which is compatible with both chumsky (extracted from
 /// [`SimpleSpan`]) and ariadne (consumed directly by [`ariadne::Label`]).
+#[derive(Debug)]
 pub struct Diagnostic {
     pub span: Range<usize>,
     pub message: String,

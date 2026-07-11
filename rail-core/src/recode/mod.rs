@@ -1,3 +1,4 @@
+pub mod compile;
 //pub mod const_fold;
 pub mod ctx;
 pub mod env;
