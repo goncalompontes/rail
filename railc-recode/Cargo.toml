@@ -1,0 +1,17 @@
+[package]
+name = "railc-recode"
+version.workspace = true
+description = "Rail DSL compiler CLI (recode pipeline)"
+license.workspace = true
+edition.workspace = true
+
+[dependencies]
+rail-core = { path = "../rail-core" }
+clap = { version = "4", features = ["derive"] }
+dialoguer = "0.11"
+toml_edit = "0.22"
+colored = "2"
+bumpalo = "3"
+
+[dev-dependencies]
+tempfile = "3"

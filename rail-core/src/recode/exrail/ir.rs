@@ -7,6 +7,8 @@
 //! All constrained values use the newtype wrappers from `types.rs` which
 //! enforce their documented EXRAIL ranges at construction time.
 
+use std::io::Write;
+
 use super::types::*;
 
 // ── Top-level program ─────────────────────────────────────
@@ -480,4 +482,44 @@ pub enum EventTrigger {
     OnAccOn { event_id: u64 },
     OnAccOff { event_id: u64 },
     OnOverload { track_id: u64 },
+}
+
+// ── Minimal renderer ────────────────────────────────────────
+// Renders HAL declarations properly; other items use Debug format
+// as comments. A full EXRAIL renderer belongs in a dedicated module.
+
+
+// ── Minimal renderer ────────────────────────────────────────
+
+impl ExrailProgram {
+    /// Render this EXRAIL program to a C++ header file at `path`.
+    pub fn write_to_file(&self, path: impl AsRef<std::path::Path>) -> std::io::Result<()> {
+        let mut file = std::fs::File::create(path.as_ref())?;
+        writeln!(file, "#ifndef myAutomation_h")?;
+        writeln!(file, "#define myAutomation_h")?;
+        writeln!(file, "#include \"EXRAIL2.h\"")?;
+        writeln!(file)?;
+
+        for item in &self.items {
+            match item {
+                ExrailItem::HalIgnoreDefaults => {
+                    writeln!(file, "HAL_IGNORE_DEFAULTS")?;
+                }
+                ExrailItem::Hal(hal) => {
+                    writeln!(
+                        file,
+                        "HAL({}, 0x{:02X}, {}, {})",
+                        hal.device_type, hal.address, hal.pin_count, hal.board_number
+                    )?;
+                }
+                item => {
+                    writeln!(file, "// {:?}", item)?;
+                }
+            }
+        }
+
+        writeln!(file)?;
+        writeln!(file, "#endif")?;
+        Ok(())
+    }
 }
