@@ -65,3 +65,20 @@ Verification: PASS — 507 tests pass (483 unit + 21 e2e + 3 smoke), 0 failures,
 
 ### Remaining
 - F-12: Add comprehensive type checker tests (in progress)
+
+## Iteration 1
+
+Status: verification_pending
+Steps completed:
+1. Wave 1A: Deleted 6 temp root files (session dumps, duplicate STATE.md, script)
+2. Wave 1B: Consolidated docs — moved research/ and proposals/ content into docs/
+3. Wave 1C: Archived early planning phases (1-14) to .planning/archive/
+4. Wave 2A: Created core/ module (id.rs, id_vec.rs, id_map.rs)
+5. Wave 2B: Created ir/ module (program.rs, value.rs, ty.rs)
+6. Wave 2C: Created check/ module (8 files: builder/ctx/module_tree/namespace/resolve/rib/store/typechecker)
+7. Wave 2D: Updated all imports across 20+ source files
+8. Wave 2E: Deleted 11 old flat files
+9. Wave 2F: Build + all 513 tests pass
+10. Wave 3: Created docs/GAP_REGISTER.md with 11 prioritized gaps
+
+Verification: PENDING

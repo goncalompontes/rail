@@ -5,7 +5,7 @@ use std::process;
 use bumpalo::Bump;
 
 use rail_core::recode::compile::{RecodeError, RecodeSession};
-use rail_core::recode::hw::config::HardwareConfig;
+use rail_core::recode::codegen::hw::config::HardwareConfig;
 
 pub fn run(project_dir: &str) {
     let project_dir = Path::new(project_dir);

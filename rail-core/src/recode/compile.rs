@@ -12,14 +12,15 @@ use std::path::Path;
 use bumpalo::Bump;
 
 use crate::diagnostic::Diagnostic;
-use crate::recode::env::Env;
+use crate::recode::codegen::hw::allocator::AllocateResult;
+use crate::recode::codegen::hw::config::HardwareConfig;
+use crate::recode::codegen::ir::ExrailProgram;
 use crate::recode::error::{CompileError, LowerError};
-use crate::recode::exrail::ir::ExrailProgram;
-use crate::recode::hir::{HirBuilder, HirProgram};
-use crate::recode::hw::allocator::{AllocateResult, AllocationResult};
-use crate::recode::hw::config::HardwareConfig;
-use crate::recode::optimizer::Optimizer;
-use crate::recode::typechecker::{TcSnapshot, TypeChecker};
+use crate::recode::optimizer::driver::Optimizer;
+use crate::recode::semantic::check::builder::HirBuilder;
+use crate::recode::semantic::check::typechecker::{TcSnapshot, TypeChecker};
+use crate::recode::semantic::env::Env;
+use crate::recode::semantic::ir::program::HirProgram;
 
 // ---------------------------------------------------------------------------
 // Task 1.1 — RecodeOutput
@@ -182,7 +183,7 @@ impl RecodeSession {
         // Board-level allocation produces the `AllocationResult` needed
         // by EXRAIL lowering (maps device kinds to board pin ranges).
         // Returns an empty result if no hardware config is needed.
-        let board_allocation = crate::recode::hw::allocator::allocate(hw_config);
+        let board_allocation = crate::recode::codegen::hw::allocator::allocate(hw_config);
         // Allocation per-pin data: populated by the HW allocation pass
         // (passes::allocate) which walks init bodies and replaces device
         // field values with concrete VPINs. The pass is not yet wired —
@@ -223,7 +224,7 @@ impl RecodeSession {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::recode::hw::config::HardwareConfig;
+    use crate::recode::codegen::hw::config::HardwareConfig;
 
     /// Create a minimal `HardwareConfig` with no boards for testing.
     fn empty_hw_config() -> HardwareConfig {
@@ -244,7 +245,7 @@ mod tests {
     #[test]
     fn compile_empty_dir_fails_with_diagnostics() {
         // Compiling a non-existent directory should produce Diagnostics errors.
-        let mut session = RecodeSession::new();
+        let session = RecodeSession::new();
         let bad_path = Path::new("/nonexistent/rail/project");
         let arena = Bump::new();
         let hw_config = empty_hw_config();
@@ -291,8 +292,8 @@ mod tests {
         // Diagnostic doesn't implement Debug, so use CompileErrors variant.
         let err = RecodeError::CompileErrors(vec![CompileError::new(
             crate::recode::error::CompileErrorKind::TypeMismatch {
-                expected: crate::recode::ty::Ty::Int,
-                found: crate::recode::ty::Ty::Bool,
+                expected: crate::recode::semantic::ir::ty::Ty::Int,
+                found: crate::recode::semantic::ir::ty::Ty::Bool,
             },
             (0..0).into(),
         )]);

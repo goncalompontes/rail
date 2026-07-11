@@ -3,8 +3,8 @@ use chumsky::span::SimpleSpan;
 use lasso::Spur;
 
 use crate::ast::{BinaryOp, UnaryOp};
-use crate::recode::id_vec::Id;
-use crate::recode::ty::{BindDef, CompDef, DeviceMethod, ProcDef, Ty};
+use crate::recode::core::id::Id;
+use crate::recode::semantic::ir::ty::{BindDef, CompDef, DeviceMethod, ProcDef, Ty};
 
 // ── LowerError ──────────────────────────────────────────
 
