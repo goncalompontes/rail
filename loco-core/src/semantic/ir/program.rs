@@ -225,7 +225,7 @@ impl IdVec<HirExpr> {
                     for stmt in stmts {
                         match stmt {
                             HirStmt::Expr(id) => v(slf, *id),
-                            HirStmt::Block(b) => foreach(&b.stmts, slf, v),
+                            HirStmt::Block(b) => foreach(&b.stmts, &b.exprs, v),
                             HirStmt::Binding { value, .. } => v(slf, *value),
                             HirStmt::Launch { call } => v(slf, *call),
                             HirStmt::Fork { call } => v(slf, *call),
@@ -236,7 +236,7 @@ impl IdVec<HirExpr> {
                         }
                     }
                 }
-                foreach(&hir_block.stmts, self, &mut visit);
+                foreach(&hir_block.stmts, &hir_block.exprs, &mut visit);
             }
             _ => {}
         }

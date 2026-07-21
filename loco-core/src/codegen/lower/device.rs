@@ -47,6 +47,7 @@ impl<'a> LowerCtx<'a> {
                         }
                     };
                     self.turnout_map.insert(*def, id);
+                    self.bind_turnout_map.insert(bind_id, id);
                     ExrailItem::Definition(ExrailDefinition::PinTurnout {
                         id, vpin, description: None })
                 }
@@ -64,6 +65,7 @@ impl<'a> LowerCtx<'a> {
                         }
                     };
                     self.turnout_map.insert(*def, id);
+                    self.bind_turnout_map.insert(bind_id, id);
                     ExrailItem::Definition(ExrailDefinition::Turnout {
                         id, addr, subaddr, description: None })
                 }
@@ -83,6 +85,7 @@ impl<'a> LowerCtx<'a> {
                         }
                     };
                     self.turnout_map.insert(*def, id);
+                    self.bind_turnout_map.insert(bind_id, id);
                     ExrailItem::Definition(ExrailDefinition::ServoTurnout {
                         id, vpin, active, inactive, profile, description: None })
                 }
@@ -98,6 +101,7 @@ impl<'a> LowerCtx<'a> {
                         }
                     };
                     self.turnout_map.insert(*def, id);
+                    self.bind_turnout_map.insert(bind_id, id);
                     ExrailItem::Definition(ExrailDefinition::VirtualTurnout {
                         id, description: None })
                 }
@@ -114,6 +118,7 @@ impl<'a> LowerCtx<'a> {
                         }
                     };
                     self.turnout_map.insert(*def, id);
+                    self.bind_turnout_map.insert(bind_id, id);
                     ExrailItem::Definition(ExrailDefinition::PinTurnout {
                         id, vpin, description: None })
                 }
@@ -131,6 +136,7 @@ impl<'a> LowerCtx<'a> {
                         }
                     };
                     self.signal_map.insert(*def, id);
+                    self.bind_signal_map.insert(bind_id, id);
                     ExrailItem::Definition(ExrailDefinition::DccSignal {
                         id, addr, subaddr })
                 }
@@ -150,6 +156,7 @@ impl<'a> LowerCtx<'a> {
                         }
                     };
                     self.signal_map.insert(*def, id);
+                    self.bind_signal_map.insert(bind_id, id);
                     ExrailItem::Definition(ExrailDefinition::ServoSignal {
                         id, vpin, red, amber, green })
                 }
@@ -166,6 +173,7 @@ impl<'a> LowerCtx<'a> {
                         }
                     };
                     self.signal_map.insert(*def, id);
+                    self.bind_signal_map.insert(bind_id, id);
                     ExrailItem::Definition(ExrailDefinition::Signal {
                         id,
                         kind: SignalKind::Standard,
@@ -185,6 +193,7 @@ impl<'a> LowerCtx<'a> {
                         }
                     };
                     self.sensor_map.insert(*def, id);
+                    self.bind_sensor_map.insert(bind_id, id);
                     ExrailItem::Definition(ExrailDefinition::Sensor { id, vpin })
                 }
                 DeviceKind::Loco => {
@@ -221,6 +230,7 @@ impl<'a> LowerCtx<'a> {
                         _ => Some(format!("loco_{}", id.get())),
                     };
                     self.loco_map.insert(*def, id);
+                    self.bind_loco_map.insert(bind_id, id);
                     ExrailItem::Definition(ExrailDefinition::Roster {
                         id,
                         address: addr_val as u64,

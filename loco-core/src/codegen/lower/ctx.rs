@@ -10,7 +10,7 @@ use crate::core::id_vec::IdVec;
 use crate::error::{LowerError, LowerErrorKind};
 use crate::semantic::ir::program::{HirExpr, HirExprKind};
 use crate::semantic::ir::program::HirProgram;
-use crate::semantic::ir::ty::{DeviceDef, ProcDef};
+use crate::semantic::ir::ty::{BindDef, DeviceDef, ProcDef};
 use crate::semantic::ir::value::Value;
 
 use super::super::hw::allocator::AllocationResult;
@@ -28,6 +28,11 @@ pub struct LowerCtx<'a> {
     pub signal_map: HashMap<Id<DeviceDef>, SignalId>,
     pub sensor_map: HashMap<Id<DeviceDef>, SensorId>,
     pub loco_map: HashMap<Id<DeviceDef>, LocoId>,
+    /// Per-instance bind maps — BindRef lookups use these.
+    pub bind_turnout_map: HashMap<Id<BindDef>, TurnoutId>,
+    pub bind_signal_map: HashMap<Id<BindDef>, SignalId>,
+    pub bind_sensor_map: HashMap<Id<BindDef>, SensorId>,
+    pub bind_loco_map: HashMap<Id<BindDef>, LocoId>,
     pub proc_seq_map: HashMap<Id<ProcDef>, SequenceId>,
     pub errors: Vec<LowerError>,
 }
@@ -46,6 +51,10 @@ impl<'a> LowerCtx<'a> {
             signal_map: HashMap::new(),
             sensor_map: HashMap::new(),
             loco_map: HashMap::new(),
+            bind_turnout_map: HashMap::new(),
+            bind_signal_map: HashMap::new(),
+            bind_sensor_map: HashMap::new(),
+            bind_loco_map: HashMap::new(),
             proc_seq_map: HashMap::new(),
             errors: Vec::new(),
         }
@@ -59,6 +68,11 @@ impl<'a> LowerCtx<'a> {
         device: Id<HirExpr>,
     ) -> TurnoutId {
         match &exprs[device].kind {
+            HirExprKind::BindRef { id: bind_id, .. } => self
+                .bind_turnout_map
+                .get(bind_id)
+                .copied()
+                .unwrap_or_else(|| TurnoutId::new_checked(1)),
             HirExprKind::Const(Value::Device { def, .. }) => self
                 .turnout_map
                 .get(def)
@@ -80,6 +94,11 @@ impl<'a> LowerCtx<'a> {
         device: Id<HirExpr>,
     ) -> SignalId {
         match &exprs[device].kind {
+            HirExprKind::BindRef { id: bind_id, .. } => self
+                .bind_signal_map
+                .get(bind_id)
+                .copied()
+                .unwrap_or_else(|| SignalId::new_checked(1)),
             HirExprKind::Const(Value::Device { def, .. }) => self
                 .signal_map
                 .get(def)
@@ -101,6 +120,11 @@ impl<'a> LowerCtx<'a> {
         device: Id<HirExpr>,
     ) -> LocoId {
         match &exprs[device].kind {
+            HirExprKind::BindRef { id: bind_id, .. } => self
+                .bind_loco_map
+                .get(bind_id)
+                .copied()
+                .unwrap_or_else(|| LocoId::new_checked(1)),
             HirExprKind::Const(Value::Device { def, .. }) => self
                 .loco_map
                 .get(def)
@@ -122,6 +146,21 @@ impl<'a> LowerCtx<'a> {
         device: Id<HirExpr>,
     ) -> VPin {
         match &exprs[device].kind {
+            HirExprKind::BindRef { id: bind_id, .. } => {
+                let fields = self.program.init_bodies
+                    .get(*bind_id)
+                    .and_then(|body| {
+                        if let HirExprKind::Const(Value::Device { fields, .. }) = &body.exprs[body.root].kind
+                        {
+                            Some(fields.clone())
+                        } else { None }
+                    });
+                if let Some(fields) = fields {
+                    self.read_vpin_from_fields(exprs, &fields, device)
+                } else {
+                    VPin::new_checked(0)
+                }
+            }
             HirExprKind::Const(Value::Device { fields, .. }) => {
                 self.read_vpin_from_fields(exprs, fields, device)
             }

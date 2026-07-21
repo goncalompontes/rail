@@ -151,7 +151,8 @@ mod tests {
         let changed = apply(&mut program);
         assert!(changed);
 
-        // Verify both BindRefs were resolved inside the IntrinsicCalls
+        // Verify device BindRefs are preserved (not folded to Const)
+        // — device identity must survive for lowerer hardware ID mapping.
         let proc_body2 = &program.proc_bodies.values_mut().next().unwrap().body;
         let cond_id = match proc_body2.stmts[0] {
             HirStmt::Expr(id) => id,
@@ -166,8 +167,8 @@ mod tests {
                         match ic {
                             IntrinsicCall::TurnoutIsClosed { device } => {
                                 match &proc_body2.exprs[*device].kind {
-                                    HirExprKind::Const(Value::Device { .. }) => {}
-                                    other => panic!("cond BindRef not resolved: {:?}", other),
+                                    HirExprKind::BindRef { .. } => {} // device ref preserved
+                                    other => panic!("device BindRef was folded: {:?}", other),
                                 }
                             }
                             _ => panic!("wrong intrinsic: {:?}", ic),
@@ -259,8 +260,12 @@ fn const_fold_expr(exprs: &mut IdVec<HirExpr>, id: Id<HirExpr>, ctx: &mut Ctx, c
         }
         HirExprKind::BindRef { id: bind, .. } => {
             if let Some(value) = ctx.env.get(bind).cloned() {
-                exprs.get_mut(&id).kind = HirExprKind::Const(value);
-                *changed = true;
+                // Keep BindRef for device instances — per-instance identity
+                // must survive through lowering for correct hardware ID mapping.
+                if !matches!(value, Value::Device { .. }) {
+                    exprs.get_mut(&id).kind = HirExprKind::Const(value);
+                    *changed = true;
+                }
             }
         }
         HirExprKind::Binary { op, lhs, rhs } => {

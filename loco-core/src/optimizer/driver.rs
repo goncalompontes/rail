@@ -23,9 +23,12 @@ impl Optimizer {
         for _ in 0..20 {
             let mut changed = false;
             changed |= passes::const_fold::apply(&mut self.program);
+            changed |= passes::specialize::apply(&mut self.program, &mut self.mono);
             changed |= passes::inline::apply(&mut self.program);
             changed |= passes::dce::apply(&mut self.program);
-            if !changed { break; }
+            if !changed {
+                break;
+            }
         }
     }
 
