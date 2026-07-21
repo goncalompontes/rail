@@ -33,6 +33,15 @@ impl<'a> LowerCtx<'a> {
                 continue;
             };
             let dev = self.program.store.device(*def);
+            // Sensors are addressed by VPIN directly — EXRAIL has no SENSOR
+            // definition macro. Populate maps but emit no definition.
+            if dev.kind == DeviceKind::Sensor {
+                let vpin = extract_vpin(&fields[0], &mut self.errors, root.span);
+                let id = SensorId::new_checked(vpin.get());
+                self.sensor_map.insert(*def, id);
+                self.bind_sensor_map.insert(bind_id, id);
+                continue;
+            }
             let item = match dev.kind {
                 DeviceKind::PinTurnout => {
                     let vpin = extract_vpin(&fields[0], &mut self.errors, root.span);
@@ -145,16 +154,8 @@ impl<'a> LowerCtx<'a> {
                     let red = extract_angle(&fields[1], &mut self.errors, root.span);
                     let amber = extract_angle(&fields[2], &mut self.errors, root.span);
                     let green = extract_angle(&fields[3], &mut self.errors, root.span);
-                    let id = match self.alloc_signal_id() {
-                        Some(id) => id,
-                        None => {
-                            self.errors.push(LowerError::new(
-                                LowerErrorKind::FieldError,
-                                SimpleSpan::new((), 0..0),
-                            ));
-                            continue;
-                        }
-                    };
+                    // Pin-based servo signals use VPIN as the identifier.
+                    let id = SignalId::new_checked(vpin.get());
                     self.signal_map.insert(*def, id);
                     self.bind_signal_map.insert(bind_id, id);
                     ExrailItem::Definition(ExrailDefinition::ServoSignal {
@@ -162,16 +163,8 @@ impl<'a> LowerCtx<'a> {
                 }
                 DeviceKind::Signal => {
                     let vpin = extract_vpin(&fields[0], &mut self.errors, root.span);
-                    let id = match self.alloc_signal_id() {
-                        Some(id) => id,
-                        None => {
-                            self.errors.push(LowerError::new(
-                                LowerErrorKind::FieldError,
-                                SimpleSpan::new((), 0..0),
-                            ));
-                            continue;
-                        }
-                    };
+                    // Pin-based signals use VPIN as the identifier in EXRAIL commands.
+                    let id = SignalId::new_checked(vpin.get());
                     self.signal_map.insert(*def, id);
                     self.bind_signal_map.insert(bind_id, id);
                     ExrailItem::Definition(ExrailDefinition::Signal {
@@ -181,20 +174,7 @@ impl<'a> LowerCtx<'a> {
                     })
                 }
                 DeviceKind::Sensor => {
-                    let vpin = extract_vpin(&fields[0], &mut self.errors, root.span);
-                    let id = match self.alloc_sensor_id() {
-                        Some(id) => id,
-                        None => {
-                            self.errors.push(LowerError::new(
-                                LowerErrorKind::FieldError,
-                                SimpleSpan::new((), 0..0),
-                            ));
-                            continue;
-                        }
-                    };
-                    self.sensor_map.insert(*def, id);
-                    self.bind_sensor_map.insert(bind_id, id);
-                    ExrailItem::Definition(ExrailDefinition::Sensor { id, vpin })
+                    continue; // handled above
                 }
                 DeviceKind::Loco => {
                     let addr_val = match &fields[0] {

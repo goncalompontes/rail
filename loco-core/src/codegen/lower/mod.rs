@@ -628,7 +628,7 @@ mod tests {
         let result = program.lower_to_exrail(&allocation);
         assert!(result.is_ok());
         let exrail = result.unwrap();
-        match &exrail.items[1] {
+        match &exrail.items[0] {
             ExrailItem::Sequence(ExrailSequence::Sequence { block, .. }) => {
                 assert_eq!(block.stmts.len(), 1);
                 match &block.stmts[0] {
