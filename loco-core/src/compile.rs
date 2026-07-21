@@ -12,7 +12,7 @@ use std::path::Path;
 use bumpalo::Bump;
 
 use crate::shared::diagnostic::Diagnostic;
-use crate::codegen::hw::allocator::AllocateResult;
+use crate::codegen::hw::allocator::AllocationResult;
 use crate::codegen::hw::config::HardwareConfig;
 use crate::codegen::ir::ExrailProgram;
 use crate::error::{CompileError, LowerError};
@@ -38,7 +38,7 @@ pub struct CompileOutput<'prog> {
     /// The optimized HIR program (post-optimization passes).
     pub hir: HirProgram,
     /// Hardware allocation results (VPIN assignments per device).
-    pub allocation: AllocateResult,
+    pub allocation: AllocationResult,
     /// The final EXRAIL program ready for rendering.
     pub exrail: ExrailProgram,
 }
@@ -179,20 +179,16 @@ impl Session {
             builder.build()
         };
 
-        // ── Stage 4: HW board allocation ─────────────────────────────
-        // Board-level allocation produces the `AllocationResult` needed
-        // by EXRAIL lowering (maps device kinds to board pin ranges).
-        // Returns an empty result if no hardware config is needed.
-        let board_allocation = crate::codegen::hw::allocator::allocate(hw_config);
-        // Allocation per-pin data: populated by the HW allocation pass
-        // (passes::allocate) which walks init bodies and replaces device
-        // field values with concrete VPINs. The pass is not yet wired —
-        // VPIN replacement is deferred. Programs without device definitions
-        // compile successfully with the empty result.
-        let allocation = AllocateResult {
-            boards: board_allocation.boards.clone(),
-            pins: Vec::new(),
-            errors: Vec::new(),
+        // ── Stage 4: HW board & pin allocation ──────────────────────
+        // Walk init bodies to find device MakeComposite nodes and
+        // replace UnallocatedPin placeholders with concrete VPINs.
+        let mut hir = hir;
+        let allocate_result = crate::optimizer::passes::allocate::apply(&mut hir, hw_config);
+        let allocation = AllocationResult {
+            boards: allocate_result.boards,
+            errors: allocate_result.errors,
+            next_free_vpin: allocate_result.next_free_vpin,
+            pins: allocate_result.pins,
         };
 
         // ── Stage 5: Optimization ─────────────────────────────────────
@@ -204,7 +200,7 @@ impl Session {
 
         // ── Stage 6: EXRAIL lowering ─────────────────────────────────
         let exrail = hir
-            .lower_to_exrail(&board_allocation)
+            .lower_to_exrail(&allocation)
             .map_err(PipelineError::LowerErrors)?;
 
         Ok(CompileOutput {

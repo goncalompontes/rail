@@ -186,6 +186,25 @@ impl<'a, 'prog> ModuleCtx<'a, 'prog> {
         }
     }
 
+    /// Return how many fields of a device type are auto-allocated.
+    /// Returns 0 for composites and non-device types.
+    #[must_use]
+    pub fn auto_allocated_count(&self, ty: Ty) -> usize {
+        match ty {
+            Ty::Device(id) => self.store.device(id).pin_requirements.iter().filter(|r| r.is_some()).count(),
+            _ => 0,
+        }
+    }
+
+    /// Return a bool slice parallel to `init_fields` indicating which positions are auto-allocated.
+    #[must_use]
+    pub fn auto_allocated_mask(&self, ty: Ty) -> Vec<bool> {
+        match ty {
+            Ty::Device(id) => self.store.device(id).pin_requirements.iter().map(|r| r.is_some()).collect(),
+            _ => vec![],
+        }
+    }
+
     /// Look up a method by name on a device type.
     #[must_use]
     pub fn resolve_device_method(&self, device_id: Id<DeviceDef>, name: Spur) -> Option<Id<ProcDef>> {

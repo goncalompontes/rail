@@ -14,6 +14,7 @@ use crate::{
     core::id::Id,
     semantic::check::module_tree::ModuleKind,
     semantic::ir::ty::{DeviceDef, DeviceKind, Field, Param, ProcDef, ProcKind, Ty},
+    codegen::hw::PinKind,
     shared::interner,
 };
 
@@ -21,24 +22,27 @@ use super::Env;
 
 /// Each built-in device entry:
 /// (type_name, kind, [(field_name, field_ty)], [(method_name, [(param_name, param_ty)])])
-const DEVICE_TYPES: &[(&str, DeviceKind, &[(&str, Ty)], &[(&str, &[(&str, Ty)])])] = &[
+const DEVICE_TYPES: &[(&str, DeviceKind, &[(&str, Ty)], &[(&str, &[(&str, Ty)])], &[Option<PinKind>])] = &[
     (
         "turnout",
         DeviceKind::Turnout,
-        &[("pin", Ty::Int), ("addr", Ty::Int)],
+        &[("pin", Ty::Pin)],
         &[("throw", &[]), ("close", &[])],
+        &[Some(PinKind::DigitalOut)],
     ),
     (
         "signal",
         DeviceKind::Signal,
-        &[("pin", Ty::Int), ("addr", Ty::Int)],
+        &[("pin", Ty::Pin)],
         &[("red", &[]), ("green", &[]), ("amber", &[])],
+        &[Some(PinKind::DigitalOut)],
     ),
     (
         "sensor",
         DeviceKind::Sensor,
-        &[("pin", Ty::Int)],
+        &[("pin", Ty::Pin)],
         &[("wait", &[])],
+        &[Some(PinKind::DigitalIn)],
     ),
     (
         "loco",
@@ -52,8 +56,9 @@ const DEVICE_TYPES: &[(&str, DeviceKind, &[(&str, Ty)], &[(&str, &[(&str, Ty)])]
             ("function_on", &[("n", Ty::Int)]),
             ("function_off", &[("n", Ty::Int)]),
         ],
+        &[None],
     ),
-    ("roster", DeviceKind::Roster, &[], &[]),
+    ("roster", DeviceKind::Roster, &[], &[], &[]),
 ];
 
 impl<'prog> Env<'prog> {
@@ -110,7 +115,7 @@ impl<'prog> Env<'prog> {
                 continue;
             };
 
-            for (type_name, kind, fields, methods) in DEVICE_TYPES {
+            for (type_name, kind, fields, methods, pin_reqs) in DEVICE_TYPES {
                 let name = interner::intern(type_name);
 
                 // Skip if already declared (user code shadowing not allowed)
@@ -150,7 +155,7 @@ impl<'prog> Env<'prog> {
                         })
                         .collect(),
                     methods: method_defs,
-                    pin_requirements: Vec::new(),
+                    pin_requirements: pin_reqs.to_vec(),
                 };
                 self.store.define_device(&id, def);
 
@@ -279,7 +284,7 @@ mod tests {
             ModuleKind::File(m) => m,
             _ => unreachable!(),
         };
-        for (type_name, _kind, _fields, _methods) in DEVICE_TYPES {
+        for (type_name, _kind, _fields, _methods, _pin_reqs) in DEVICE_TYPES {
             let spur = interner::intern(type_name);
             assert!(
                 first_module.namespace.lookup_type(spur).is_some(),

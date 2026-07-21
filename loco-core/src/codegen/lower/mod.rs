@@ -123,6 +123,7 @@ mod tests {
             boards: vec![],
             errors: vec![],
             next_free_vpin: 0,
+            pins: vec![],
         };
 
         let result = program.lower_to_exrail(&allocation);
@@ -179,6 +180,7 @@ mod tests {
             boards: vec![],
             errors: vec![],
             next_free_vpin: 0,
+            pins: vec![],
         };
 
         let result = program.lower_to_exrail(&allocation);
@@ -285,6 +287,7 @@ mod tests {
             boards: vec![],
             errors: vec![],
             next_free_vpin: 0,
+            pins: vec![],
         };
         let result = program.lower_to_exrail(&allocation);
         assert!(
@@ -367,6 +370,7 @@ mod tests {
             boards: vec![],
             errors: vec![],
             next_free_vpin: 0,
+            pins: vec![],
         };
         let result = program.lower_to_exrail(&allocation);
         assert!(
@@ -395,6 +399,7 @@ mod tests {
             boards: vec![],
             errors: vec![],
             next_free_vpin: 0,
+            pins: vec![],
         };
         let result = program.lower_to_exrail(&allocation);
         assert!(

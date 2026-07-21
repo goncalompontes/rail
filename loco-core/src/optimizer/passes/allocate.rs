@@ -50,6 +50,7 @@ pub fn apply(program: &mut HirProgram, config: &HardwareConfig) -> AllocateResul
         boards: board_result.boards,
         pins,
         errors,
+        next_free_vpin: board_result.next_free_vpin,
     }
 }
 
@@ -94,8 +95,8 @@ fn walk_init_body(
                         &new_id,
                         HirExpr {
                             kind: HirExprKind::Const(Value::Int(vpin as i64)),
-                            ty: Ty::Int,
-                            span: (0..0).into(),
+                            ty: Ty::Pin,
+                            span: exprs[id].span,
                         },
                     );
 
@@ -107,8 +108,21 @@ fn walk_init_body(
                         pin,
                         vpin,
                         device: def.kind,
-                        path: vec![],
-                        span: (0..0).into(),
+                        path: vec![match def.kind {
+                            DeviceKind::Turnout => "turnout",
+                            DeviceKind::PinTurnout => "turnout_pin",
+                            DeviceKind::DccTurnout => "turnout_dcc",
+                            DeviceKind::ServoTurnout => "turnout_servo",
+                            DeviceKind::VirtualTurnout => "turnout_virtual",
+                            DeviceKind::Signal => "signal",
+                            DeviceKind::DccSignal => "signal_dcc",
+                            DeviceKind::ServoSignal => "signal_servo",
+                            DeviceKind::Sensor => "sensor",
+                            DeviceKind::Loco => "loco",
+                            DeviceKind::ImplicitLoco => "implicit_loco",
+                            DeviceKind::Roster => "roster",
+                        }.into()],
+                        span: exprs[id].span,
                     });
                 } else {
                     // D-02: Hard error — no compatible board with free pins
@@ -194,8 +208,8 @@ mod tests {
     fn make_hir_program(device_id: Id<DeviceDef>, mut store: DefStore) -> (HirProgram, Id<BindDef>) {
         let mut exprs = IdVec::new();
         let arg_id = exprs.insert(HirExpr {
-            kind: HirExprKind::Const(Value::Int(0)),
-            ty: Ty::Int,
+            kind: HirExprKind::Const(Value::UnallocatedPin),
+            ty: Ty::Pin,
             span: (0..0).into(),
         });
         let root = exprs.insert(HirExpr {

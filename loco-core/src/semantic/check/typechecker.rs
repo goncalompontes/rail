@@ -458,6 +458,9 @@ impl<'env, 'prog> TypeChecker<'env, 'prog> {
             }
         };
 
+        let auto_mask = ctx.auto_allocated_mask(comp_ty);
+        let user_field_count = field_info.len() - auto_mask.iter().filter(|&&a| a).count();
+
         match &init.kind {
             InitKind::Named(named_fields) => {
                 // Check for duplicate field names
@@ -473,9 +476,9 @@ impl<'env, 'prog> TypeChecker<'env, 'prog> {
                     }
                 }
 
-                if named_fields.len() != field_info.len() {
+                if named_fields.len() != user_field_count {
                     ctx.errors.push(CompileError::new(
-                        CompileErrorKind::InitArgCount { expected: field_info.len(), found: named_fields.len() },
+                        CompileErrorKind::InitArgCount { expected: user_field_count, found: named_fields.len() },
                         init.span,
                     ));
                 }
@@ -540,13 +543,13 @@ impl<'env, 'prog> TypeChecker<'env, 'prog> {
                     }
                 }
                 // Check for missing required fields (count matched but names were wrong)
-                if named_fields.len() == field_info.len() {
+                if named_fields.len() == user_field_count {
                     for (idx, covered) in covered.iter().enumerate() {
-                        if !covered {
+                        if !covered && !auto_mask.get(idx).copied().unwrap_or(false) {
                             let (_name, _) = field_info[idx];
                             ctx.errors.push(CompileError::new(
                                 CompileErrorKind::InitArgCount {
-                                    expected: field_info.len(),
+                                    expected: user_field_count,
                                     found: named_fields.len(),
                                 },
                                 init.span,
@@ -699,12 +702,12 @@ mod tests {
 
     #[test]
     fn init_arg_count_mismatch() {
-        // Built-in device `turnout` has 2 fields (pin: Int, addr: Int).
+        // Built-in device `loco` has 1 user-facing field (addr: Int).
         // Passing 0 args should produce InitArgCount.
-        let errors = check_source("let x = new turnout {}\n");
+        let errors = check_source("let x = new loco {}\n");
         assert_eq!(errors.len(), 1, "expected 1 error, got: {errors:#?}");
         if let CompileErrorKind::InitArgCount { expected, found } = &errors[0].kind {
-            assert_eq!(*expected, 2);
+            assert_eq!(*expected, 1);
             assert_eq!(*found, 0);
         } else {
             panic!("expected InitArgCount, got: {:?}", errors[0].kind);

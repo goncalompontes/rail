@@ -41,6 +41,8 @@ pub struct AllocationResult {
     pub boards: Vec<AllocatedBoard>,
     pub errors: Vec<String>,
     pub next_free_vpin: u16,
+    /// Per-pin allocation details (populated by passes::allocate).
+    pub pins: Vec<PinAllocation>,
 }
 
 /// A single pin allocation: which board, which pin, the assigned VPIN, and the device kind.
@@ -69,6 +71,8 @@ pub struct AllocateResult {
     pub pins: Vec<PinAllocation>,
     /// Errors encountered during allocation.
     pub errors: Vec<String>,
+    /// Next free VPIN for downstream use.
+    pub next_free_vpin: u16,
 }
 
 /// Allocate all board instances from the config.
@@ -163,6 +167,7 @@ pub fn allocate(config: &HardwareConfig) -> AllocationResult {
         boards,
         errors,
         next_free_vpin: next_vpin,
+        pins: vec![],
     }
 }
 

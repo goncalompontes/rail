@@ -417,39 +417,63 @@ impl<'a, 'prog> HirBuilder<'a, 'prog> {
 
         let args: Arc<[Id<HirExpr>]> = {
             let InitKind::Named(named_fields) = &init.kind;
-                let field_names: Arc<[Spur]> = match ty {
+                match ty {
                     Ty::Composite(id) => {
                         let comp = self.store.comp(id);
-                        comp.fields.iter().map(|f| f.0).collect()
+                        let field_names: Arc<[Spur]> = comp.fields.iter().map(|f| f.0).collect();
+                        field_names
+                            .iter()
+                            .map(|name| {
+                                named_fields
+                                    .iter()
+                                    .find(|fi| fi.name.name == *name)
+                                    .map(|fi| self.build_field_value(binds, exprs, &fi.value))
+                                    .or_else(|| {
+                                        let id = exprs.allocate();
+                                        exprs.assign(&id, HirExpr {
+                                            kind: HirExprKind::Const(Value::Unit),
+                                            ty: Ty::Error,
+                                            span: init.span,
+                                        });
+                                        Some(id)
+                                    })
+                                    .unwrap()
+                            })
+                            .collect()
                     }
                     Ty::Device(id) => {
                         let dev = self.store.device(id);
-                        dev.fields.iter().map(|f| f.0).collect()
+                        dev.fields.iter().zip(dev.pin_requirements.iter().chain(std::iter::repeat(&None)))
+                            .map(|(field, req)| {
+                                if req.is_some() {
+                                    let new_id = exprs.allocate();
+                                    exprs.assign(&new_id, HirExpr {
+                                        kind: HirExprKind::Const(Value::UnallocatedPin),
+                                        ty: Ty::Pin,
+                                        span: init.span,
+                                    });
+                                    new_id
+                                } else {
+                                    named_fields
+                                        .iter()
+                                        .find(|fi| fi.name.name == field.0)
+                                        .map(|fi| self.build_field_value(binds, exprs, &fi.value))
+                                        .or_else(|| {
+                                            let id = exprs.allocate();
+                                            exprs.assign(&id, HirExpr {
+                                                kind: HirExprKind::Const(Value::Unit),
+                                                ty: Ty::Error,
+                                                span: init.span,
+                                            });
+                                            Some(id)
+                                        })
+                                        .unwrap()
+                                }
+                            })
+                            .collect()
                     }
                     _ => Arc::new([]),
-                };
-                field_names
-                    .iter()
-                    .map(|name| {
-                        named_fields
-                            .iter()
-                            .find(|fi| fi.name.name == *name)
-                            .map(|fi| self.build_field_value(binds, exprs, &fi.value))
-                            .or_else(|| {
-                                let id = exprs.allocate();
-                                exprs.assign(
-                                    &id,
-                                    HirExpr {
-                                        kind: HirExprKind::Const(Value::Unit),
-                                        ty: Ty::Error,
-                                        span: init.span,
-                                    },
-                                );
-                                Some(id)
-                            })
-                            .unwrap()
-                    })
-                    .collect()
+                }
         };
 
         let id = exprs.allocate();
