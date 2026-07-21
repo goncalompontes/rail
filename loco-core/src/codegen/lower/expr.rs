@@ -76,18 +76,12 @@ impl<'a> LowerCtx<'a> {
             }
             HirExprKind::Const(_) => vec![], // no-op in statement position
             HirExprKind::Block(block) => self.lower_block(block).stmts,
-            // `if` in expression position: const-fold already handles
-            // compile-time-known conditions. Runtime if/else is
-            // statement-level in EXRAIL and not yet supported here.
-            HirExprKind::If { .. } => {
-                self.errors.push(LowerError::new(
-                    LowerErrorKind::NotYetSupported,
-                    expr.span,
-                ).with_note(
-                    "if/else conditions must be compile-time constant for EXRAIL codegen",
-                ));
-                vec![]
-            }
+            // if/else: the cond must be a device-condition intrinsic call.
+            // Bool conditions are const-folded before lowering; runtime
+            // bool expressions are not expressible in EXRAIL without
+            // assigned VPINs (which requires a sensor abstraction that
+            // doesn't exist yet).
+            HirExprKind::If { cond, then, else_ } => self.lower_if_expr(exprs, *cond, *then, *else_, expr.span),
             _ => {
                 self.errors.push(LowerError::new(
                     LowerErrorKind::UnlowerableExpression,
@@ -95,6 +89,90 @@ impl<'a> LowerCtx<'a> {
                 ));
                 vec![]
             }
+        }
+    }
+
+    // ── If-expression lowering ────────────────────────────────
+
+    /// Lower a HIR if-expression to an EXRAIL `If` statement.
+    /// The condition must be a device-condition intrinsic call
+    /// (Bool conditions are const-folded before this point).
+    fn lower_if_expr(
+        &mut self,
+        exprs: &IdVec<HirExpr>,
+        cond: Id<HirExpr>,
+        then: Id<HirExpr>,
+        else_: Option<Id<HirExpr>>,
+        span: chumsky::span::SimpleSpan,
+    ) -> Vec<ExrailStmt> {
+        let condition = match self.resolve_if_condition(exprs, cond) {
+            Some(c) => c,
+            None => {
+                self.errors.push(LowerError::new(
+                    LowerErrorKind::UnlowerableExpression,
+                    span,
+                ).with_note(
+                    "if condition must be a device method call (e.g. signal.is_red())",
+                ));
+                return vec![];
+            }
+        };
+        let then_block = self.lower_block(match &exprs[then].kind {
+            HirExprKind::Block(b) => b,
+            _ => {
+                self.errors.push(LowerError::new(LowerErrorKind::UnlowerableExpression, span));
+                return vec![];
+            }
+        });
+        let else_block = match else_ {
+            Some(else_id) => {
+                let expr = &exprs[else_id];
+                match &expr.kind {
+                    HirExprKind::Block(b) => self.lower_block(b),
+                    _ => {
+                        self.errors.push(LowerError::new(LowerErrorKind::UnlowerableExpression, span));
+                        ExrailBlock { stmts: vec![] }
+                    }
+                }
+            }
+            None => ExrailBlock { stmts: vec![] },
+        };
+        vec![ExrailStmt::If {
+            condition,
+            then_block,
+            else_block,
+        }]
+    }
+
+    /// Try to resolve an if-condition expr to an `IfCondition`.
+    fn resolve_if_condition(
+        &mut self,
+        exprs: &IdVec<HirExpr>,
+        cond: Id<HirExpr>,
+    ) -> Option<IfCondition> {
+        match &exprs[cond].kind {
+            HirExprKind::IntrinsicCall(ic) => match ic {
+                IntrinsicCall::SignalIsRed { device } => {
+                    Some(IfCondition::Red { signal_id: self.read_signal_id(exprs, *device) })
+                }
+                IntrinsicCall::SignalIsGreen { device } => {
+                    Some(IfCondition::Green { signal_id: self.read_signal_id(exprs, *device) })
+                }
+                IntrinsicCall::SignalIsAmber { device } => {
+                    Some(IfCondition::Amber { signal_id: self.read_signal_id(exprs, *device) })
+                }
+                IntrinsicCall::TurnoutIsClosed { device } => {
+                    Some(IfCondition::Closed { turnout_id: self.read_turnout_id(exprs, *device) })
+                }
+                IntrinsicCall::TurnoutIsThrown { device } => {
+                    Some(IfCondition::Thrown { turnout_id: self.read_turnout_id(exprs, *device) })
+                }
+                IntrinsicCall::SensorIsActive { device } => {
+                    Some(IfCondition::Active { vpin: self.read_vpin(exprs, *device) })
+                }
+                _ => None,
+            },
+            _ => None,
         }
     }
 
@@ -231,6 +309,7 @@ impl<'a> LowerCtx<'a> {
                 };
                 ExrailStmt::Function(FunctionCommand::Off { loco_id, func })
             }
+            _ => unreachable!("condition-method IntrinsicCall not yet wired to EXRAIL lowering")
         }
     }
 }

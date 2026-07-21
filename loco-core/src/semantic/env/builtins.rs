@@ -27,21 +27,36 @@ const DEVICE_TYPES: &[(&str, DeviceKind, &[(&str, Ty)], &[(&str, &[(&str, Ty)])]
         "turnout",
         DeviceKind::Turnout,
         &[("pin", Ty::Pin)],
-        &[("throw", &[]), ("close", &[])],
+        &[
+            ("throw", &[]),
+            ("close", &[]),
+            ("is_closed", &[]),
+            ("is_thrown", &[]),
+        ],
         &[Some(PinKind::DigitalOut)],
     ),
     (
         "signal",
         DeviceKind::Signal,
         &[("pin", Ty::Pin)],
-        &[("red", &[]), ("green", &[]), ("amber", &[])],
+        &[
+            ("red", &[]),
+            ("green", &[]),
+            ("amber", &[]),
+            ("is_red", &[]),
+            ("is_green", &[]),
+            ("is_amber", &[]),
+        ],
         &[Some(PinKind::DigitalOut)],
     ),
     (
         "sensor",
         DeviceKind::Sensor,
         &[("pin", Ty::Pin)],
-        &[("wait", &[])],
+        &[
+            ("wait", &[]),
+            ("is_active", &[]),
+        ],
         &[Some(PinKind::DigitalIn)],
     ),
     (
@@ -128,6 +143,12 @@ impl<'prog> Env<'prog> {
                 let method_defs: SmolVec<(Spur, Id<ProcDef>)> = methods
                     .iter()
                     .map(|(method_name, params)| {
+                        let is_condition = matches!(
+                            *method_name,
+                            "is_red" | "is_green" | "is_amber"
+                                | "is_closed" | "is_thrown"
+                                | "is_active"
+                        );
                         let proc = ProcDef {
                             kind: ProcKind::Proc,
                             name: interner::intern(method_name),
@@ -140,7 +161,11 @@ impl<'prog> Env<'prog> {
                             }))
                             .collect(),
                             param_ids: SmolVec::new(),
-                            ret: Some(Ty::Unit),
+                            ret: Some(if is_condition {
+                                Ty::Condition
+                            } else {
+                                Ty::Unit
+                            }),
                         };
                         (interner::intern(method_name), self.store.insert_proc(proc))
                     })
@@ -184,30 +209,36 @@ mod tests {
     }
 
     #[test]
-    fn turnout_has_two_methods() {
+    fn turnout_has_four_methods() {
         let entry = &DEVICE_TYPES[0];
         assert_eq!(entry.1, DeviceKind::Turnout);
-        assert_eq!(entry.3.len(), 2);
+        assert_eq!(entry.3.len(), 4);
         assert_eq!(entry.3[0].0, "throw");
         assert_eq!(entry.3[1].0, "close");
+        assert_eq!(entry.3[2].0, "is_closed");
+        assert_eq!(entry.3[3].0, "is_thrown");
     }
 
     #[test]
-    fn signal_has_three_methods() {
+    fn signal_has_six_methods() {
         let entry = &DEVICE_TYPES[1];
         assert_eq!(entry.1, DeviceKind::Signal);
-        assert_eq!(entry.3.len(), 3);
+        assert_eq!(entry.3.len(), 6);
         assert_eq!(entry.3[0].0, "red");
         assert_eq!(entry.3[1].0, "green");
         assert_eq!(entry.3[2].0, "amber");
+        assert_eq!(entry.3[3].0, "is_red");
+        assert_eq!(entry.3[4].0, "is_green");
+        assert_eq!(entry.3[5].0, "is_amber");
     }
 
     #[test]
-    fn sensor_has_one_method() {
+    fn sensor_has_two_methods() {
         let entry = &DEVICE_TYPES[2];
         assert_eq!(entry.1, DeviceKind::Sensor);
-        assert_eq!(entry.3.len(), 1);
+        assert_eq!(entry.3.len(), 2);
         assert_eq!(entry.3[0].0, "wait");
+        assert_eq!(entry.3[1].0, "is_active");
     }
 
     #[test]

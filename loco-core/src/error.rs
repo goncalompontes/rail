@@ -213,7 +213,7 @@ impl std::fmt::Display for CompileErrorKind {
                 write!(f, "unary operator `{op:?}` cannot be applied to type `{found:?}`")
             }
             CompileErrorKind::IfCondNotBool { found } => {
-                write!(f, "if condition must be `Bool`, found `{found:?}`")
+                write!(f, "if condition must be `Bool` or `Condition`, found `{found:?}`")
             }
             CompileErrorKind::IfBranchMismatch { then_ty, else_ty } => {
                 write!(f, "if branches have incompatible types: `{then_ty:?}` and `{else_ty:?}`")

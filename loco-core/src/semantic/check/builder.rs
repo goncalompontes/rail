@@ -72,7 +72,7 @@ impl<'a, 'prog> HirBuilder<'a, 'prog> {
                 match item {
                     ProgramItem::Binding(def) => {
                         if let ast::BindingKind::Init(init) = &def.value
-                            && let Some(&bind_id) = module.binds.get(&def.id)
+                            && let Some(&bind_id) = module.binds.get(&def.name.id)
                         {
                             let body = self.build_init_body(&module.binds, init);
                             init_bodies.insert(bind_id, body);
@@ -352,6 +352,24 @@ impl<'a, 'prog> HirBuilder<'a, 'prog> {
                             DeviceMethod::LocoFunctionOff => IntrinsicCall::LocoFunctionOff {
                                 device: receiver_id,
                                 n: all_args[1],
+                            },
+                            DeviceMethod::SignalIsRed => IntrinsicCall::SignalIsRed {
+                                device: receiver_id,
+                            },
+                            DeviceMethod::SignalIsGreen => IntrinsicCall::SignalIsGreen {
+                                device: receiver_id,
+                            },
+                            DeviceMethod::SignalIsAmber => IntrinsicCall::SignalIsAmber {
+                                device: receiver_id,
+                            },
+                            DeviceMethod::SensorIsActive => IntrinsicCall::SensorIsActive {
+                                device: receiver_id,
+                            },
+                            DeviceMethod::TurnoutIsClosed => IntrinsicCall::TurnoutIsClosed {
+                                device: receiver_id,
+                            },
+                            DeviceMethod::TurnoutIsThrown => IntrinsicCall::TurnoutIsThrown {
+                                device: receiver_id,
                             },
                         };
                         HirExprKind::IntrinsicCall(ic)

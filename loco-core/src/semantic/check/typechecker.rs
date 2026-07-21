@@ -322,7 +322,7 @@ impl<'env, 'prog> TypeChecker<'env, 'prog> {
         } else {
             ctx.resolved.insert(expr.id, ResolvedKind::MethodCall(method_id));
         }
-        Ty::Unit
+        ctx.proc_ret(method_id)
     }
 
     fn infer_binary(ctx: &mut ModuleCtx<'_, 'prog>, lhs: &Expr<'prog>, rhs: &Expr<'prog>, op: BinaryOp) -> Ty {
@@ -396,7 +396,7 @@ impl<'env, 'prog> TypeChecker<'env, 'prog> {
     fn infer_if(ctx: &mut ModuleCtx<'_, 'prog>, cond: &Expr<'prog>, then: &Expr<'prog>, else_: Option<&Expr<'prog>>) -> Ty {
         let cond_ty = Self::infer_expr(ctx, cond);
         let then_ty = Self::infer_expr(ctx, then);
-        if !cond_ty.is_error() && cond_ty != Ty::Bool {
+        if !cond_ty.is_error() && cond_ty != Ty::Bool && cond_ty != Ty::Condition {
             ctx.errors.push(CompileError::new(CompileErrorKind::IfCondNotBool { found: cond_ty }, cond.span));
         }
         let Some(else_expr) = else_ else { return Ty::Unit };
@@ -689,6 +689,15 @@ mod tests {
         let errors = check_source("proc f() -> Int { if 1 { 42 } else { 0 } }");
         assert_eq!(errors.len(), 1, "expected 1 error, got: {errors:#?}");
         assert!(matches!(errors[0].kind, CompileErrorKind::IfCondNotBool { .. }));
+    }
+
+    #[test]
+    fn if_with_condition_method() {
+        // is_red() returns Condition — the if-expression should accept it.
+        let errors = check_source(
+            "let s = new signal {}\nproc f() { if s.is_red() { } }",
+        );
+        assert_eq!(errors.len(), 0, "expected 0 errors, got: {errors:#?}");
     }
 
     #[test]

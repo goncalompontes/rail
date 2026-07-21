@@ -387,6 +387,263 @@ mod tests {
     }
 
     #[test]
+    fn lower_if_signal_is_red() {
+        let mut store = DefStore::new();
+        let signal_id = store.insert_device(DeviceDef {
+            kind: DeviceKind::Signal,
+            fields: SmolVec::new(),
+            methods: SmolVec::new(),
+            pin_requirements: vec![None],
+        });
+        // Init body: signal with vpin=1
+        let mut init_exprs = IdVec::new();
+        let init_root = init_exprs.insert(HirExpr {
+            kind: HirExprKind::Const(Value::Device {
+                def: signal_id,
+                fields: vec![Value::Int(1)].into(),
+            }),
+            ty: Ty::Device(signal_id),
+            span: (0..0).into(),
+        });
+        let bind_id = store.insert_bind(BindDef(Ty::Device(signal_id)));
+        let mut init_bodies = IdMap::new();
+        init_bodies.insert(bind_id, InitBody { exprs: init_exprs, root: init_root });
+
+        // Proc body: if signal.is_red() { }
+        let mut body_exprs = IdVec::new();
+        let device_expr = body_exprs.insert(HirExpr {
+            kind: HirExprKind::Const(Value::Device {
+                def: signal_id,
+                fields: vec![Value::Int(1)].into(),
+            }),
+            ty: Ty::Device(signal_id),
+            span: (0..0).into(),
+        });
+        let cond_expr = body_exprs.insert(HirExpr {
+            kind: HirExprKind::IntrinsicCall(IntrinsicCall::SignalIsRed { device: device_expr }),
+            ty: Ty::Condition,
+            span: (0..0).into(),
+        });
+        let then_block = HirExpr {
+            kind: HirExprKind::Block(HirBlock {
+                exprs: IdVec::new(),
+                stmts: vec![],
+                terminator: HirTerminator::Unit,
+            }),
+            ty: Ty::Unit,
+            span: (0..0).into(),
+        };
+        let then_expr = body_exprs.insert(then_block);
+        let if_expr = body_exprs.insert(HirExpr {
+            kind: HirExprKind::If { cond: cond_expr, then: then_expr, else_: None },
+            ty: Ty::Unit,
+            span: (0..0).into(),
+        });
+        let proc_body = HirBlock {
+            exprs: body_exprs,
+            stmts: vec![HirStmt::Expr(if_expr)],
+            terminator: HirTerminator::Unit,
+        };
+        let mut proc_bodies = IdMap::new();
+        let proc_id = store.insert_proc(ProcDef {
+            kind: ProcKind::Proc,
+            name: crate::shared::interner::intern("test_proc"),
+            params: SmolVec::new(),
+            param_ids: SmolVec::new(),
+            ret: Some(Ty::Unit),
+        });
+        proc_bodies.insert(proc_id, HirProc { kind: ProcKind::Proc, params: SmolVec::new(), body: proc_body });
+        let program = HirProgram { store, proc_bodies, startup_proc: None, init_bodies };
+        let allocation = AllocationResult { boards: vec![], errors: vec![], next_free_vpin: 0, pins: vec![] };
+        let result = program.lower_to_exrail(&allocation);
+        assert!(result.is_ok(), "lower_to_exrail failed: {:?}", result.err());
+        let exrail = result.unwrap();
+        match &exrail.items[1] {
+            ExrailItem::Sequence(ExrailSequence::Sequence { block, .. }) => {
+                assert_eq!(block.stmts.len(), 1);
+                match &block.stmts[0] {
+                    ExrailStmt::If { condition, .. } => match condition {
+                        IfCondition::Red { signal_id } => assert_eq!(signal_id.get(), 1),
+                        c => panic!("expected IfRed, got {:?}", c),
+                    },
+                    s => panic!("expected If, got {:?}", s),
+                }
+            }
+            i => panic!("expected Sequence, got {:?}", i),
+        }
+    }
+
+    #[test]
+    fn lower_if_turnout_is_closed() {
+        let mut store = DefStore::new();
+        let turnout_id = store.insert_device(DeviceDef {
+            kind: DeviceKind::Turnout,
+            fields: SmolVec::new(),
+            methods: SmolVec::new(),
+            pin_requirements: vec![],
+        });
+        let mut init_exprs = IdVec::new();
+        let init_root = init_exprs.insert(HirExpr {
+            kind: HirExprKind::Const(Value::Device {
+                def: turnout_id,
+                fields: vec![Value::Int(1)].into(),
+            }),
+            ty: Ty::Device(turnout_id),
+            span: (0..0).into(),
+        });
+        let bind_id = store.insert_bind(BindDef(Ty::Device(turnout_id)));
+        let mut init_bodies = IdMap::new();
+        init_bodies.insert(bind_id, InitBody { exprs: init_exprs, root: init_root });
+
+        let mut body_exprs = IdVec::new();
+        let device_expr = body_exprs.insert(HirExpr {
+            kind: HirExprKind::Const(Value::Device {
+                def: turnout_id,
+                fields: vec![Value::Int(1)].into(),
+            }),
+            ty: Ty::Device(turnout_id),
+            span: (0..0).into(),
+        });
+        let cond_expr = body_exprs.insert(HirExpr {
+            kind: HirExprKind::IntrinsicCall(IntrinsicCall::TurnoutIsClosed { device: device_expr }),
+            ty: Ty::Condition,
+            span: (0..0).into(),
+        });
+        let then_block = HirExpr {
+            kind: HirExprKind::Block(HirBlock {
+                exprs: IdVec::new(),
+                stmts: vec![],
+                terminator: HirTerminator::Unit,
+            }),
+            ty: Ty::Unit,
+            span: (0..0).into(),
+        };
+        let then_expr = body_exprs.insert(then_block);
+        let if_expr = body_exprs.insert(HirExpr {
+            kind: HirExprKind::If { cond: cond_expr, then: then_expr, else_: None },
+            ty: Ty::Unit,
+            span: (0..0).into(),
+        });
+        let proc_body = HirBlock {
+            exprs: body_exprs,
+            stmts: vec![HirStmt::Expr(if_expr)],
+            terminator: HirTerminator::Unit,
+        };
+        let mut proc_bodies = IdMap::new();
+        let proc_id = store.insert_proc(ProcDef {
+            kind: ProcKind::Proc,
+            name: crate::shared::interner::intern("test_proc"),
+            params: SmolVec::new(),
+            param_ids: SmolVec::new(),
+            ret: Some(Ty::Unit),
+        });
+        proc_bodies.insert(proc_id, HirProc { kind: ProcKind::Proc, params: SmolVec::new(), body: proc_body });
+        let program = HirProgram { store, proc_bodies, startup_proc: None, init_bodies };
+        let allocation = AllocationResult { boards: vec![], errors: vec![], next_free_vpin: 0, pins: vec![] };
+        let result = program.lower_to_exrail(&allocation);
+        assert!(result.is_ok());
+        let exrail = result.unwrap();
+        match &exrail.items[1] {
+            ExrailItem::Sequence(ExrailSequence::Sequence { block, .. }) => {
+                assert_eq!(block.stmts.len(), 1);
+                match &block.stmts[0] {
+                    ExrailStmt::If { condition, .. } => match condition {
+                        IfCondition::Closed { turnout_id } => assert_eq!(turnout_id.get(), 1),
+                        c => panic!("expected IfClosed, got {:?}", c),
+                    },
+                    s => panic!("expected If, got {:?}", s),
+                }
+            }
+            i => panic!("expected Sequence, got {:?}", i),
+        }
+    }
+
+    #[test]
+    fn lower_if_sensor_is_active() {
+        let mut store = DefStore::new();
+        let sensor_id = store.insert_device(DeviceDef {
+            kind: DeviceKind::Sensor,
+            fields: SmolVec::new(),
+            methods: SmolVec::new(),
+            pin_requirements: vec![],
+        });
+        let mut init_exprs = IdVec::new();
+        let init_root = init_exprs.insert(HirExpr {
+            kind: HirExprKind::Const(Value::Device {
+                def: sensor_id,
+                fields: vec![Value::Int(5)].into(),
+            }),
+            ty: Ty::Device(sensor_id),
+            span: (0..0).into(),
+        });
+        let bind_id = store.insert_bind(BindDef(Ty::Device(sensor_id)));
+        let mut init_bodies = IdMap::new();
+        init_bodies.insert(bind_id, InitBody { exprs: init_exprs, root: init_root });
+
+        let mut body_exprs = IdVec::new();
+        let device_expr = body_exprs.insert(HirExpr {
+            kind: HirExprKind::Const(Value::Device {
+                def: sensor_id,
+                fields: vec![Value::Int(5)].into(),
+            }),
+            ty: Ty::Device(sensor_id),
+            span: (0..0).into(),
+        });
+        let cond_expr = body_exprs.insert(HirExpr {
+            kind: HirExprKind::IntrinsicCall(IntrinsicCall::SensorIsActive { device: device_expr }),
+            ty: Ty::Condition,
+            span: (0..0).into(),
+        });
+        let then_block = HirExpr {
+            kind: HirExprKind::Block(HirBlock {
+                exprs: IdVec::new(),
+                stmts: vec![],
+                terminator: HirTerminator::Unit,
+            }),
+            ty: Ty::Unit,
+            span: (0..0).into(),
+        };
+        let then_expr = body_exprs.insert(then_block);
+        let if_expr = body_exprs.insert(HirExpr {
+            kind: HirExprKind::If { cond: cond_expr, then: then_expr, else_: None },
+            ty: Ty::Unit,
+            span: (0..0).into(),
+        });
+        let proc_body = HirBlock {
+            exprs: body_exprs,
+            stmts: vec![HirStmt::Expr(if_expr)],
+            terminator: HirTerminator::Unit,
+        };
+        let mut proc_bodies = IdMap::new();
+        let proc_id = store.insert_proc(ProcDef {
+            kind: ProcKind::Proc,
+            name: crate::shared::interner::intern("test_proc"),
+            params: SmolVec::new(),
+            param_ids: SmolVec::new(),
+            ret: Some(Ty::Unit),
+        });
+        proc_bodies.insert(proc_id, HirProc { kind: ProcKind::Proc, params: SmolVec::new(), body: proc_body });
+        let program = HirProgram { store, proc_bodies, startup_proc: None, init_bodies };
+        let allocation = AllocationResult { boards: vec![], errors: vec![], next_free_vpin: 0, pins: vec![] };
+        let result = program.lower_to_exrail(&allocation);
+        assert!(result.is_ok());
+        let exrail = result.unwrap();
+        match &exrail.items[1] {
+            ExrailItem::Sequence(ExrailSequence::Sequence { block, .. }) => {
+                assert_eq!(block.stmts.len(), 1);
+                match &block.stmts[0] {
+                    ExrailStmt::If { condition, .. } => match condition {
+                        IfCondition::Active { vpin } => assert_eq!(vpin.get(), 5),
+                        c => panic!("expected IfActive, got {:?}", c),
+                    },
+                    s => panic!("expected If, got {:?}", s),
+                }
+            }
+            i => panic!("expected Sequence, got {:?}", i),
+        }
+    }
+
+    #[test]
     fn lower_empty_program() {
         let store = DefStore::new();
         let program = HirProgram {

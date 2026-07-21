@@ -186,6 +186,36 @@ impl IdVec<HirExpr> {
                     visit(self, else_id);
                 }
             }
+            HirExprKind::IntrinsicCall(ic) => {
+                match ic {
+                    IntrinsicCall::TurnoutThrow { device }
+                    | IntrinsicCall::TurnoutClose { device }
+                    | IntrinsicCall::SignalRed { device }
+                    | IntrinsicCall::SignalGreen { device }
+                    | IntrinsicCall::SignalAmber { device }
+                    | IntrinsicCall::SignalIsRed { device }
+                    | IntrinsicCall::SignalIsGreen { device }
+                    | IntrinsicCall::SignalIsAmber { device }
+                    | IntrinsicCall::SensorWait { device }
+                    | IntrinsicCall::SensorIsActive { device }
+                    | IntrinsicCall::TurnoutIsClosed { device }
+                    | IntrinsicCall::TurnoutIsThrown { device }
+                    | IntrinsicCall::LocoStop { device } => {
+                        visit(self, *device);
+                    }
+                    IntrinsicCall::LocoForward { device, speed }
+                    | IntrinsicCall::LocoReverse { device, speed }
+                    | IntrinsicCall::LocoSetSpeed { device, speed } => {
+                        visit(self, *device);
+                        visit(self, *speed);
+                    }
+                    IntrinsicCall::LocoFunctionOn { device, n }
+                    | IntrinsicCall::LocoFunctionOff { device, n } => {
+                        visit(self, *device);
+                        visit(self, *n);
+                    }
+                }
+            }
             HirExprKind::Block(hir_block) => {
                 fn foreach(
                     stmts: &[HirStmt],
@@ -256,6 +286,38 @@ impl IdVec<HirExpr> {
                 visit(self, then_id);
                 if let Some(else_id) = else_id {
                     visit(self, else_id);
+                }
+            }
+            HirExprKind::IntrinsicCall(ic) => {
+                // Collect IDs first to avoid borrow conflicts
+                let ids: Vec<Id<HirExpr>> = match &ic {
+                    IntrinsicCall::TurnoutThrow { device }
+                    | IntrinsicCall::TurnoutClose { device }
+                    | IntrinsicCall::SignalRed { device }
+                    | IntrinsicCall::SignalGreen { device }
+                    | IntrinsicCall::SignalAmber { device }
+                    | IntrinsicCall::SignalIsRed { device }
+                    | IntrinsicCall::SignalIsGreen { device }
+                    | IntrinsicCall::SignalIsAmber { device }
+                    | IntrinsicCall::SensorWait { device }
+                    | IntrinsicCall::SensorIsActive { device }
+                    | IntrinsicCall::TurnoutIsClosed { device }
+                    | IntrinsicCall::TurnoutIsThrown { device }
+                    | IntrinsicCall::LocoStop { device } => {
+                        vec![*device]
+                    }
+                    IntrinsicCall::LocoForward { device, speed }
+                    | IntrinsicCall::LocoReverse { device, speed }
+                    | IntrinsicCall::LocoSetSpeed { device, speed } => {
+                        vec![*device, *speed]
+                    }
+                    IntrinsicCall::LocoFunctionOn { device, n }
+                    | IntrinsicCall::LocoFunctionOff { device, n } => {
+                        vec![*device, *n]
+                    }
+                };
+                for child_id in ids {
+                    visit(self, child_id);
                 }
             }
             _ => {}

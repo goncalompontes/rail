@@ -283,9 +283,76 @@ mod tests {
         let _ = std::mem::size_of::<CompileOutput<'_>>();
     }
 
+    fn test_hw_config() -> HardwareConfig {
+        use crate::codegen::hw::config::{
+            AddressRange, BoardInstance, BoardType, PinCapabilities, PinKind,
+        };
+        HardwareConfig {
+            board: vec![BoardType {
+                name: "GPIO".into(), description: None,
+                address_range: AddressRange { start: 0x20, end: 0x27 },
+                pins: PinCapabilities { kind: vec![PinKind::DigitalOut, PinKind::DigitalIn], count: 16 },
+            }],
+            instance: vec![BoardInstance { type_name: "GPIO".into(), count: 1, address: None }],
+        }
+    }
+
+    #[test]
+    fn compile_device_method_if_expr() {
+        let hw = test_hw_config();
+        let tmp = std::env::temp_dir().join("rail-cf-t1");
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        std::fs::write(
+            tmp.join("main.rail"),
+            "let t1 = new turnout {}\nlet t2 = new turnout {}\npub proc main() { if t1.is_thrown() { t2.close() } }\n",
+        ).unwrap();
+        let arena = Bump::new();
+        match Session::new().compile(&tmp, &hw, &arena) {
+            Ok(out) => assert!(!out.exrail.items.is_empty()),
+            Err(e) => panic!("compilation failed: {e:?}"),
+        }
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn ex1_main_track_route() {
+        let hw = test_hw_config();
+        let tmp = std::env::temp_dir().join("rail-ex1");
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        std::fs::write(tmp.join("main.rail"),
+"let trn1 = new turnout {}\n\
+let trn2 = new turnout {}\n\
+let sig1_app = new signal {}\n\
+let sig2_go = new signal {}\n\
+let sig3_ex = new signal {}\n\
+pub proc main() {\n\
+    sig3_ex.red();\n\
+    if trn1.is_thrown() {\n\
+        sig1_app.amber();\n\
+        sig1_app.red();\n\
+        trn1.close()\n\
+    };\n\
+    if trn2.is_thrown() {\n\
+        sig2_go.amber();\n\
+        sig2_go.red();\n\
+        trn2.close()\n\
+    };\n\
+    sig1_app.green();\n\
+    sig2_go.green()\n\
+}\n",
+        ).unwrap();
+        let arena = Bump::new();
+        match Session::new().compile(&tmp, &hw, &arena) {
+            Ok(out) => assert!(!out.exrail.items.is_empty(), "expected EXRAIL output"),
+            Err(e) => panic!("compilation failed: {e}"),
+        }
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
     #[test]
     fn Compiler_error_debug_and_display_consistency() {
-        // Diagnostic doesn't implement Debug, so use CompileErrors variant.
         let err = PipelineError::CompileErrors(vec![CompileError::new(
             crate::error::CompileErrorKind::TypeMismatch {
                 expected: crate::semantic::ir::ty::Ty::Int,
@@ -295,7 +362,6 @@ mod tests {
         )]);
         let display = format!("{err}");
         assert!(display.contains("type-checking"), "display: {display}");
-        // Debug output should be non-empty and mention the error.
         let debug = format!("{err:?}");
         assert!(!debug.is_empty());
     }

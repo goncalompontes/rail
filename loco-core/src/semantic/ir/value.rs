@@ -147,7 +147,25 @@ pub enum IntrinsicCall {
     SignalAmber {
         device: Id<HirExpr>,
     },
+    SignalIsRed {
+        device: Id<HirExpr>,
+    },
+    SignalIsGreen {
+        device: Id<HirExpr>,
+    },
+    SignalIsAmber {
+        device: Id<HirExpr>,
+    },
     SensorWait {
+        device: Id<HirExpr>,
+    },
+    SensorIsActive {
+        device: Id<HirExpr>,
+    },
+    TurnoutIsClosed {
+        device: Id<HirExpr>,
+    },
+    TurnoutIsThrown {
         device: Id<HirExpr>,
     },
     LocoForward {
@@ -200,6 +218,30 @@ impl std::fmt::Debug for IntrinsicCall {
                 .finish(),
             Self::SensorWait { device } => f
                 .debug_struct("SensorWait")
+                .field("device", &device.index())
+                .finish(),
+            Self::SensorIsActive { device } => f
+                .debug_struct("SensorIsActive")
+                .field("device", &device.index())
+                .finish(),
+            Self::SignalIsRed { device } => f
+                .debug_struct("SignalIsRed")
+                .field("device", &device.index())
+                .finish(),
+            Self::SignalIsGreen { device } => f
+                .debug_struct("SignalIsGreen")
+                .field("device", &device.index())
+                .finish(),
+            Self::SignalIsAmber { device } => f
+                .debug_struct("SignalIsAmber")
+                .field("device", &device.index())
+                .finish(),
+            Self::TurnoutIsClosed { device } => f
+                .debug_struct("TurnoutIsClosed")
+                .field("device", &device.index())
+                .finish(),
+            Self::TurnoutIsThrown { device } => f
+                .debug_struct("TurnoutIsThrown")
                 .field("device", &device.index())
                 .finish(),
             Self::LocoForward { device, speed } => f

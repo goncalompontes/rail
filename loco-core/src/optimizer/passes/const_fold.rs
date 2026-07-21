@@ -6,7 +6,7 @@ use crate::{
     semantic::check::store::DefStore,
     core::id::Id,
     core::id_vec::IdVec,
-    semantic::ir::program::{HirBlock, HirExpr, HirExprKind, HirProgram, HirStmt},
+    semantic::ir::program::{HirBlock, HirExpr, HirExprKind, HirProgram, HirStmt, HirTerminator},
     semantic::ir::ty::{BindDef, Ty},
     semantic::ir::value::Value,
 };
@@ -18,20 +18,171 @@ pub struct Ctx<'a> {
 
 pub fn apply(program: &mut HirProgram) -> bool {
     let mut changed = false;
-    let env = HashMap::<Id<BindDef>, Value>::new();
+    let mut env = HashMap::<Id<BindDef>, Value>::new();
     let defs = &program.store;
     let mut ctx = Ctx { env, defs };
-    program.init_bodies.iter_mut().for_each(|body| {
+
+    // Fold init bodies and record resolved values for BindRef resolution
+    let bind_ids: Vec<_> = program.init_bodies.keys().collect();
+    for &bind_id in &bind_ids {
+        let body = program.init_bodies.get_mut(bind_id).unwrap();
         const_fold_expr(&mut body.exprs, body.root, &mut ctx, &mut changed);
-    });
+        if let HirExprKind::Const(value) = &body.exprs[body.root].kind {
+            ctx.env.insert(bind_id, value.clone());
+        }
+    }
+
     for proc in program.proc_bodies.iter_mut() {
         const_fold_block(&mut proc.body, &mut ctx, &mut changed);
     }
+
     changed
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::id_map::IdMap;
+    use crate::semantic::check::store::DefStore;
+    use crate::semantic::ir::program::{HirBlock, HirExpr, HirExprKind, HirProc, HirStmt, HirTerminator};
+    use crate::semantic::ir::ty::{BindDef, DeviceDef, DeviceKind, ProcDef, ProcKind};
+    use crate::semantic::ir::value::{InitBody, IntrinsicCall, Value};
+    use smolvec::SmolVec;
+
+    #[test]
+    fn init_body_bind_ref_in_intrinsic_call_resolved() {
+        let mut store = DefStore::new();
+        let device_id = store.insert_device(DeviceDef {
+            kind: DeviceKind::Turnout,
+            fields: SmolVec::new(),
+            methods: SmolVec::new(),
+            pin_requirements: vec![],
+        });
+
+        // Init body for t1
+        let mut init_exprs1 = IdVec::new();
+        let init_root1 = init_exprs1.allocate();
+        init_exprs1.assign(&init_root1, HirExpr {
+            kind: HirExprKind::MakeComposite { ty: Ty::Device(device_id), args: vec![].into() },
+            ty: Ty::Device(device_id),
+            span: (0..0).into(),
+        });
+        let bind_id1 = store.insert_bind(BindDef(Ty::Device(device_id)));
+        let mut init_bodies = IdMap::new();
+        init_bodies.insert(bind_id1, InitBody { exprs: init_exprs1, root: init_root1 });
+
+        // Init body for t2
+        let mut init_exprs2 = IdVec::new();
+        let init_root2 = init_exprs2.allocate();
+        init_exprs2.assign(&init_root2, HirExpr {
+            kind: HirExprKind::MakeComposite { ty: Ty::Device(device_id), args: vec![].into() },
+            ty: Ty::Device(device_id),
+            span: (0..0).into(),
+        });
+        let bind_id2 = store.insert_bind(BindDef(Ty::Device(device_id)));
+        init_bodies.insert(bind_id2, InitBody { exprs: init_exprs2, root: init_root2 });
+
+        // Proc body with IntrinsicCall containing BindRefs
+        let mut body_exprs = IdVec::new();
+        let bind_ref1 = body_exprs.allocate();
+        body_exprs.assign(&bind_ref1, HirExpr {
+            kind: HirExprKind::BindRef { name: crate::shared::interner::intern("t1"), id: bind_id1 },
+            ty: Ty::Device(device_id),
+            span: (0..0).into(),
+        });
+        let bind_ref2 = body_exprs.allocate();
+        body_exprs.assign(&bind_ref2, HirExpr {
+            kind: HirExprKind::BindRef { name: crate::shared::interner::intern("t2"), id: bind_id2 },
+            ty: Ty::Device(device_id),
+            span: (0..0).into(),
+        });
+        let cond = body_exprs.allocate();
+        body_exprs.assign(&cond, HirExpr {
+            kind: HirExprKind::IntrinsicCall(IntrinsicCall::TurnoutIsClosed { device: bind_ref1 }),
+            ty: Ty::Condition,
+            span: (0..0).into(),
+        });
+        let mut then_block_exprs = IdVec::new();
+        let bind_ref2_inner = then_block_exprs.allocate();
+        then_block_exprs.assign(&bind_ref2_inner, HirExpr {
+            kind: HirExprKind::BindRef { name: crate::shared::interner::intern("t2"), id: bind_id2 },
+            ty: Ty::Device(device_id),
+            span: (0..0).into(),
+        });
+        let throw_call = then_block_exprs.allocate();
+        then_block_exprs.assign(&throw_call, HirExpr {
+            kind: HirExprKind::IntrinsicCall(IntrinsicCall::TurnoutThrow { device: bind_ref2_inner }),
+            ty: Ty::Unit,
+            span: (0..0).into(),
+        });
+        let then_expr = body_exprs.allocate();
+        body_exprs.assign(&then_expr, HirExpr {
+            kind: HirExprKind::Block(HirBlock {
+                exprs: then_block_exprs,
+                stmts: vec![],
+                terminator: HirTerminator::Expr(throw_call),
+            }),
+            ty: Ty::Unit,
+            span: (0..0).into(),
+        });
+        let if_expr = body_exprs.allocate();
+        body_exprs.assign(&if_expr, HirExpr {
+            kind: HirExprKind::If { cond, then: then_expr, else_: None },
+            ty: Ty::Unit,
+            span: (0..0).into(),
+        });
+
+        let proc_body = HirBlock {
+            exprs: body_exprs,
+            stmts: vec![HirStmt::Expr(if_expr)],
+            terminator: HirTerminator::Unit,
+        };
+        let proc_id = store.insert_proc(ProcDef {
+            kind: ProcKind::Proc,
+            name: crate::shared::interner::intern("test"),
+            params: SmolVec::new(),
+            param_ids: SmolVec::new(),
+            ret: Some(Ty::Unit),
+        });
+        let mut proc_bodies = IdMap::new();
+        proc_bodies.insert(proc_id, HirProc { kind: ProcKind::Proc, params: SmolVec::new(), body: proc_body });
+        let mut program = HirProgram { store, proc_bodies, startup_proc: None, init_bodies };
+
+        let changed = apply(&mut program);
+        assert!(changed);
+
+        // Verify both BindRefs were resolved inside the IntrinsicCalls
+        let proc_body2 = &program.proc_bodies.values_mut().next().unwrap().body;
+        let cond_id = match proc_body2.stmts[0] {
+            HirStmt::Expr(id) => id,
+            _ => panic!(),
+        };
+        let if_expr = &proc_body2.exprs[cond_id];
+        match &if_expr.kind {
+            HirExprKind::If { cond, then: _, else_: _ } => {
+                let cond = &proc_body2.exprs[*cond];
+                match &cond.kind {
+                    HirExprKind::IntrinsicCall(ic) => {
+                        match ic {
+                            IntrinsicCall::TurnoutIsClosed { device } => {
+                                match &proc_body2.exprs[*device].kind {
+                                    HirExprKind::Const(Value::Device { .. }) => {}
+                                    other => panic!("cond BindRef not resolved: {:?}", other),
+                                }
+                            }
+                            _ => panic!("wrong intrinsic: {:?}", ic),
+                        }
+                    }
+                    other => panic!("cond not IntrinsicCall: {:?}", other),
+                }
+            }
+            other => panic!("not If: {:?}", other),
+        }
+    }
+
+}
+
 fn const_fold_block(block: &mut HirBlock, ctx: &mut Ctx, changed: &mut bool) {
-    // Recurse into nested blocks
     for stmt in &mut block.stmts {
         match stmt {
             HirStmt::Expr(id) => const_fold_expr(&mut block.exprs, *id, ctx, changed),
@@ -50,6 +201,10 @@ fn const_fold_block(block: &mut HirBlock, ctx: &mut Ctx, changed: &mut bool) {
                 const_fold_expr(&mut block.exprs, *call, ctx, changed);
             }
         }
+    }
+    // Process the block's tail expression (if any)
+    if let HirTerminator::Expr(term_id) = block.terminator {
+        const_fold_expr(&mut block.exprs, term_id, ctx, changed);
     }
 }
 
@@ -151,6 +306,7 @@ fn const_fold_expr(exprs: &mut IdVec<HirExpr>, id: Id<HirExpr>, ctx: &mut Ctx, c
         }
         HirExprKind::Block(block) => const_fold_block(block, ctx, changed),
         HirExprKind::IntrinsicCall(_) | HirExprKind::Const(_) | HirExprKind::Call { .. } => {}
+        _ => {}
     }
 }
 
