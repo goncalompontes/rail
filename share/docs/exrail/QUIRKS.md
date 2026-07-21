@@ -2,6 +2,9 @@
 
 **Date**: 2026-07-03
 **Source**: Direct code analysis of CommandStation-EX repository
+**Updated**: 2026-07-21 — added §5, a cross-check of our own codegen (`loco-core/src/codegen/render/statements.rs`)
+against the opcode names documented here and in SPEC.md. Everything else in this file was re-verified against
+the current compiler and is still accurate; no other corrections were needed.
 
 ---
 
@@ -504,6 +507,38 @@ const int16_t LOCO_ID_WAITING=-99;
 ```
 
 This sentinel value is used for `READ_LOCO` handshake. If a loco actually has address 65437 (-99 as int16), the READ_LOCO handshake will incorrectly treat it as "still waiting". In practice, DCC addresses don't go this high so this is safe.
+
+---
+
+## 5. Cross-Check: Our Codegen's Opcode Spelling (2026-07-21)
+
+While verifying this document against the current Rail compiler for a code-review pass, the following opcode
+name mismatches were found between `loco-core/src/codegen/render/statements.rs`'s `render_if_condition` /
+`render_if_condition_inline` and the opcode names documented in §1.1 above and in SPEC.md §2.2/§3.6/§11.2 (both
+of which were derived from `EXRAIL2.cpp`/`EXRAIL2.h` directly, not from web docs):
+
+| `IfCondition` variant | Renderer emits | Documented EXRAIL opcode | Verified against |
+|---|---|---|---|
+| `Reserved` | `IFRESERVED(id)` | `IFRESERVE(id)` (no trailing D) | §1.1 above (`OPCODE_IFRESERVE` in `EXRAIL2.cpp`), confirmed live on dcc-ex.com |
+| `StashedHere` | `IFSTASHEDHERE(id)` | `IFSTASHED_HERE(id)` | SPEC.md §2.2/§3.6 |
+| `BitmapAll` | `IFBITMAPALL(...)` | `IFBITMAP_ALL(...)` | SPEC.md §2.2/§3.6 |
+| `BitmapAny` | `IFBITMAPANY(...)` | `IFBITMAP_ANY(...)` | SPEC.md §2.2/§3.6 |
+| `RouteActive` | `IFROUTEACTIVE(id)` | `IFROUTE_ACTIVE(id)` | SPEC.md §2.2/§3.6 (corrected 2026-07-21, see below) |
+| `RouteInactive` | `IFROUTEINACTIVE(id)` | `IFROUTE_INACTIVE(id)` | SPEC.md §2.2/§3.6 |
+| `RouteHidden` | `IFROUTEHIDDEN(id)` | `IFROUTE_HIDDEN(id)` | SPEC.md §2.2/§3.6 |
+| `RouteDisabled` | `IFROUTEDISABLED(id)` | `IFROUTE_DISABLED(id)` | SPEC.md §2.2/§3.6 |
+
+**Note on the route-state names:** SPEC.md previously spelled these `IF_ROUTE_ACTIVE` etc. (underscore before
+`ROUTE`). Verified against `EXRAIL2MacroBase.h` on GitHub: the real macro is `IFROUTE_ACTIVE` — **no** underscore
+between `IF` and `ROUTE` (the underscore only appears before `ACTIVE`/`INACTIVE`/etc.). SPEC.md has been corrected
+throughout (§2.2, §3.6, §9.4/§11.2, §14) as part of this doc-verification pass. The renderer's `IFROUTEACTIVE`
+(missing the underscore before `ACTIVE`) is still wrong either way.
+
+**This is flagged here as a fact-check note, not fixed in code** — doc verification was the scope of this pass.
+If any of these `IfCondition` variants are actually exercised by current Rail programs (check GAP_REGISTER.md —
+`RESERVE`/`FREE` block management is still P1/not emitted, and `ROUTE`/`AUTOMATION` WiThrottle lowering is also
+still pending per GAP_REGISTER §2), the emitted EXRAIL would fail to compile in the C preprocessor, since these
+are not valid macro names. Worth a dedicated look during the codegen review of `render/statements.rs`.
 
 ---
 

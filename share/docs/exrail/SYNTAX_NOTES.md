@@ -3,6 +3,10 @@
 **Date**: 2025-07-03
 **Status**: Wave 1 — Web Discovery (preliminary)
 **Next**: Wave 2 — Community & Real-World Scripts; Wave 3 — C++ Source Code Verification
+**Updated**: 2026-07-21 — re-verified against the current compiler and GAP_REGISTER.md. This file's `SERVO_SIGNAL(vpin,
+redpos, amberpos, greenpos)` signature (line 425/689, no separate id) turned out to be *correct* — it was SPEC.md
+(the later, supposedly more authoritative Wave 5 doc) that had introduced an erroneous 5-parameter form; SPEC.md
+has now been fixed to match this file. No other changes made here.
 
 ---
 

@@ -2,8 +2,15 @@
 
 > **Status:** Final Assembly (Wave 5)
 > **Compiled:** 2026-07-03
+> **Updated:** 2026-07-21 — verified against current compiler codegen (`loco-core/src/codegen/**`) and GAP_REGISTER.md.
+>   Fixed `SERVO_SIGNAL` grammar (was showing a non-existent separate `signal_id` param; confirmed via dcc-ex.com that
+>   the signal ID is derived from the vpin, same as plain `SIGNAL`). Added §9.3 note that `SERVO_SIGNAL`'s ID follows
+>   the same VPIN-as-ID rule as `SIGNAL`/`SIGNALH`, matching the compiler's `lower/device.rs` behavior (confirmed correct
+>   per GAP_REGISTER "Signal/Sensor ID semantics" entry). Cross-checked `Ty::Condition` device methods
+>   (`is_red`/`is_closed`/`is_active`, etc.) against §6.3/§7.3 IF-opcode semantics — no spec changes needed, they lower
+>   directly to the documented `IF*` opcode family. Flagged a suspected renderer bug (opcode name mismatches) in
+>   QUIRKS.md §5 for the code reviewer — not fixed here since it's a code issue, not a doc issue.
 > **Sources:** CommandStation-EX source code (commit `23df5ae`), DCC-EX web documentation, direct C++ macro analysis
-> **Purpose:** Target specification for the Rail → EXRAIL codegen backend
 
 ---
 
@@ -169,7 +176,7 @@ signal_definition   = "SIGNAL" '(' vpin ',' vpin ',' vpin ')'
                     | "VIRTUAL_SIGNAL" '(' signal_id ')'
                     | "DCC_SIGNAL" '(' signal_id ',' addr ',' subaddr ')'
                     | "DCCX_SIGNAL" '(' signal_id ',' aspect ',' aspect ',' aspect ')'
-                    | "SERVO_SIGNAL" '(' signal_id ',' vpin ',' position ',' position ',' position ')'
+                    | "SERVO_SIGNAL" '(' vpin ',' position ',' position ',' position ')'
                     | "NEOPIXEL_SIGNAL" '(' signal_id ',' colour ',' colour ',' colour ')'
                     ;
 
@@ -382,10 +389,10 @@ compound_if         = "IFCLOSED" '(' turnout_id ')'
                     | "IFBITMAP_ALL" '(' vpin ',' mask ')'
                     | "IFBITMAP_ANY" '(' vpin ',' mask ')'
                     | "IFTTPOSITION" '(' turntable_id ',' position ')'
-                    | "IF_ROUTE_ACTIVE" '(' id ')'
-                    | "IF_ROUTE_INACTIVE" '(' id ')'
-                    | "IF_ROUTE_HIDDEN" '(' id ')'
-                    | "IF_ROUTE_DISABLED" '(' id ')'
+                    | "IFROUTE_ACTIVE" '(' id ')'
+                    | "IFROUTE_INACTIVE" '(' id ')'
+                    | "IFROUTE_HIDDEN" '(' id ')'
+                    | "IFROUTE_DISABLED" '(' id ')'
                     | "IF_ALL" '(' vpin_list ')'
                     | "IF_ANY" '(' vpin_list ')'
                     ;
@@ -616,7 +623,7 @@ Stash: `STASH`, `PICKUP_STASH`, `CLEAR_STASH`, `CLEAR_ALL_STASH`, `CLEAR_ANY_STA
 
 Wait: `AT`, `AFTER`, `ATTIMEOUT`, `ATGTE`, `ATLT`, `WAITFORTT`, `AFTEROVERLOAD`
 
-Conditional: `IFCLOSED`, `IFTHROWN`, `IFRED`, `IFAMBER`, `IFGREEN`, `IFGTE`, `IFLT`, `IFRE`, `IFTIMEOUT`, `IFRANDOM`, `IFRESERVE`, `IFSTASH`, `IFSTASHED_HERE`, `IFLOCO`, `IFBITMAP_ALL`, `IFBITMAP_ANY`, `IFTTPOSITION`, `IF_ROUTE_ACTIVE`, `IF_ROUTE_INACTIVE`, `IF_ROUTE_HIDDEN`, `IF_ROUTE_DISABLED`, `IF_ALL`, `IF_ANY`
+Conditional: `IFCLOSED`, `IFTHROWN`, `IFRED`, `IFAMBER`, `IFGREEN`, `IFGTE`, `IFLT`, `IFRE`, `IFTIMEOUT`, `IFRANDOM`, `IFRESERVE`, `IFSTASH`, `IFSTASHED_HERE`, `IFLOCO`, `IFBITMAP_ALL`, `IFBITMAP_ANY`, `IFTTPOSITION`, `IFROUTE_ACTIVE`, `IFROUTE_INACTIVE`, `IFROUTE_HIDDEN`, `IFROUTE_DISABLED`, `IF_ALL`, `IF_ANY`
 
 Bitmap: `BITMAP_AND`, `BITMAP_OR`, `BITMAP_XOR`, `BITMAP_INC`, `BITMAP_DEC`
 
@@ -887,7 +894,7 @@ Runtime conditional logic is expressed through dedicated opcodes, NOT general ex
 | Stash state | `IFSTASH`, `IFSTASHED_HERE` |
 | Loco match | `IFLOCO(id1, id2, ...)` |
 | Bitmap | `IFBITMAP_ALL(vpin, mask)`, `IFBITMAP_ANY(vpin, mask)` |
-| Route state | `IF_ROUTE_ACTIVE`, `IF_ROUTE_INACTIVE`, etc. |
+| Route state | `IFROUTE_ACTIVE`, `IFROUTE_INACTIVE`, etc. |
 | Turntable | `IFTTPOSITION(tt_id, pos)` |
 | Multi-sensor | `IF_ALL(vpin...)`, `IF_ANY(vpin...)` |
 
@@ -1251,13 +1258,21 @@ Sensors are polled by `EXRAILSensor::checkAll()` in each `loop()` cycle. Debounc
 | `VIRTUAL_SIGNAL` | `VIRTUAL_SIGNAL(id)` | signal_id | Software-only signal |
 | `DCC_SIGNAL` | `DCC_SIGNAL(id,addr,sub)` | id, DCC addr, subaddr | DCC accessory signal |
 | `DCCX_SIGNAL` | `DCCX_SIGNAL(id,r,a,g)` | id, redAsp, amberAsp, greenAsp | DCC extended signal (aspect-based) |
-| `SERVO_SIGNAL` | `SERVO_SIGNAL(id,vpin,r,a,g)` | id, vpin, redPos, amberPos, greenPos | Servo semaphore signal |
+| `SERVO_SIGNAL` | `SERVO_SIGNAL(vpin,r,a,g)` | vpin, redPos, amberPos, greenPos | Servo semaphore signal (no separate id — see below) |
 | `NEOPIXEL_SIGNAL` | `NEOPIXEL_SIGNAL(id,rc,ac,gc)` | id, redCol, amberCol, greenCol | Neopixel signal |
 | `ASPECT` | `ASPECT(addr,value)` | addr (<<5\|value) | Send DCC extended accessory aspect |
 | `WAIT_WHILE_RED` | `WAIT_WHILE_RED(id)` | signal_id | Stop loco, wait until signal is not red |
 
 **Signal implementation details:**
 - `SIGNAL()` ID is actually the red pin number (not a user-assigned ID)
+- `SERVO_SIGNAL()` has the same rule: there is no separate `signal_id` parameter — the ID used in
+  `RED`/`AMBER`/`GREEN`/`IFRED`/etc. is the `vpin` argument itself (verified against dcc-ex.com/exrail; an
+  earlier draft of this doc's §2.2 grammar incorrectly listed a 5-param form with a distinct `signal_id`).
+  This matches the Rail compiler's `codegen/lower/device.rs`, which sets
+  `id = SignalId::new_checked(vpin.get())` for both `Signal` and `ServoSignal` device kinds — confirmed correct,
+  not a codegen bug.
+- `DCC_SIGNAL`, `DCCX_SIGNAL`, and `NEOPIXEL_SIGNAL` DO take a genuine separate `signal_id`/`Address` parameter —
+  only the pin-driven signal kinds (`SIGNAL`, `SIGNALH`, `SERVO_SIGNAL`) collapse ID and pin.
 - `SIGNAL` uses LOW = active; `SIGNALH` uses HIGH = active
 - Synthesized amber: if `amberpin == 0`, both red and green pins light simultaneously
 - Neopixel signals take 2 slots in `SignalDefinitions[]` (RG + B split)
@@ -1516,7 +1531,7 @@ Complete opcode enum from `EXRAIL2.h`:
 | **Output** | `SET`, `RESET`, `BLINK`, `SERVO`, `NEOPIXEL`, `ANOUT`, `FADE`, `BITMAP_AND`, `BITMAP_OR`, `BITMAP_XOR`, `BITMAP_INC`, `BITMAP_DEC` |
 | **Sensor Wait** | `AT`, `ATGTE`, `ATLT`, `AFTER`, `AFTEROVERLOAD`, `ATTIMEOUT1`, `ATTIMEOUT2` |
 | **Timing** | `DELAY`, `DELAYMINS`, `DELAYMS`, `RANDWAIT` |
-| **Flow** | `IF`, `IFNOT`, `IFGTE`, `IFLT`, `IFRANDOM`, `IFRED`, `IFAMBER`, `IFGREEN`, `IFCLOSED`, `IFTHROWN`, `IFLOCO`, `IFSTASH`, `IFSTASHED_HERE`, `IFTIMEOUT`, `IFRESERVE`, `IFRE`, `IFBITMAP_ALL`, `IFBITMAP_ANY`, `IF_ROUTE_ACTIVE`, `IF_ROUTE_INACTIVE`, `IF_ROUTE_HIDDEN`, `IF_ROUTE_DISABLED`, `IFTTPOSITION`, `IF_ALL`, `IF_ANY`, `ELSE`, `ENDIF` |
+| **Flow** | `IF`, `IFNOT`, `IFGTE`, `IFLT`, `IFRANDOM`, `IFRED`, `IFAMBER`, `IFGREEN`, `IFCLOSED`, `IFTHROWN`, `IFLOCO`, `IFSTASH`, `IFSTASHED_HERE`, `IFTIMEOUT`, `IFRESERVE`, `IFRE`, `IFBITMAP_ALL`, `IFBITMAP_ANY`, `IFROUTE_ACTIVE`, `IFROUTE_INACTIVE`, `IFROUTE_HIDDEN`, `IFROUTE_DISABLED`, `IFTTPOSITION`, `IF_ALL`, `IF_ANY`, `ELSE`, `ENDIF` |
 | **Subroutine** | `FOLLOW`, `CALL`, `RETURN`, `RANDOM_FOLLOW`, `RANDOM_CALL` |
 | **Task** | `START`, `START_SHARED`, `START_SEND`, `SENDLOCO`, `SETLOCO`, `SETFREQ`, `ENDTASK`, `KILLALL`, `PAUSE`, `RESUME`, `AUTOSTART` |
 | **Section** | `RESERVE`, `FREE`, `FREEALL`, `LATCH`, `UNLATCH` |
@@ -2038,6 +2053,7 @@ Rail should use the standard EXRAIL output macros and let the existing infrastru
 | SET_TRACK track mask = 0x0F | Track ID must be 0-15 | Validate track IDs |
 | Text strings are compile-time only | No runtime string construction | All strings must be literal at compile time |
 | STEALTH bypasses VM | Ultimate escape hatch | Avoid for portability; use for Rail runtime support functions |
+| Negative VPIN not representable in Rail | `codegen/types.rs`'s `VPin` newtype is `u16` (0–65535), so the compiler cannot currently emit an inverted-read VPIN (§4.3) even though EXRAIL supports it | Known gap — not tracked in GAP_REGISTER.md as of 2026-07-21; flag for triage if inverted sensors are needed |
 
 ### 14.12 Deployment
 
@@ -2071,6 +2087,18 @@ For a fully automated pipeline, Rail could wrap:
 | debug output | `PRINT`, `BROADCAST`, `DIAG` | §9.9 |
 | timing | `DELAY`, `DELAYMINS`, `DELAYRANDOM` | §7.12 |
 | deployment | `myAutomation.h` → Arduino flash | §13.5 |
+| device condition methods (`.is_red()`, `.is_closed()`, `.is_active()`, etc.) | `IFRED`/`IFCLOSED`/`IF(vpin)`-family opcodes via `Ty::Condition` | §4.7, §6.3 |
+
+### 14.14 `Ty::Condition` and Device Condition Methods (added 2026-07-21)
+
+The Rail type checker has a dedicated `Ty::Condition` type (`loco-core/src/semantic/ir/ty.rs`) assigned to
+boolean-flavored device method calls: `signal.is_red()/is_green()/is_amber()`, `turnout.is_closed()/is_thrown()`,
+`sensor.is_active()`. These are NOT plain `Bool` — they can only appear as the condition of an `if`, mirroring
+EXRAIL's own restriction that runtime conditionals exist only as dedicated `IF*` opcodes, never as general boolean
+expressions (§6.3). `codegen/lower/expr.rs`'s `try_lower_condition` maps each `DeviceMethod` variant directly to the
+corresponding `IfCondition` (e.g. `SignalIsRed` → `IfCondition::Red`, `SensorIsActive` → `IfCondition::Active`), which
+the renderer then emits as `IFRED(id)`, `IF(vpin)`, etc. This is a faithful, minimal encoding of §4.7/§7.3 — no gaps
+found here.
 
 ---
 

@@ -4,6 +4,10 @@
 **Wave**: 3 — C++ Source Code Verification
 **Repository**: [DCC-EX/CommandStation-EX](https://github.com/DCC-EX/CommandStation-EX)
 **Key files**: EXRAIL2.h, EXRAIL2.cpp, EXRAILMacros.h, EXRAIL2Parser.cpp, EXRAILSensor.cpp, EXRAILAsserts.h
+**Updated**: 2026-07-21 — re-verified against the current compiler (`codegen/lower`, `codegen/render`, `Ty::Condition`
+in `semantic/ir/ty.rs`) and against GAP_REGISTER.md. This document's opcode names and VPIN/flag semantics
+(§3.4, §1.6/§3.3) were confirmed still accurate; the discrepancies found this pass were in SPEC.md's grammar and
+in our own renderer (see QUIRKS.md §5), not here. No content changes were needed in this file.
 
 ---
 

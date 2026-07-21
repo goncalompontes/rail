@@ -1,0 +1,1 @@
+i have the debugger, target remote args, symbol files, sysroot, path mappings and before launch. i also have allow multiple instances, the name, store as project file, show this page, activate tool window and focus tool window

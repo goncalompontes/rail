@@ -1,0 +1,479 @@
+# Compiler Review — Bugs, Anti-Patterns, and Gaps
+
+**Date:** 2026-07-21 (updated same day with a targeted follow-up pass)
+**Scope:** Full pipeline (parser → name resolution → type checker/HIR → optimizer/HW allocation → EXRAIL lowering/rendering → CLI/infra)
+**Method:** Six independent deep-dive passes, one per pipeline stage, followed by a two-agent follow-up pass covering what the first round didn't reach (remaining parser files, pretty-printer round-trip, `rib.rs`, and definitively closing two open questions from the optimizer section). Every finding below was traced through actual source (and in many cases empirically confirmed with throwaway test probes, reverted afterward) — nothing here is speculative. **"Not reached"** notes at the end of each section list what's still unreviewed.
+
+**How to read this:** findings are grouped by pipeline stage, most severe first within each group. Severity key: **bug** (wrong/crashing behavior on valid or plausible input) > **anti-pattern** (works today, but fragile/duplicated/misleading) > **gap** (missing feature or documentation, not a defect). Entries marked **[UPDATE]** were revised by the follow-up pass — read the update note, the original framing was superseded.
+
+---
+
+## 0. Top findings (cross-cutting, read this first)
+
+If you fix nothing else, these make the compiler currently unable to do its one job (control a locomotive) or unsafe to run on ordinary input:
+
+1. **Every locomotive-movement command emits EXRAIL that cannot compile.** `loco.forward()/reverse()/stop()/set_speed()` all lower to `ExplicitLocoCommand`, rendered as fabricated dot-syntax (`LOCO(3).FWD(50)`) — EXRAIL has no such macro. See [§5.1](#51-bug--critical-explicit-loco-commands-render-fabricated-dot-syntax-that-cannot-compile).
+2. **`SIGNAL(...)` definitions render a Rust `Debug` string as a C++ token** (`SIGNAL(Standard, 25)`), and the `signal` device can only ever carry one pin when the real macro needs three. See [§5.2](#52-bug--critical-signal-definition-renders-a-rust-debug-string-as-a-c-token-wrong-arity).
+3. **[UPDATE] Any proc with a device-typed parameter silently controls the wrong device.** The dead `inline` pass isn't just latent (as originally framed) — it's confirmed live, silent, wrong-hardware-behavior: a device parameter reference in a non-inlined proc resolves via `.unwrap_or_else(|| XxxId::new_checked(1))` with **no error pushed on miss**, so the compiled program silently defaults to device id 1 instead of the caller's actual argument. See [§4.2](#42-bug-confirmed--optimizerpassesinliners-is-a-stub-wired-in-as-if-real).
+4. **A device condition method used anywhere but a bare `if` condition crashes the compiler** (`unreachable!()`) — confirmed independently by three separate review passes. See [§3.1](#31-bug--reachable-panic-condition-method-used-outside-if-position).
+5. **[UPDATE] Any duplicate top-level name (proc, composite, route, automation — not just the two cases originally found) is a systemic crash/data-loss bug**, not two isolated ones. `declare()` emits a correct "duplicate name" diagnostic but never gates `define()` from re-processing the same item, which crashes in debug builds and silently corrupts (last-definition-wins) in release. §2.1 and §2.2 below are now understood as two symptoms of this one root cause. See [§2.10](#210-bug-crash-confirmed--any-duplicate-top-level-name-not-just-startupbuiltin-collisions-is-a-systemic-crash).
+6. **The pretty-printer cannot round-trip essentially any non-trivial program.** It silently drops every block's tail expression and omits the required `;` after every plain statement/binding — parse → print → reparse fails or silently corrupts for anything beyond a single-statement, tail-less body. See [§1.7](#17-bug-critical--pretty-printer-drops-every-blocks-tail-expression-entirely) and [§1.8](#18-bug-critical--stmtexprstmtbinding-pretty-print-with-no-trailing--making-output-unparseable-or-silently-reinterpreted).
+
+---
+
+## 1. Parser & Lexer
+
+**Files covered:** `lexer.rs`, `ast.rs`, `parser/mod.rs`, `combinator/{mod,expr,util,import,program,stmt,actor,binding}.rs`, plus cross-checks into `resolve.rs`.
+**Not reached:** `combinator/{composite,proc,route,automation,startup,types}.rs`, all of `pretty/*.rs` (the pretty-printer round-trip check was not performed at all — flagged as a real gap in coverage, not a finding).
+
+### 1.1 BUG (high) — constructor field values silently truncate for any identifier-led expression
+
+`combinator/binding.rs:32-56` (`field_init_parser`). The `ref_value` alternative (bare identifier) is tried before `expr_value`, and `choice` takes the first alternative that succeeds rather than the longest match. Since `ref_value` has no lookahead to check the identifier isn't the start of something longer, **any field value that starts with an identifier and is more than just that identifier fails to parse**:
+
+- `new Sensor { addr: get_addr() }` — fails on `LeftParen`
+- `new Sensor { addr: other.addr }` — fails on `Dot`
+- `new Sensor { addr: modx::CONST }` — fails on `PathSep`
+- `new Sensor { addr: x + 1 }` — fails on `Plus`
+
+Only expressions starting with a non-identifier token (literals, `if`, `(`, `{`) or a bare name reach `expr_value`. This is much narrower than `FieldValue::Expr`'s doc comment ("an arbitrary expression") implies, and it silently breaks exactly the field values that read most naturally in this domain (`x.y`, `f()`, `path::CONST`).
+
+**Fix direction:** reorder `expr_value` before `ref_value`, or add a lookahead assertion to `ref_value` that the next token isn't a postfix/binary continuation.
+
+### 1.2 BUG (high) — bare nested block can only discard a tail value in final position
+
+`combinator/stmt.rs:89-94` (`nested_block`) hardcodes `tail: None` — unlike `block_parser` (used everywhere else), it has no slot for a trailing tail expression. So `{ 42 } true;` inside a proc body fails to parse: `nested_block` can't match `{ 42 }` (its `stmt.repeated()` requires every line to be a full statement), and `expr_stmt` parses `{ 42 }` as a block-*expression* but then requires an immediate `;`, which isn't there (next token is `true`). A block-as-statement is only usable when it's the *last* statement of its enclosing block or contains no tail value — invisible from the grammar docs, and untested (the one `nested_block` test uses an empty inner block).
+
+### 1.3 BUG (medium-high) — unary operator nesting is asymmetric: `not -x` parses, `-not x` doesn't
+
+`combinator/expr.rs:256-282`. `neg`'s right operand is hardcoded to `postfix` (never re-enters `not`-parsing), while `Not.repeated()` wraps `neg`. Confirmed: `not -x;` parses (`Not(Neg(x))`); `-not x;` and `- not x;` both fail. Nothing in the type system motivates this being one-directional — reads as a bug, not a deliberate restriction, and it isn't tested or documented anywhere.
+
+### 1.4 GAP (confirmed) — `pin` is a reserved-but-completely-dead keyword
+
+`lexer.rs:63-64`. Same status as `for`/`impl`/`layout` (already flagged in `RAIL_LANGUAGE.md`) — lexed as a keyword, never referenced by any grammar production, so `let pin = const 1;` fails to parse. More severe than the other three in practice: this is a physical-model-railway DSL, and `pin` is an extremely natural user field/parameter name unrelated to auto-allocated VPINs. Should be added to the tracked reserved-keyword item in `GAP_REGISTER.md` with higher priority than the other three, given the likely name collision.
+
+### 1.5 Anti-pattern (low-medium) — `PathIdent.id` doc comment is simply wrong
+
+`ast.rs:271-278` claims `PathIdent.id` is "the `NodeId` name resolution records against," but `path_expr_parser` allocates a fresh id for `PathIdent` separately from the enclosing `Expr`'s id, and `resolve.rs:268` keys resolution off the *enclosing Expr's* id, not `path.id`. `PathIdent.id` appears to be write-only — a maintenance trap for anyone who trusts the doc comment. Not exhaustively confirmed dead (import resolution wasn't checked against this specifically).
+
+### 1.6 Gap (test coverage) — the Pratt expression parser has zero dedicated unit tests
+
+`combinator/expr.rs` — the file implementing the 10-level precedence table, unary chaining, and postfix chains has no `#[test]` blocks at all, and is only exercised indirectly through other files' smoke tests. This is exactly the highest-risk file for precedence/associativity bugs (see §1.3) and the least tested.
+
+### Follow-up pass — remaining combinator files & pretty-printer round-trip
+
+*(Covers `combinator/{composite,proc,route,automation,startup,types}.rs` and `pretty/{mod,decl,expr,stmt}.rs`, previously unreached. The pretty-printer had never been round-trip tested at all — this pass did that for the first time and found it broken for the common case, not just "untested.")*
+
+### 1.7 BUG (critical) — pretty-printer drops every block's tail expression entirely
+
+`parser/pretty/expr.rs`, `impl<S> DisplayWith for Block<'_, S>` (~line 156-174). The formatter iterates `self.stmts` but never reads `self.tail: Option<Expr>` at all. Confirmed: `proc f() { let x = 1; x }` pretty-prints as `proc f() {\n    let x = 1\n}` — the tail `x` vanishes with no error. Reproduced identically through `route`/`automation`/`startup` bodies and through nested blocks inside an actor's `do { ... }` transition action.
+
+### 1.8 BUG (critical) — `Stmt::Expr`/`Stmt::Binding` pretty-print with no trailing `;`, making output unparseable or silently reinterpreted
+
+`parser/pretty/stmt.rs:12` (`Stmt::Expr`) and `:14-23` (`Stmt::Binding`) never emit the `;` the grammar requires — `Launch`/`Fork`/`Send` do append it correctly, so this is an inconsistency within the same file rather than a universal omission. Confirmed via round-trip: `proc f() { 42; true; }` → pretty-prints without semicolons → **reparse fails outright** (`expected 'Semicolon'`). Worse: when the missing `;` happens not to cause an outright parse failure (e.g. a single-statement body), it silently reclassifies what was a `Stmt::Expr` as the block's `tail` on reparse instead — compounding with §1.7 so that printing the reparsed tree a second time drops the value again (observed: `route r = "desc" { 1; }` → pretty has `1` in the body → reparsed-then-reprinted shows an **empty** body).
+
+**Combined severity of §1.7+§1.8:** the pretty-printer cannot round-trip essentially any non-trivial block (more than one statement, or any tail value). This confirms and goes well beyond the original review's "round-trip untested" flag — it isn't just untested, it's broken for the common case. Isolating these two bugs (using empty/single-statement-free bodies) confirmed the rest of the printer — composites, actors (including transition/state structure), and multi-segment/qualified type syntax — round-trips correctly; every observed failure traces back to these two.
+
+### 1.9 BUG (minor) — `#[intrinsic(Name)]` attribute silently dropped by the pretty-printer
+
+`parser/pretty/decl.rs`, `DisplayWith for ProcDef` (~48-72): `ProcDef.intrinsic: Option<Spur>` is never read by `fmt_with`. Confirmed: `#[intrinsic(AT)]\nproc f() { }` pretty-prints as plain `proc f() { }`. Lower severity since `#[intrinsic(...)]` is already dead weight elsewhere in the pipeline (see `RAIL_LANGUAGE.md` §5.3), but still silent data loss in the printer.
+
+### 1.10 GAP (grammar, confirmed) — composite fields have no separator; a comma is a parse error
+
+`combinator/composite.rs:57-66`: `choice((field, member)).repeated()` — no comma/semicolon between entries, matching the documented grammar but an easy trap for anyone coming from a C-like language: `composite Foo { a: Int, b: Int }` fails to parse (`found 'Comma'`). Not a bug, just worth a doc callout or a friendlier parse error naming the actual problem.
+
+### Investigated and ruled out
+- `ParseState::clone()`'s "fresh id generator" doc comment is misleading but harmless — chumsky doesn't clone parser state during backtracking here, confirmed via `Inspector::on_save`/`on_rewind`.
+- Integer literal overflow silently wraps (`9223372036854775808` parses) — already known, reproduced not newly found.
+- Unescaped string literals break on embedded `"` — already known (see `RAIL_LANGUAGE.md`), reproduced not newly found.
+- Multi-byte char literals (`'é'`) parse without error at the token level, but the actual `char` value produced from byte-slicing a multi-byte UTF-8 grapheme was not verified — flagged as a follow-up, not a closed finding.
+- `combinator/{composite,proc,route,automation,startup,types}.rs` parsing themselves — no bugs found; every failure surfaced by round-trip testing traced back to the pretty-printer (§1.7-1.9), not the parser combinators.
+
+### Open questions
+- Neither §1.1 nor §1.2 are mentioned in `RAIL_LANGUAGE.md`, `RAIL_SYNTAX.md`, or `GAP_REGISTER.md`. Worth checking whether `loco-core/tests/` integration tests already exercise these shapes (and whether CI is actually green on them) before filing.
+- §1.7/§1.8: was the pretty-printer ever actually exercised end-to-end (parse → print → reparse), even manually? Given every multi-statement/tail-value body fails, it's hard to see how this passed any round-trip-shaped check. Worth confirming whether it's only used for AST debugging/snapshots today (lower severity) or whether anything downstream (an LSP formatter, a future `railc fmt`) feeds its output back through the parser (much higher severity).
+
+---
+
+## 2. Name Resolution & Environment
+
+**Files covered:** `env/{mod,declare,imports,builtins}.rs`, `check/{module_tree,namespace,resolve,rib,store}.rs`, `stdlib.rs`; follow-up pass added `check/rib.rs` internals and a re-read of `declare.rs`/`imports.rs`.
+**Not reached:** `optimizer/`, `codegen/`, `typechecker.rs`/`builder.rs` in depth (touched only tangentially).
+
+### 2.1 [UPDATE — see §2.10] BUG (crash) — composite named after a builtin device type panics
+
+`env/declare.rs:162`, `env/builtins.rs:93-139`. `register_builtins()` pre-populates every file's type namespace (`turnout → Ty::Device`, etc.) before `declare()` runs. If user code declares `composite turnout { ... }`, `declare()` correctly detects the name collision and emits a diagnostic *without* inserting anything — but `define()` unconditionally processes every composite item anyway, and `define_composite`'s `let Ty::Composite(comp_id) = composite_ty else { panic!(...) }` fires because the namespace still maps `turnout` to `Ty::Device`. Confirmed live — crashes with `internal error: composite's name mapped to non composite type`. Any of `turnout`/`signal`/`sensor`/`loco`/`roster` as a composite name crashes the compiler instead of producing the diagnostic that was already correctly generated.
+
+### 2.2 [UPDATE — see §2.10] BUG (crash/silent corruption) — duplicate `startup {}` blocks
+
+`env/declare.rs:90-93,133-144`, `check/builder.rs:101-107`, `core/id_vec.rs:99-107`. Nothing prevents two `startup {}` blocks in one file; `declare()` silently overwrites `module.startup_proc` on the second one, but `define()`/`HirBuilder::build` still iterate *every* `Startup` AST item, calling `define_proc`/`proc_bodies.insert` twice on the same (already-overwritten) id. `IdVec::assign`'s duplicate-assignment guard is debug-only: **debug builds panic** (`IdVec::assign: slot N already assigned`), **release builds silently drop one of the two startup bodies** with zero diagnostic, and which one wins depends on iteration order.
+
+### 2.3 BUG — top-level `let` bindings aren't forward-visible, unlike procs/composites
+
+`env/declare.rs` (no `ProgramItem::Binding` arm), `check/resolve.rs:41-90,158-176,304-338`. Procs/composites/routes get two-phase resolution via `declare()`; top-level `let` bindings don't — they're only inserted into scope as `Resolve::resolve` walks items in source order. Confirmed live: a proc referencing a device declared *later* in the same file fails to resolve (`cannot find \`t\` in this scope`), while the reverse order works. Every existing fixture happens to declare devices before use, which is why this has gone unnoticed — and the error message gives no hint that order is the actual cause.
+
+### 2.4 BUG — `ImportKind::Selected` not enforced for type imports (confirms `RAIL_LANGUAGE.md`'s lead)
+
+`check/namespace.rs:165-169`. The `Selected(_names)` arm never consults `_names` — behavior is identical to `Wildcard`. Confirmed live with a two-module repro: importing only `Selected` from a helper module still allows referencing `NotSelected` with zero diagnostic.
+
+### 2.5 BUG — `Visibility::Private` on procs is effectively unenforced
+
+`check/namespace.rs:75-139`, `env/imports.rs:44-67`. Two independent holes, both confirmed live:
+- Wildcard imports (`import helper::*`) never check visibility at all — a private proc is callable.
+- Selected imports' privacy check only fires at the literal selected names, at import-declaration time — a **qualified path** (`helper::private_proc()`) bypasses it entirely, because the qualified-resolution branch discards import-kind information when it recurses.
+
+Net effect: nothing currently prevents calling a private proc from another module, through either import style, as long as *some* import of that module exists.
+
+### 2.6 Anti-pattern — qualified path resolution is transitive; unqualified wildcard resolution isn't
+
+`check/namespace.rs:93-98` vs `:109-138`. Single-segment wildcard/selected resolution only sees names a module declares *directly*; multi-segment qualified resolution recurses arbitrarily deep through the target's own imports. The more "restricted"-looking syntax (`a::b::c::proc()`) is actually the one with zero access control (compounds §2.5).
+
+### 2.7 GAP (confirmed with certainty) — `stdlib.rs` prelude injection is entirely dead code
+
+Repo-wide grep for `PRELUDE_SOURCE`/`TURNOUT_SOURCE`/etc. outside their own definitions: zero hits. `Env::build` never touches `stdlib.rs` at all — built-in devices come entirely from the hardcoded `DEVICE_TYPES` table in `builtins.rs`. This is total absence, not partial wiring; `stdlib.rs`'s doc comment and `CLAUDE.md`'s description of prelude injection are both stale.
+
+### 2.8 Minor anti-pattern — dead "shadowing not allowed" branch
+
+`env/builtins.rs:136-139`. The `if module.namespace.lookup_type(name).is_some() { continue; }` guard is unreachable for its stated purpose, since `register_builtins()` runs before any user declarations exist. Actual shadow-prevention happens later in `declare()`, which is where §2.1's panic originates.
+
+### 2.9 GAP — import re-exports are non-transitive, undocumented
+
+`check/namespace.rs:93-98`. Likely intentional, but nothing documents or tests the boundary — a "diamond" re-export silently doesn't work and could be mistaken for a bug.
+
+### Follow-up pass — `rib.rs` internals, and root-causing §2.1/§2.2
+
+### 2.10 BUG (crash, confirmed) — any duplicate top-level name (not just startup/builtin collisions) is a systemic crash
+
+`env/declare.rs`. Tracing §2.1 and §2.2 to their root: `declare()` (lines 34-96) correctly detects a duplicate `composite`/`proc`/`route`/`automation` name and emits a diagnostic — but leaves the *first* declaration's namespace entry and `Id` untouched, never marking the duplicate item as "skip me." `define()` (lines 102-149) then unconditionally iterates **every** `ProgramItem` in source order, including duplicates, looks up the name (which still resolves — to the first item's `Id`), and calls `store.define_proc`/`define_comp` on that same `Id` a second time. The double-assignment guard in `IdVec::assign` is `#[cfg(debug_assertions)]`-only.
+
+Confirmed with two more repros beyond the original two: two identically-named top-level `proc foo()`s in one file panics (`IdVec::assign: slot N already assigned`) *despite* `declare()` having already pushed a correct "duplicate proc `foo`" diagnostic — the diagnostic is generated and then the pipeline crashes before it can ever be returned to the caller. Same for a duplicate non-builtin composite name.
+
+**This means §2.1 and §2.2 are two symptoms of one gap, not two separate bugs**: `Env::build` never checks `diags.is_empty()` between the `declare()` and `define()` passes (only once, at the very end, after `Resolve::resolve` has also already run) — so *any* top-level duplicate name in a Rail file crashes in debug / silently corrupts (last-definition-wins) in release, not merely the two specific cases originally found. **Fix direction:** either track a set of node-ids flagged as duplicates during `declare()` and skip them in `define()`, or short-circuit to bail out after `declare()` if `diags` is non-empty.
+
+### 2.11 BUG — qualified-path resolution ignores all but the first path segment when a local binding shadows it
+
+`check/resolve.rs:304-338`, `resolve_path`. Step 1 ("check rib stack") only inspects `path.segments[0].name` — if *any* local binding (param, `let`, or the synthetic `loco` implicitly bound into every proc/route/automation/startup body, per `RAIL_LANGUAGE.md` §3.3) shares a name with a path's first segment, the whole path resolves to that single local binding and returns immediately, silently discarding every remaining segment — the namespace/qualified-path branch is never reached. Confirmed live: `let helper = 5; let y = helper::bar();` (with `helper` also a legitimately imported module) resolves `helper::bar()` as if it were just the local `Int` variable — `Env::build` succeeds with zero diagnostics. It's caught one stage later at type-checking as a misleading `NotCallable { found: Int }` error that gives no hint the real cause is a shadowing/path-resolution bug. Given `loco` is auto-bound into every body, this is a live hazard for the very plausible case of a module or import named `loco`, `sensor`, etc. **Fix direction:** only take the rib-lookup fast path when `path.segments.len() == 1`.
+
+### 2.12 GAP — multi-segment/qualified *type* paths are entirely unimplemented
+
+`check/namespace.rs`, `lookup_type_path`'s `segments.len() > 1` branch is a literal stub (`// Multi-segment type resolution would go here (future); None`). This is more basic than §2.4 (which is about single-segment `Selected` imports leaking wildcard visibility) — **any** qualified type reference (`x: other_module::SomeComposite`) fails today, regardless of import kind. Not found in `GAP_REGISTER.md` — worth adding.
+
+### 2.13 BUG — folder imports can never support qualified proc calls into their contents
+
+`check/namespace.rs`, `resolve_proc`'s multi-segment branch filters imports with `let ModuleKind::File(imported) = &modules[*imported_id] else { continue; }` — an import that resolves to a **Folder** module (e.g. `import sub` where `sub/` is a directory of `.rail` files — `env/imports.rs` happily resolves this with no error) is silently skipped by every qualified lookup through it. Confirmed live: `import sub` (folder) + `sub/helper.rail` with `pub proc bar()`, referenced as `sub::helper::bar()` → fails with `"cannot find \`sub\` in this scope"`, even though `sub` is genuinely imported and `bar` is `pub`. No project layout that groups `.rail` files into subdirectories can currently use qualified calls into them.
+
+### 2.14 Anti-pattern — qualified-path module matching is by file-stem string equality, not resolved `ModuleId`
+
+`check/namespace.rs:108-124`. Matching loops over `self.imports: HashMap<ModuleId, ImportKind>` in unspecified hash order, comparing the *string* module name against each import's file stem — rather than re-resolving through the folder tree the way import-time resolution does. If two different files sharing a stem (e.g. two `helper.rail` in different subdirectories) are both wildcard-imported into one module, which one a qualified call resolves to depends on `HashMap` iteration order. Lower confidence than §2.10-2.13 (not empirically reproduced — HashMap ordering isn't reliably forceable from a test), but the code path is real.
+
+### 2.15 Anti-pattern — `RibStack::insert`/`insert_synthetic` silently no-op on an empty stack
+
+`check/rib.rs:58-68`. `if let Some(rib) = self.stack.last_mut() { rib.insert(...) }` silently drops the binding if called before any rib is pushed, rather than panicking/erroring. Every current call site in `resolve.rs` always pushes a rib first, so this isn't reachable today — but it's a footgun for a future contributor adding a new binding-insertion call site.
+
+### Open questions
+- §2.10 (was §2.1/§2.2): should duplicate/colliding top-level names be a clean diagnostic-then-skip, or is some other recovery intended? Either way, the current "diagnose but still crash" behavior needs the `define()` gate described above regardless of policy.
+- §2.5: is `Visibility::Private` meant to be enforced yet, or is it aspirational (like `#[intrinsic]` and `stdlib.rs`)? If aspirational, it should be documented as such rather than half-implemented.
+- §2.13: is folder-level `import` meant to recursively expose every file within it for qualified calls, or is the intended design "one `import` per `.rail` file, folders are just organizational"? If the latter, this isn't a bug but should be documented — a user writing `import subfolder` currently gets a "cannot find" error indistinguishable from a typo.
+
+---
+
+## 3. Type Checker & HIR Construction
+
+**Files covered:** `typechecker.rs`, `builder.rs`, `ctx.rs`, `store.rs`, `resolve.rs`, `namespace.rs`, `builtins.rs`, `error.rs`, `codegen/lower/expr.rs` (cross-check), `optimizer/passes/const_fold.rs` (cross-check), `semantic/ir/{ty,program,value}.rs`, `core/id_vec.rs`.
+**Not reached:** `rib.rs` internals, `env/{define,declare}.rs` internals, `optimizer/passes/{specialize,dce,inline}.rs` internals, `codegen/render/*`, parser combinators.
+
+### 3.1 BUG — reachable panic: condition method used outside `if` position
+
+`codegen/lower/expr.rs:312`, `lower_intrinsic_call`'s wildcard arm: `_ => unreachable!("condition-method IntrinsicCall not yet wired to EXRAIL lowering")`. The six condition-returning intrinsics (`SignalIsRed/IsGreen/IsAmber`, `SensorIsActive`, `TurnoutIsClosed/IsThrown`) are handled only inside `resolve_if_condition` (used from `if`-condition position). Nothing in `typechecker.rs` restricts `Ty::Condition`-producing calls to that position — a bare `s.is_red();` statement, or `let ok = s.is_red();`, type-checks with zero errors and then **panics during lowering**. Independently confirmed by two separate review passes (type-checker review and codegen review), which is strong corroboration.
+
+### 3.2 BUG — reachable panic: referencing a binding whose initializer type-errored
+
+`resolve.rs:239-244` allocates a `BindId` for every `let` during name resolution, before type-checking. `typechecker.rs:146-154,417-420` only calls `ctx.define_bind` if the initializer's type isn't `Ty::Error`. A later reference to that binding calls `ctx.try_bind` → `store.bind()` → `IdVec::get`, which panics ("was never assigned"). Repro:
+```rail
+proc f() {
+    let x = 1.foo;   // FieldAccessOnNonComposite -> Ty::Error, x's slot never assigned
+    x + 1;           // panics
+}
+```
+
+### 3.3 BUG — duplicate diagnostics for one binary expression when both operands share a disqualifying type
+
+`typechecker.rs`'s `infer_binary` fallback arms (lines ~336-372) check `lhs` and `rhs` independently, pushing a separate `BinaryOpType` error per side. `s1.is_red() and s2.is_green()` (Rail uses `and`/`or` keywords, not `&&`/`||`) produces **two** identical "cannot be applied to types `Condition` and `Condition`" errors instead of one, and neither explains that `Bool` specifically was required. Directly answers the question of what happens when `Ty::Condition` values are combined: it errors (doesn't miscompile), but poorly.
+
+### 3.4 Anti-pattern bordering on bug — device method names hand-duplicated across three tables with no consistency check
+
+`env/builtins.rs:25-77` (`DEVICE_TYPES`), `semantic/ir/ty.rs:178-200` (`DeviceMethod::from_name`), `codegen/lower/expr.rs:187-312` (lowering match arms) must all agree by hand. A name present in the first table but missing from the second is silently skipped by `infer_method_call` (no `ResolvedKind` inserted, no error) and later panics in `HirBuilder::build_expr_kind:381` (`panic!("MethodCall must resolve to MethodCall or DeviceMethodCall")`). All 18 current names line up, so this isn't live today — but it's one unreviewed edit away from a three-files-removed crash. (§3.1 is this same failure mode, already realized via the third table.)
+
+### 3.5 Anti-pattern — type-level acceptance guaranteed to fail two stages later with a worse error
+
+`infer_binary`'s `Eq`/`Ne` arm accepts `Ty::Device == Ty::Device` / `Ty::Composite == Ty::Composite`, but neither `const_fold_binary` nor `lower_expr` has an arm for comparing devices/composites — `d1 == d2` type-checks cleanly, then dies at lowering with a generic `UnlowerableExpression` instead of being rejected up front with a clear message.
+
+### 3.6 Dead `CompileErrorKind` variants
+`TypeMismatch` is never constructed by the type checker (only in a `compile.rs` test); `BindingTypeAnnotationMismatch` is never constructed anywhere, implying a `let x: Type = ...` annotation-check was never built (the grammar has no such annotation slot).
+
+### Ruled out
+- `compile.rs`'s `TcSnapshot`/`Env` borrow-splitting across pipeline stages is sound.
+- No non-exhaustive `match` over `Ty` found in the reviewed files — Rust's exhaustiveness checking already guards this.
+
+### Open question
+Whether a `let ok = sensor.is_active(); if ok { ... }` (a `BindRef` to a condition value used later) hits the same panic as §3.1 or degrades to a `LowerError` wasn't fully traced — worth confirming directly.
+
+---
+
+## 4. Optimizer Passes & HW Allocation
+
+*(User-flagged as highest priority — "a lot of issues with current passes.")*
+
+**Files covered:** `optimizer/{driver,mod}.rs`, `optimizer/passes/{const_fold,specialize,inline,dce,allocate}.rs`, `codegen/hw/{allocator,config}.rs`, `compile.rs` stages 4-5; follow-up pass added a full read of `codegen/lower/{expr,sequence}.rs` and `codegen/hw/{mod,config}.rs`.
+**Not reached:** none of significance — the follow-up pass closed the remaining gaps.
+
+### 4.1 [UPDATE — resolved] BUG (severe) — DCE computes liveness in the wrong direction
+
+`optimizer/passes/dce.rs:20-51` (`dce_block`), `:77-131` (`dce_expr`). Liveness is inherently a backward analysis (a use marks a binding live for everything *before* it), but `dce_block` processes the terminator first, then statements in **forward** order — so an early binding is checked against `live` before any later use has populated it. This is compounded by `IntrinsicCall`'s arm (`dce.rs:99`, `_ => false`) never recursing into its operands at all (unlike the `Call` arm right above it), so a binding used only as an intrinsic-call argument is never marked live regardless of statement order. The wrong-direction liveness bug is real and should still be fixed.
+
+**Resolution (follow-up pass, empirically confirmed):** the originally-feared "dangling `BindRef`" outcome does **not** happen — DCE only ever removes entries from `HirBlock::stmts`, never from the `IdVec<HirExpr>` a `BindRef` actually indexes through, and downstream lowering (`eval_int_i64` in `codegen/lower/expr.rs:321-326`) only resolves a `BindRef` via `Const`-folding or a device bind-map — it has no way to dereference a "deleted" binding that would crash. Constructing the exact post-DCE HIR shape and calling `lower_to_exrail` returns a clean `Err(LowerError { kind: FieldError, .. })`, which `compile.rs` correctly propagates as a compile failure — no panic, no silent wrong output.
+
+The real, broader issue underneath: `eval_int_i64` and the parallel device-ID resolution helpers can only resolve a literal `Const` or a device-instance `BindRef` — **any non-constant `let`-bound integer used as an intrinsic argument is unlowerable today, independent of DCE.** (E.g. the `let s = spd + 1; loco1.set_speed(s);` repro fails identically whether or not DCE deletes `s`'s binding — `s` depends on proc parameter `spd`, which const-fold can never have a value for, so it was never lowerable in the first place.) DCE running actually removes one *extra* duplicate error, it doesn't introduce new breakage. **Verdict: not a crash, but confirms a separate, broader lowering gap** (see §4.2 for the mechanism — proc parameters, including device ones, never propagate into lowering without real inlining/specialization).
+
+### 4.2 [UPDATE — resolved, upgraded to live/severe] BUG — `optimizer/passes/inline.rs` is a stub wired in as if real, and this is a live silent-miscompile, not just latent
+
+`inline.rs:4-6`: `pub fn apply(_: &mut HirProgram) -> bool { false }`. Wired into both `driver.rs` and `passes/mod.rs::run_all` as a full pass; its module doc still claims it "replaces call sites with callee bodies when profitable."
+
+**Resolution (follow-up pass, empirically confirmed):** the original review's circumstantial read ("probably fine, calls don't seem to need inlining") does not hold. Traced the full chain: `const_fold.rs` deliberately never folds a device-typed `BindRef` into `Const` (device identity must survive to lowering); `specialize.rs`'s `expr_compute_keys` only specializes a call when **every** argument is `Const` — so any call passing a device argument (always a `BindRef`) is never specialized, and with `inline` doing nothing, there is no other mechanism to bind a callee's device parameter to the caller's actual argument. The callee is lowered exactly once, generically, with its parameter's `BindId` never present in any of the `bind_turnout_map`/`bind_signal_map`/`bind_loco_map`/`bind_sensor_map` tables (populated *exclusively* from top-level device declarations in `init_bodies`, never from proc parameters). `codegen/lower/ctx.rs`'s `read_loco_id`/`read_turnout_id`/`read_signal_id` then resolve a miss via `.get(bind_id).copied().unwrap_or_else(|| XxxId::new_checked(1))` — **with no error pushed**. Empirically confirmed: a proc `set(loco1: Loco) { loco1.stop(); }` whose parameter is never a top-level device declaration compiles successfully, and the lowered command always carries `LocoId(1)` regardless of which locomotive was actually passed in.
+
+**Verdict: this is a live bug today**, not merely latent — correctness of any call to a proc with a device-typed parameter genuinely depends on real inlining (or equivalent argument substitution) happening, and since it never does, the compiler silently generates EXRAIL that controls the wrong device, with zero diagnostic. Worse than a panic, since it compiles and ships wrong hardware behavior. Calls whose arguments are all literal constants (`Int`, etc.) are unaffected — only device-typed parameters are broken.
+
+### 4.3 BUG (confirmed) — HW allocation errors never gate the pipeline, and two failure classes behave inconsistently
+
+`compile.rs:186-192` never checks `allocate_result.errors.is_empty()`, despite `allocate.rs`'s own doc comment mandating a hard error ("per D-02"). Tracing both error sources to their actual fate:
+- **Device-pin allocation failures** *do* eventually abort the pipeline — but only because the unassigned `Value::UnallocatedPin` placeholder survives into lowering and trips a second, unrelated check there (`LowerErrorKind::UnallocatedPin`). This works, but **discards the original precise diagnostic** ("no board with compatible DigitalOut pins available") in favor of a generic "device pin was never assigned a VPIN" message.
+- **Board-level allocation failures** (duplicate I2C address, out-of-range address, VPIN overflow) have no such secondary safety net — a board that fails allocation is just dropped from the list, and if no device happens to need one of its pins, **`Session::compile` returns `Ok(...)` with a silently-misconfigured hardware setup** and zero indication to the caller.
+
+### 4.4 GAP (confirmed) — shared `for_children_mut` visitor is missing a `Block` arm; one of its four callers doesn't compensate
+
+`semantic/ir/program.rs`: the immutable `for_children` has an explicit `Block` arm; the mutable `for_children_mut` falls through to a catch-all no-op for blocks. Three of four callers (`const_fold.rs`, `specialize.rs` ×2) have their own explicit `Block` handling alongside the shared call, compensating for the gap — but `allocate.rs`'s `walk_init_body` does not. A device `MakeComposite` nested inside a block-form `if`/block expression (reachable, since `FieldValue::Expr` allows arbitrary expressions) is silently never visited for pin allocation, surfacing later only as the generic `UnallocatedPin` error from §4.3, having lost which device/why.
+
+### 4.5 Anti-pattern — dead, unbounded-loop entry point
+
+`optimizer/passes/mod.rs::run_all` mirrors `driver.rs::optimize`'s 4-pass loop but has no iteration cap (driver.rs caps at 20). Zero call sites anywhere in the crate — dead code, but if ever wired up it has no non-termination protection.
+
+### 4.6 Anti-pattern — silent `u8` truncation in board address counting
+
+`codegen/hw/allocator.rs:139`: `if (available.len() as u8) < actual_count`. For a board type spanning the full `u8` address range (0-255), `available.len()` is 256, which truncates to `0u8` — producing a spurious "not enough free addresses" error even when the entire range is free.
+
+### 4.6b BUG (severe, new — follow-up pass) — VPIN-overflow handling silently double-allocates every subsequent board
+
+`codegen/hw/allocator.rs:118-121,159-162`. On `next_vpin.checked_add(...)` overflow, the code pushes an error string but **doesn't `continue`/`break`** — `next_vpin` is left unchanged, so the loop proceeds to the next board and assigns it the **same stale `vpin_offset`** as the previous board (and every board after that, since `next_vpin` never advances again once maxed out). Once VPIN space is exhausted, every following board silently gets a duplicate/overlapping VPIN range instead of being rejected — a real double-allocation, not just a spurious error like §4.6. Reachable with a hardware config whose cumulative `pins.count` across boards exceeds `u16::MAX`.
+
+### 4.6c Anti-pattern (new — follow-up pass) — `count` silently ignored when `address` is also set on a `BoardInstance`
+
+`codegen/hw/allocator.rs:132-136`. Nothing rejects a `BoardInstance` that sets both an explicit `address` and `count > 1`; `actual_count` is forced to `0` whenever `address.is_some()`, so a user-authored `count = 5` alongside a fixed `address` silently allocates only the one board and drops the other 4 — no error, no warning.
+
+### 4.7 Anti-pattern — magic iteration cap, no non-convergence logging
+
+`driver.rs:23`: `for _ in 0..20`, unnamed constant, no warning/log if the fixed point isn't reached. Given §4.2 (inline is dead) and the specialize/DCE interaction risk the passes' own docs mention, silent non-convergence is a real (if rare) possibility with no visibility.
+
+### Follow-up pass — additional notes
+`codegen/hw/mod.rs` and `codegen/hw/config.rs` were read in full: no bugs found (trivial re-exports; `deserialize_u8_hex`/`_opt` correctly use `u8::try_from` with proper error propagation — not a truncation sibling). Address-range and cross-board-type overlap detection in `allocator.rs` is otherwise sound: the `claimed: HashSet<u8>` is genuinely global, and range-membership/`available()` math is correctly inclusive with no off-by-one beyond §4.6/§4.6b.
+
+### 4.8 Anti-pattern — four near-identical hand-rolled block/stmt walkers instead of a shared visitor
+
+`const_fold.rs`, `specialize.rs` (three separate walker families in one file), `dce.rs`, and `allocate.rs` each re-implement the same `HirStmt`/`HirExprKind` descent independently. This duplication is the direct cause of §4.4 — three of four call sites happened to patch around the shared helper's gap, one didn't.
+
+### Open questions — both resolved by the follow-up pass, see §4.1/§4.2 update notes above
+- ~~Exact downstream symptom of §4.1's dangling `BindRef`~~ — resolved: degrades cleanly to `LowerError`, no crash.
+- ~~Whether `launch`/`fork`/`send loco` genuinely never need real inlining for correctness~~ — resolved: they (and any proc call) genuinely do, for device-typed parameters specifically, and its absence is a live silent-miscompile bug today, not a latent one.
+
+---
+
+## 5. EXRAIL Lowering & Rendering
+
+**Files covered:** `codegen/ir.rs`, `codegen/types.rs`, `codegen/lower/{mod,ctx,device,expr,sequence}.rs`, `codegen/render/{mod,definitions,events,statements}.rs`, `codegen/mod.rs`, cross-checked line-by-line against the updated `exrail/{SPEC,RUNTIME,QUIRKS}.md`; follow-up pass added `codegen/hw/*` in full (see §4.6-4.6c).
+**Not reached:** none of significance remaining.
+
+### 5.1 BUG — critical: explicit-loco commands render fabricated dot-syntax that cannot compile
+
+`codegen/render/statements.rs:76-90,97-103`. `ExplicitLocoCommand`/`RemoteLocoCommand` render `LOCO({}).FWD({})`, `LOCO({}).STOP()`, `REMOTELOCO({}).FWD({})`, etc. **EXRAIL has no such syntax** — it's a set of C-preprocessor macros, not objects with methods. Real explicit/remote-loco control is only `XFWD(cab,speed)`/`XREV`/`XFON`/`XFOFF`/`XFTOGGLE`/`XSAVE_SPEED`/`XRESTORE_SPEED` — there is no X-prefixed `STOP`/`SETSPEED`/`SPEEDREL`/`MOMENTUM`/`INVERT` at all.
+
+Worse: `codegen/lower/expr.rs:215-275` shows every `loco.forward()/reverse()/stop()/set_speed()` call — i.e. the *only* reachable path for controlling a locomotive from Rail — lowers exclusively to `ExplicitLocoCommand`. The correctly-shaped implicit-loco `LocoCommand` variant is never constructed anywhere (confirmed by grep) — dead code. **Every locomotive-movement program this compiler can currently produce emits C++ that fails to compile as an Arduino sketch.**
+
+### 5.2 BUG — critical: `SIGNAL` definition renders a Rust `Debug` string as a C++ token, wrong arity
+
+`codegen/render/definitions.rs:20-22`: `writeln!(w, "SIGNAL({:?}, {})", kind, vpin)?` — `{:?}` on `SignalKind` emits the Rust variant name literally (`Standard` is not an identifier in scope in the generated C++ — guaranteed compile failure). The crate's own test (`render/mod.rs:117`) asserts `output.contains("SIGNAL(Standard, 25)")`, proving this has never been checked against real output. Separately: real `SIGNAL(redpin, amberpin, greenpin)` takes **three** VPINs; both the IR (`ExrailDefinition::Signal`) and the built-in `signal` device (single `pin: Ty::Pin` field) only ever carry **one** — a 3-pin traffic-light signal cannot be expressed at all without a deeper IR/language change, not just a formatting fix.
+
+### 5.3 BUG — opcode-spelling mismatches (expands significantly on `QUIRKS.md §5`)
+
+Tracing every emitted opcode string in `render/statements.rs` against `SPEC.md` turned up many mismatches beyond the ones already flagged during doc verification:
+
+| Emitted | Correct | Location |
+|---|---|---|
+| `IFALL(...)` / `IFANY(...)` | `IF_ALL(...)` / `IF_ANY(...)` | statements.rs:245,253,291,299 |
+| `PLAYTRACK`/`PLAYREPEAT`/... (all 9 PLAY* opcodes) | `PLAY_TRACK`/`PLAY_REPEAT`/... (underscored) | statements.rs:189-197 |
+| `PICKUPSTASH`/`CLEARSTASH`/`CLEARALLSTASH`/`CLEARANYSTASH` | `PICKUP_STASH`/`CLEAR_STASH`/`CLEAR_ALL_STASH`/`CLEAR_ANY_STASH` | statements.rs:155-158 |
+| `LCC_SEND(...)` / `LCC_ACCON`/`LCC_ACCOFF` | `LCC(event)`/`LCCX(sender,event)`/`ACON(event)`/`ACOF(event)` — `LCC_SEND` doesn't exist | statements.rs:200-203 |
+| `DCC({})` (1 arg) | `ACTIVATE(addr, subaddr)` (2 args) — `DCC` isn't a real macro | statements.rs:182 |
+| `READLOCO` | `READ_LOCO` | statements.rs:183 |
+| `WAITRED(...)` (×2) | `WAIT_WHILE_RED(...)` | statements.rs:58,129 |
+| `WAITAMBER(...)`/`WAITGREEN(...)` | **don't exist** — no amber/green blocking wait in EXRAIL at all | statements.rs:130-131 |
+| `SPEEDREL(...)` | `SPEED_REL(...)` | statements.rs:68,84 |
+| `ROUTE(id).ACTIVE()/.INACTIVE()/...` | `ROUTE_ACTIVE(id)`/etc. — dot-syntax fabricated again | statements.rs:161-165 |
+| `CONSIST(lead,trail)`/`CONSIST_BREAK` | `BUILD_CONSIST(loco_id)` (single arg)/`BREAK_CONSIST` | statements.rs:168-169 |
+
+Most of these (LCC/sound/stash/consist/route-state) are currently **dead code** — grep confirms zero HIR-construction paths reach them, consistent with `GAP_REGISTER.md`'s notes that RESERVE/FREE and ROUTE/AUTOMATION lowering aren't wired up yet. **These are latent, not live — but they'll detonate the moment someone implements the P1 lowering the gap register already calls for**, since nothing currently tests the render layer against real EXRAIL syntax. (Confirms: Route-state `IfCondition` variants are unreachable from any current Rail syntax today.)
+
+Also worth flagging: `IfCondition::All`/`Any` model arbitrary heterogeneous sub-conditions (mixing `ACTIVE`/`CLOSED`/`RED` checks), but real `IF_ALL`/`IF_ANY` only ever accept a flat list of VPINs — fixing the opcode name alone wouldn't make this valid; the modeling itself doesn't correspond to a real EXRAIL feature.
+
+### 5.4 BUG — `unreachable!()` reachable from valid Rail code
+
+Same finding as [§3.1](#31-bug--reachable-panic-condition-method-used-outside-if-position), confirmed independently from the codegen side: `codegen/lower/expr.rs:312`'s catch-all panics for any condition-method call not in `if`-condition position, and nothing in the type checker restricts it to that position.
+
+### 5.5 BUG — `ONTIME`/`ONCLOCKTIME` argument counts are transposed
+
+`ir.rs`'s `EventTrigger::OnTime{hours,minutes}` / `OnClockTime{minutes}`, rendered at `render/events.rs:18-19`. Real `ONTIME(minute_of_day)` takes **one** argument; real `ONCLOCKTIME(hours, minutes)` takes **two**. The variants' shapes are swapped relative to the real macros.
+
+### 5.6 BUG — `ROSTER` rendered with wrong arity/types
+
+`render/definitions.rs:32-34` emits `ROSTER(id, address, "name")` (numeric 2nd arg). Real grammar is `ROSTER(loco_id, string_literal, string_literal)` — two *string* arguments, no numeric address (the id itself is the address), and a required 3rd string this renderer omits entirely.
+
+### 5.7 BUG — `VPin` newtype can't represent every VPIN EXRAIL allows, and silently produces the wrong one at the boundary
+
+`codegen/types.rs:80`: `checked_int!(VPin, u16, 65535, ...)`.
+- Cannot represent negative VPINs (inverted-sensor-read semantics per `SPEC.md §4.3`) at all — `lower/device.rs`/`lower/ctx.rs` both do `u16::try_from`, which fails for any negative value, so the inverted-read feature is unreachable by construction.
+- Accepts 32768-65535, which aren't valid EXRAIL VPINs (the real type is `int16_t`, max 32767) — a VPin in that range renders as a plain positive decimal, but the real `V()` macro casts to `int16_t` first, silently wrapping it to a *negative* value at the C++ level — an unintended inverted-read sensor, produced with no warning. `codegen/hw/allocator.rs`'s `u16` allocation counter only errors at 65536, not 32768, so this is reachable given a large-enough hardware config, not just theoretical.
+
+### 5.8 BUG — `POM` given the same explicit-ID-in-wrong-macro treatment as loco movement
+
+`statements.rs:186`: `DccCommand::Pom{loco_id,cv,value}` renders as `POM(loco_id, cv, value)` (3 args). Real `POM(cv, value)` (2 args) applies to the currently-selected loco; per-cab programming needs `XPOM(cab, cv, value)`. Same bug class as §5.1.
+
+### 5.9 Anti-pattern / security-relevant gap — no string escaping anywhere in the renderer
+
+None of `PRINT`/`SERIAL`/`BROADCAST`/`LCD`/`SCREEN`/`MESSAGE`/`PARSE`/`WITHROTTLE`, `ROUTE(...).CAPTION(...)`, `PLAY_EQ`, or `ROSTER`'s name field escape `"`/`\`/newlines before interpolating text into a C string literal. Given `STEALTH`/`ZTEST` (documented in `QUIRKS.md`) let arbitrary C++ execute from inside the generated header, a crafted string in a user-controlled description/name field is a genuine code-injection surface into the compiled Arduino sketch — not merely cosmetic.
+
+### 5.10 GAP — not currently tracked in `GAP_REGISTER.md`: event handler bodies are always stubbed
+
+`render/events.rs:32-35` emits a literal `// TODO: handler body` comment followed by `DONE` for **every** `ON*` trigger, unconditionally — every event handler in generated output is a no-op. Grepping `GAP_REGISTER.md` for this turns up zero hits; should be added as a tracked gap.
+
+### Open questions
+- Whether a `BindRef` to a condition-returning call (rather than the call inline) hits §3.1/§5.4's panic or degrades more gracefully — not fully traced.
+- Whether `ExrailDefinition::Sensor`'s render arm (emits a non-existent `SENSOR(id, vpin)` macro) is genuinely unreachable in all cases — no counter-example found, but not exhaustively traced.
+
+---
+
+## 6. CLI, Orchestration & Core Infrastructure
+
+**Files covered:** `compile.rs`, `core/{id,id_vec,id_map}.rs`, `shared/{diagnostic,interner}.rs`, `error.rs`, `unit.rs`, `loco-cli/src/{main,commands/{init,check,build,config}}.rs`.
+
+### 6.1 BUG — reachable panic on malformed `hardware.toml`
+
+`loco-cli/src/commands/config.rs:159-163,234-238`. `doc["board"].or_insert(...).as_array_of_tables_mut().unwrap()` panics if `board`/`instance` already exists as a non-array-of-tables TOML item (an easy hand-edit typo: `[board]` instead of `[[board]]`). `railc config board add` then panics with a raw Rust message instead of a diagnostic. Zero test coverage exists for `config.rs` at all.
+
+### 6.2 BUG — invalid numeric CLI input silently coerced to a default, not rejected
+
+`config.rs:155,228`: `pin_count.parse().unwrap_or(16)` / `count_input.parse().unwrap_or(1)` silently replace unparseable input with a default and write it to disk with no warning — a mistyped value is silently ignored, and the user has no way to know their input wasn't honored.
+
+### 6.3 Anti-pattern — `CompileErrorKind`'s `Display` dumps raw `Debug` output for the most common real-world error case
+
+`error.rs:206-263` vs. `Ty`'s own `Display` (`semantic/ir/ty.rs:34-51`). For any `Ty::Composite`/`Ty::Proc`/`Ty::Device`, both `Ty::Display` and `CompileErrorKind::Display` fall back to `{id:?}`, printing the internal `Id<T>` struct shape (index + phantom marker) instead of the type's name. This affects most of `CompileErrorKind`'s variants (`TypeMismatch`, `MethodNotFound`, `CallArgType`, etc.) — meaning a type error on any user-defined composite or device (the most common real-world case) shows noise instead of a name.
+
+### 6.4 Anti-pattern — inconsistent project-directory discovery across CLI subcommands
+
+`check`'s `manifest_path` defaults to literal `"."` with no walk-up; `build`'s falls back to `find_project_dir()`'s walk-up when omitted; `config.rs` has its own **independent duplicate copy** of the same walk-up logic. Running `railc check` from a subdirectory fails while `railc build` from the same directory succeeds via auto-discovery — same tool, contradictory UX, plus drift risk from the duplicated logic (one copy has already drifted).
+
+### 6.5 Anti-pattern — config subcommand dispatch discards the matched action
+
+`config.rs:22-23`: `ConfigAction::Board { action: _ } => cmd_board_add(...)` ignores the bound action entirely. Harmless today (only `Add` exists), but adding `Remove`/`Edit` later would silently route to the wrong handler rather than failing to compile, since a wildcard already "handles" any future variant.
+
+### 6.6 Anti-pattern — inconsistent interactive-prompt failure handling
+
+Every `Confirm::new()...unwrap_or(false)` treats a prompt I/O failure as "answered no" silently; every `Input::new()...interact_text()` failure prints an error and hard-exits. Same failure class, two different behaviors depending on which dialoguer widget happened to be used.
+
+### 6.7 Anti-pattern — documented "rich diagnostics via ariadne" pipeline doesn't exist
+
+`shared/diagnostic.rs:1-18` explicitly documents that the CLI "converts diagnostics into ariadne `Report`s for rich terminal display." `ariadne` is a real dependency in `loco-core/Cargo.toml` but is never `use`d anywhere in either crate (`loco-cli` doesn't even depend on it). Actual CLI output is raw `eprintln!("error: {msg} (at {start}..{end})")` byte-offset dumps — no source snippet, no highlighting. The advertised layer simply isn't there.
+
+### 6.8 Anti-pattern — `lasso`'s `multi-threaded` feature is unused overhead
+
+`loco-core/Cargo.toml` configures `lasso`'s `multi-threaded` feature (`ThreadedRodeo`), but there's no concurrency anywhere in the workspace — `Session::compile` runs single-threaded per invocation. Every intern/resolve call pays sharded-lock synchronization cost for a guarantee that's never exercised.
+
+### 6.9 Anti-pattern — duplicate hand-synced structs
+
+`AllocateResult` and `AllocationResult` are field-for-field identical; `compile.rs` manually reconstructs one from the other purely to rename the type.
+
+### 6.10 GAP — config subcommand tree has no `Remove`/`Edit`, only `Add`
+
+A user who misconfigures a board/instance has no CLI-driven way to fix it short of hand-editing or deleting `hardware.toml` — reads as an incomplete feature (no comment/doc marks it as deliberately scoped out), but this is a genuine uncertainty, not a confirmed intent.
+
+### 6.11 GAP — `unit.rs` is an empty placeholder, not "test utilities"
+
+Contrary to its module doc in `lib.rs`, `unit.rs` is 8 lines of comments exporting nothing, referenced nowhere in the workspace. Should either be removed or clearly marked as scaffolding for a future milestone.
+
+### 6.12 GAP — no test coverage for the `config` or `init` CLI subcommands
+
+`loco-cli/tests/cli_tests.rs` covers only `check`/`build` — §6.1's panic and §6.2's silent-default bug are both untested and would ship unnoticed.
+
+### Ruled out
+- No non-exhaustive `match` risk found in `core/id*.rs`; the typed-ID guarantee looked properly enforced everywhere checked.
+- `PipelineError`'s `From<Vec<_>>` impls are dead in production code (only exercised by one unit test) — harmless, not a bug.
+
+### Open questions
+- Is the missing config `Remove`/`Edit` (§6.10) intentional thesis scope-limiting, or known-incomplete?
+- Is `unit.rs` (§6.11) meant to be filled in during a later codegen milestone, or vestigial and safe to delete now?
+
+---
+
+## Summary table (all findings, severity-sorted within stage)
+
+| Stage | # | Finding | Severity |
+|---|---|---|---|
+| Cross-cutting | 0 | Locomotive control emits uncompilable EXRAIL | **bug (critical)** |
+| Cross-cutting | 0 | `SIGNAL` renders `Debug` string, wrong arity | **bug (critical)** |
+| Cross-cutting | 0 | Dead `inline` pass causes silent wrong-device control (device params) | **bug (severe, live)** |
+| Cross-cutting | 0 | Condition-method call outside `if` panics compiler | **bug** |
+| Cross-cutting | 0 | Any duplicate top-level name is a systemic crash/data-loss bug | **bug (crash, systemic)** |
+| Parser | 1.7/1.8 | Pretty-printer drops tail exprs and required `;` — can't round-trip any non-trivial block | **bug (critical)** |
+| Name resolution | 2.10 | Any duplicate top-level name (proc/composite/route/automation) crashes/corrupts | bug (crash, root cause of former 2.1/2.2) |
+| Type checker | 3.2 | Reference to type-errored `let` binding panics | bug (crash) |
+| Name resolution | 2.11 | Qualified path silently shadowed by same-named local binding | bug |
+| Name resolution | 2.13 | Folder imports can never support qualified proc calls into their contents | bug |
+| Optimizer | 4.6b | VPIN-overflow handling silently double-allocates every subsequent board | bug (severe) |
+| Parser | 1.1 | Constructor field values truncate on identifier-led expressions | bug |
+| Parser | 1.2 | Nested block can't carry non-final tail value | bug |
+| Name resolution | 2.3 | Top-level `let` not forward-visible | bug |
+| Name resolution | 2.4 | `Selected` type imports leak all types | bug |
+| Name resolution | 2.5 | Proc `Visibility::Private` unenforced | bug |
+| Type checker | 3.3 | Duplicate diagnostics for shared-type binary op errors | bug |
+| Type checker | 3.5 | Device/composite `==` type-checks then fails at lowering | anti-pattern/bug |
+| Optimizer | 4.3 | HW allocation errors don't gate the pipeline | bug |
+| Codegen | 5.3 | Numerous opcode-spelling mismatches (mostly dead code today) | bug (latent) |
+| Codegen | 5.5 | `ONTIME`/`ONCLOCKTIME` arity transposed | bug |
+| Codegen | 5.6 | `ROSTER` wrong arity/types | bug |
+| Codegen | 5.7 | `VPin` can't represent negative VPINs, silently wraps at 32768+ | bug |
+| Codegen | 5.8 | `POM` wrong arity | bug |
+| Parser | 1.3 | Unary `not`/`-` nesting asymmetric | bug |
+| CLI | 6.1 | Malformed `hardware.toml` panics `config` command | bug |
+| CLI | 6.2 | Invalid numeric CLI input silently defaulted | bug |
+| Codegen | 5.9 | No string escaping in renderer (code-injection surface) | anti-pattern (security) |
+| Optimizer | 4.4 | `for_children_mut` missing `Block` arm, one caller uncompensated | gap |
+| Name resolution | 2.12 | Qualified/multi-segment type paths entirely unimplemented | gap |
+| Parser | 1.9 | `#[intrinsic(...)]` attribute silently dropped by pretty-printer | bug (minor) |
+| (many) | — | See full sections above for anti-patterns and gaps not listed here | — |
+
+---
+
+## Consolidated open questions for the human
+
+1. **§2.10** (was §2.1/§2.2) — duplicate/colliding top-level names: reject cleanly with a diagnostic-then-skip, or some other recovery? Either way the `declare()`→`define()` gate needs to exist.
+2. **§2.5** — is `Visibility::Private` meant to be enforced yet, or aspirational like `#[intrinsic]`/`stdlib.rs`?
+3. **§2.13** — is folder-level `import` meant to recursively expose qualified calls into its contents, or is "one `import` per `.rail` file" the intended design? If the latter, document it — the current error looks exactly like a typo.
+4. **§6.10** — is the missing config `Remove`/`Edit` intentional scope-limiting or a known gap?
+5. **§6.11** — is `unit.rs` a placeholder for future work, or vestigial?
+6. **§1.7/§1.8** — was the pretty-printer ever exercised end-to-end (parse → print → reparse)? Determines whether this is a dormant-tooling bug or something already silently corrupting output somewhere downstream (LSP formatter, a future `railc fmt`).
+7. General — several parser bugs (§1.1, §1.2) aren't mentioned in any existing doc; worth checking whether `loco-core/tests/` already covers these shapes and whether CI is green on them.
+
+**Resolved by the follow-up pass** (previously open, now answered — see §4.1/§4.2 update notes): DCE's dangling-binding concern degrades cleanly to a `LowerError`, no crash; and `launch`/`fork`/`send loco`/ordinary calls to device-parameterized procs *do* genuinely need real inlining for correctness — its absence is a live, silent, wrong-device-control bug today.
+
+## Coverage gaps remaining after the follow-up pass
+
+Everything originally listed here has been covered. Only very targeted gaps remain, none blocking:
+- Parser: multi-byte char literal *value* correctness (`'é'`-style) — parses without error, but the actual produced `char` value was never asserted (§1, "Investigated and ruled out").
+- Name resolution: §2.14's `HashMap`-iteration-order risk for same-file-stem module matching — real code path, but not empirically reproduced (ordering isn't reliably forceable from a test).
+- CLI/infra: no further gaps identified; section 6 was reviewed in full in the original pass.

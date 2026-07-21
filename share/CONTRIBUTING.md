@@ -53,7 +53,7 @@ cargo test
 
 Run specific tests:
 ```bash
-cargo test -p rail-core -- semantic::type_check
+cargo test -p loco-core -- semantic::type_check
 ```
 
 ### Code Style
@@ -65,12 +65,12 @@ cargo test -p rail-core -- semantic::type_check
 
 ### Project Structure
 
-- `rail-core/` — the compiler library
-  - `src/lexer.rs` — tokenizer
-  - `src/parser/` — parser combinators
+- `loco-core/` — the compiler library
+  - `src/parser/` — lexer, AST, parser combinators, pretty printer
   - `src/semantic/` — name resolution, type checking, HIR
-  - `src/optimizer/` — MIR types, lowering, optimization passes
-- `railc/` — CLI binary (under development)
+  - `src/optimizer/` — optimization passes (const folding, DCE, inlining, specialization)
+  - `src/codegen/` — EXRAIL lowering, C++ rendering, hardware config
+- `loco-cli/` — CLI binary (init, check, build, config)
 
 ## Code of Conduct
 
