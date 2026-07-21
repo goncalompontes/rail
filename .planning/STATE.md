@@ -361,3 +361,38 @@ steps_complete: [1, 2, 3, 4, 5, 6, 7]
 steps_pending: []
 confirmed_at: 2026-07-11T17:25:00Z
 phase: 24
+
+## 2026-07-21 Session: Condition Types, Pipeline Fixes, Gap Analysis
+
+### Phase 25 (Ty::Condition + If/Else Condition Types)
+- **status:** complete
+- **feature:** "Ty::Condition, device condition methods, if/else EXRAIL lowering"
+- **completed:** `if signal.is_red() { ... }` compiles to IFRED/IFCLOSED/IFTHROWN/IFGREEN/IFAMBER/IF
+- **commits:** 5 commits on `cleanup` branch (78677e6 through ee9bce2)
+- **tests:** 209 pass, 0 failures
+
+### Pipeline Bugs Fixed (this session)
+- for_children Block arm cross-pool ID aliasing → specialize stack overflow (line 239, self→&hir_block.exprs)
+- const_fold not recording init-body values → BindRefs never resolved
+- HirBuilder key mismatch (def.id vs def.name.id) → empty init_bodies
+- for_children missing IntrinsicCall arm → BindRefs invisible to passes
+- device.rs maps keyed by DeviceDef type → last-insert-wins for same-type devices
+- Signal/sensor ID semantics → VPIN=ID for pin-based devices per EXRAIL spec
+
+### P0 Gaps (from EXRAIL translation research)
+- AT(vpin) — blocking sensor wait
+- AFTER(vpin, ms) — non-blocking sensor with debounce
+- launch/fork → START/START_SHARED lowering (currently emits sync CALL)
+- send → SENDLOCO lowering (currently emits inline)
+
+### P1 Gaps
+- RESERVE/FREE — block reservation
+- FOLLOW — sequence looping
+- AUTOSTART/SENDLOCO — multi-tasking startup
+- ROUTE/AUTOMATION — WiThrottle integration (proc kind exists, lowering TBD)
+
+### P2 Gaps
+- IF(vpin)/IFNOT — generic VPIN condition
+- LATCH/UNLATCH — virtual pin state
+- DELAYRANDOM — random delay
+- IFGTE/IFLT — numeric comparison

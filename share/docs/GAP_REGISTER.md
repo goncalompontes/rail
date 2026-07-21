@@ -1,131 +1,145 @@
 # Gap Register — Rail Compiler
 
-**Last updated:** 2026-07-11
-**Scope:** MVP + full project (as currently defined)
+**Last updated:** 2026-07-21
+**Scope:** Post-MVP gap analysis from EXRAIL translation research
 
 ## Legend
 
 | Priority | Meaning |
 |----------|---------|
-| P0 | Blocking MVP — must have |
-| P1 | Important — should have for MVP |
-| P2 | Post-MVP — enhances usability |
-| P3 | Deferred — not scoped yet |
+| P0 | Blocking — required for meaningful EXRAIL output |
+| P1 | Important — multi-train safety, WiThrottle integration |
+| P2 | Useful — state memory, enhanced condition checks |
+| P3 | Nice-to-have — shorthand, cosmetics |
+
+## ✅ Recently Closed (2026-07-21 session)
+
+| Gap | Resolution |
+|-----|-----------|
+| if/else parsing | Done — `if cond { then } else { else }` compiles |
+| Named field init | Done — only named init `new Type { field: val }` syntax |
+| HW allocation wiring | Done — allocate pass wired, VPINs auto-populated |
+| Ty::Condition | Done — `is_red()`, `is_closed()`, `is_active()` with EXRAIL lowering |
+| Multi-device BindRef | Done — per-instance bind maps |
+| `for_children` Block | Done — fixed cross-pool ID aliasing (specialize overflow) |
+| Signal/Sensor ID semantics | Done — VPIN=ID for pin-based devices per EXRAIL spec |
 
 ---
 
-## 1. Parser
+## 1. EXRAIL Flow Control (P0)
 
-### P0: `if`/`else` expression parsing (F-01)
-- **What:** `if cond { then } else { else }` is not parsed despite full downstream support (AST, type checker, HIR, EXRAIL).
-- **Where:** `rail-core/src/parser/expr.rs`
-- **Impact:** Any user code using `if` fails at parse time. 7 ignored tests depend on this.
-- **Dependencies:** None — self-contained change (~20 lines)
-- **ETA:** ~1 hour
+### P0: `AT(vpin)` — blocking sensor wait
+- **What:** No way to wait for a sensor to activate. Required for ALL automation sequences.
+- **EXRAIL:** `AT(sensor_vpin) STOP` — blocks until sensor fires, then continues
+- **Rail:** Needs a new intrinsic or device method, e.g. `let s = new sensor {}; at(s)`
+- **Dependencies:** Sensor device type binding
+- **ETA:** ~3 hours
 
-### P2: Named field init syntax for `new Type { field: val }`
-- **What:** Only positional init works (`new Type(a, b)`). Named init `new Type { red: 1, green: 2 }` is not parsed.
-- **Where:** `rail-core/src/parser/expr.rs`
-- **Impact:** 1 ignored test. Named init is more readable for complex devices.
-- **Dependencies:** None
+### P0: `AFTER(vpin, ms)` — non-blocking sensor with debounce
+- **What:** No way to wait for sensor activation then deactivation with timeout.
+- **EXRAIL:** `AFTER(sensor_vpin, 500)` — passes sensor, release after 500ms
+- **Dependencies:** AT (above)
 - **ETA:** ~2 hours
 
----
+### P0: `FWD/REV/STOP/SPEED` on Loco device binding
+- **What:** Bare intrinsics `fwd(id)` work, but device method `loco.forward()` needs Loco type properly wired to emit correct EXRAIL.
+- **EXRAIL:** `LOCO(id).FWD(speed)`, `FWD(speed)` (implicit)
+- **Status:** Loco device type, methods, lowering all exist. Type checker wires through. Just needs E2E test verification with device binding.
+- **Dependencies:** Test only — code exists
+- **ETA:** ~1 hour
 
-## 2. Name Resolution
-
-### P2: Actor/state namespace (F-05)
-- **What:** No `walk_actor()` or state rib stack — actor state transitions fail to resolve.
-- **Where:** `recode/check/resolve.rs`
-- **Impact:** Actor state machines produce "cannot find state" errors.
+### P0: launch/fork → START/START_SHARED lowering
+- **What:** `launch proc()` and `fork proc()` compile but emit synchronous `CALL` instead of concurrent `START`.
+- **EXRAIL:** `launch` → `START(seq_id)`, `fork` → `START_SHARED(seq_id)` (copies loco)
+- **Where:** `codegen/lower/expr.rs` lines 42-43
+- **Missing:** `START_SHARED` not in EXRAIL IR yet
 - **Dependencies:** None
-- **ETA:** ~2 days
+- **ETA:** ~4 hours
 
----
-
-## 3. Type Checker
-
-### P0: HW allocation pass wiring
-- **What:** `passes/allocate.rs` exists on disk but references `DeviceDef::pin_requirements` which doesn't exist. The allocate pass needs `pin_requirements` and `param_ids` fields added to `DeviceDef`, and the env's device-type tables need to populate them.
-- **Where:** `recode/ty.rs` (ir/ty.rs), `recode/env.rs`, `recode/passes/allocate.rs`
-- **Impact:** Programs with device definitions don't get VPIN assignments — EXRAIL output lacks pin mapping.
-- **Dependencies:** Type system change (DeviceDef fields)
+### P0: send loco → SENDLOCO lowering
+- **What:** `send loco proc()` compiles but emits inline execution instead of multi-tasking.
+- **EXRAIL:** `send` + loco → `SENDLOCO(addr, seq_id)`, `send loco` → `START_SEND(seq_id)`
+- **Where:** `codegen/lower/expr.rs` lines 44-49
+- **Missing:** `SENDLOCO` and `START_SEND` not in EXRAIL IR
+- **Dependencies:** None
 - **ETA:** ~4 hours
 
 ---
 
-## 4. HIR
+## 2. EXRAIL Block & State Management (P1)
 
-### P2: Named field ref fallback (F-24)
-- **What:** `FieldValue::Ref` that fails to resolve silently falls back to `Value::Unit` instead of producing an error.
-- **Where:** `recode/check/builder.rs`
-- **Impact:** Mis-wired field references produce wrong EXRAIL output silently.
+### P1: `RESERVE(block_id)` / `FREE(block_id)` — block reservation
+- **What:** No mechanism to reserve virtual blocks for multi-train collision avoidance.
+- **EXRAIL:** `RESERVE(my_block)` — test-and-set; `FREE(my_block)` — release
+- **Rail:** Needs block type or alias-based references
+- **Dependencies:** FOLLOW (loops need reservations)
+- **ETA:** ~4 hours
+
+### P1: `FOLLOW(seq_id)` — sequence looping
+- **What:** No way to loop a sequence back to beginning. All procs terminate with `DONE`.
+- **EXRAIL:** `FOLLOW(n)` at end of sequence → restarts sequence
+- **Where:** EXRAIL IR has `ControlFlowCommand::Follow`, renderer works — never emitted
+- **Dependencies:** Language construct for loops (e.g., `loop { ... }`)
+- **ETA:** ~3 hours
+
+### P1: `AUTOSTART`, `SENDLOCO` (multi-tasking startup)
+- **What:** No startup sequence or multi-task launch at boot time.
+- **EXRAIL:** `AUTOSTART` section, `SENDLOCO(loco, route)` for concurrent trains
+- **Dependencies:** launch/fork/send lowering (P0)
+- **ETA:** ~2 hours
+
+### P1: `ROUTE(n, "name")` / `AUTOMATION(n, "name")` — WiThrottle integration
+- **What:** Rail has `route` and `automation` proc kinds but they're lowered to `SEQUENCE` — no WiThrottle routing.
+- **EXRAIL:** `ROUTE(1, "Main track")` appears in throttle route menus
+- **Dependencies:** EXRAIL IR has `ExrailSequence::Route/Automation` variants — just need lowering to use them
+- **ETA:** ~2 hours
+
+---
+
+## 3. EXRAIL Conditions & Timing (P2)
+
+### P2: `IF(vpin)` / `IFNOT(vpin)` — generic VPIN condition
+- **What:** Can't test arbitrary VPIN state. Only device condition methods work.
+- **EXRAIL:** `IF(CHOOSE_BLK2)` — test virtual latch pin
+- **Rail:** Needs raw VPIN test intrinsic
+- **Dependencies:** None
+- **ETA:** ~2 hours
+
+### P2: `LATCH(vpin)` / `UNLATCH(vpin)` — virtual pin state
+- **What:** No mechanism to toggle virtual pins for route alternation.
+- **EXRAIL:** Alternates between station/main track via latch
+- **Dependencies:** IF(vpin) (above)
+- **ETA:** ~2 hours
+
+### P2: `DELAYRANDOM(min, max)` — random delay
+- **What:** Station wait times can't vary.
+- **EXRAIL:** `DELAYRANDOM(10000, 15000)` — random passenger dwell
 - **Dependencies:** None
 - **ETA:** ~1 hour
 
----
-
-## 5. Optimization Passes
-
-### P3: Monomorphization specialization completeness
-- **What:** The specialize pass works but the `MonoCtx` cache uses a Vec with O(n) linear scan. The generated specialized procs may not be reachable from the call graph.
-- **Where:** `recode/passes/specialize.rs`
-- **Impact:** Theoretical correctness concern for const-generic procs. Not blocking for MVP.
-- **Dependencies:** None
-- **ETA:** ~3 hours
-
----
-
-## 6. EXRAIL Codegen
-
-### P1: HIR→EXRAIL bridge completeness
-- **What:** Only 12 IntrinsicCall variants map to EXRAIL commands. The EXRAIL IR supports 60+ commands but ~80% have no HIR → EXRAIL lowering path.
-- **Where:** `recode/exrail/lower.rs`
-- **Impact:** Many EXRAIL features (sound, DCC, LCC, output, stash, timer, etc.) cannot be generated.
-- **Dependencies:** Language feature definitions (how users express these in Rail)
-- **ETA:** Per-command basis (1-2 hours each)
-
----
-
-## 7. CLI
-
-### P1: Init integration tests
-- **What:** No test coverage for `init` and `config` commands (they use interactive dialoguer prompts).
-- **Where:** `railc-recode/tests/cli_tests.rs`
-- **Dependencies:** Non-interactive mode for init/config
+### P2: `IFGTE(vpin, n)` / `IFLT(vpin, n)` — numeric comparison
+- **What:** Can't compare analog values (e.g., `IFGTE(analog_pin, 500)`)
+- **Dependencies:** None (just add Condition type variants)
 - **ETA:** ~2 hours
 
-### P2: Wiring report format refinement
-- **What:** The wiring report should optionally include connector/ribbon cable groupings.
-- **Where:** `railc-recode/src/commands/build.rs`
-- **Impact:** Cosmetic — report is functional but could be more useful.
+---
+
+## 4. Utilities (P2-P3)
+
+### P2: `POWERON` / `POWEROFF`
+- **What:** No track power control
+- **Dependencies:** None
 - **ETA:** ~1 hour
 
----
+### P3: `ALIAS(name, value)`
+- **What:** Rail uses `let` bindings instead — aliases are a preprocessor shorthand
+- **Impact:** Low — `let` achieves same result
+- **ETA:** N/A (not needed)
 
-## 8. Full Pipeline Integration
-
-### P1: End-to-end recode integration tests
-- **What:** No integration test exercises the full recode pipeline from parsing through EXRAIL output. Existing tests exercise individual components.
-- **Where:** `rail-core/tests/recode_compile.rs` (doesn't exist yet)
-- **Impact:** Refactoring risk — no regression guard for the full pipeline.
-- **Dependencies:** RecodeSession (exists, Phase 23)
-- **ETA:** ~3 hours
-
----
-
-## 9. Documentation
-
-### P1: Language reference consolidation
-- **What:** `docs/RAIL_SYNTAX.md` and `docs/grammar.md` have overlapping content.
-- **Where:** `docs/`
-- **Impact:** Confusing for new contributors.
+### P3: `ROSTER(id, "name", "F0/F1/...")` — function labels
+- **What:** Loco function labels (momentary/latching) not captured
+- **Rail:** Loco device type exists, needs function label field
 - **ETA:** ~2 hours
-
-### P2: Architecture documentation update
-- **What:** The architecture diagram shows the old pipeline. Recode pipeline is not documented.
-- **Where:** `.codebase/ARCHITECTURE.md`
-- **Impact:** Outdated onboarding.
 
 ---
 
@@ -133,17 +147,8 @@
 
 | Priority | Count | Items |
 |----------|-------|-------|
-| P0 | 2 | if/else parsing, HW allocation wiring |
-| P1 | 4 | EXRAIL bridge, init tests, e2e tests, docs |
-| P2 | 4 | Named field init, actor namespace, named field ref, report format |
-| P3 | 1 | Specialize optimization |
-| **Total** | **11** | |
-
-## Deferred (not MVP, not scoped)
-
-- Actor/state namespace (F-05) — P2
-- `super`/relative path handling — P3
-- Scope-based type name resolution — P3
-- SignalH EXRAIL definition variant — P3
-- `railc-recode` CLI binary creation — DONE (Phase 24)
-- RecodeSession compile entry point — DONE (Phase 23)
+| P0 | 4 | AT, AFTER, Loco device binding, launch/fork lowering |
+| P1 | 4 | RESERVE/FREE, FOLLOW, AUTOSTART/SENDLOCO, ROUTE/AUTOMATION |
+| P2 | 4 | IF(vpin)/IFNOT, LATCH/UNLATCH, DELAYRANDOM, IFGTE/IFLT |
+| P3 | 2 | ALIAS, ROSTER labels |
+| **Total** | **14** | |
