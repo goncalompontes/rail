@@ -53,6 +53,9 @@ pub enum Value {
         /// Field values in positional order.
         fields: Arc<[Value]>,
     },
+    /// Sentinel value for a pin that has not yet been assigned a VPIN
+    /// by the hardware allocation pass.
+    UnallocatedPin,
 }
 
 impl From<Literal> for Value {
@@ -99,6 +102,7 @@ impl Hash for Value {
                 def.hash(state);
                 fields.hash(state);
             }
+            Value::UnallocatedPin => {}
         }
     }
 }
@@ -117,6 +121,7 @@ impl Value {
             Self::Proc(id) => Ty::Proc(*id),
             Self::Composite { def, .. } => Ty::Composite(*def),
             Self::Device { def, .. } => Ty::Device(*def),
+            Self::UnallocatedPin => Ty::Pin,
         }
     }
 }

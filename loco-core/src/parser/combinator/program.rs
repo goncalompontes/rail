@@ -249,8 +249,8 @@ mod tests {
     }
 
     #[test]
-    fn binding_new_positional() {
-        parse_ok("let s = new Sensor(sensor_pin)");
+    fn binding_new_named_expr() {
+        parse_ok("let s = new Sensor { sig: sensor_pin }");
     }
 
     #[test]

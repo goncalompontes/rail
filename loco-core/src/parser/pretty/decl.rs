@@ -221,29 +221,16 @@ impl<S> DisplayWith for InitKind<'_, S> {
     type Ctx = PrettyCtx;
 
     fn fmt_with(&self, f: &mut fmt::Formatter<'_>, ctx: &mut PrettyCtx) -> fmt::Result {
-        match self {
-            InitKind::Positional(args) => {
-                f.write_str("(")?;
-                for (i, arg) in args.iter().enumerate() {
-                    if i > 0 {
-                        f.write_str(", ")?;
-                    }
-                    arg.fmt_with(f, ctx)?;
-                }
-                f.write_str(")")
+        let InitKind::Named(fields) = self;
+        f.write_str(" {")?;
+        for (i, field) in fields.iter().enumerate() {
+            if i > 0 {
+                f.write_str(",")?;
             }
-            InitKind::Named(fields) => {
-                f.write_str(" {")?;
-                for (i, field) in fields.iter().enumerate() {
-                    if i > 0 {
-                        f.write_str(",")?;
-                    }
-                    f.write_str(" ")?;
-                    field.fmt_with(f, ctx)?;
-                }
-                f.write_str(" }")
-            }
+            f.write_str(" ")?;
+            field.fmt_with(f, ctx)?;
         }
+        f.write_str(" }")
     }
 }
 
@@ -264,6 +251,7 @@ impl<S> DisplayWith for FieldValue<'_, S> {
         match self {
             FieldValue::Ref(ident) => ident.fmt_with(f, ctx),
             FieldValue::Inline(init) => init.fmt_with(f, ctx),
+            FieldValue::Expr(expr) => expr.fmt_with(f, ctx),
         }
     }
 }

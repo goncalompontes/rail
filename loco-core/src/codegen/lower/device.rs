@@ -270,6 +270,10 @@ fn extract_vpin(
                 VPin::new_checked(0)
             }
         },
+        Value::UnallocatedPin => {
+            errors.push(LowerError::new(LowerErrorKind::UnallocatedPin, span));
+            VPin::new_checked(0)
+        }
         _ => {
             errors.push(LowerError::new(LowerErrorKind::FieldError, span));
             VPin::new_checked(0)

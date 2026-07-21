@@ -686,8 +686,6 @@ impl<'bump, S> InitExpr<'bump, S> {
 /// how arguments are passed in a `new` instantiation.
 #[derive(Debug, Clone)]
 pub enum InitKind<'bump, S = SimpleSpan> {
-    /// `new Type(expr1, expr2)`
-    Positional(&'bump [Expr<'bump, S>]),
     /// `new Type { field1: val1, field2: val2 }`
     Named(&'bump [FieldInit<'bump, S>]),
 }
@@ -712,8 +710,10 @@ impl<'bump, S> FieldInit<'bump, S> {
 pub enum FieldValue<'bump, S = SimpleSpan> {
     /// references an existing binding by name (resolved in value namespace).
     Ref(Ident<S>),
-    /// inline instantiation: `new Type(...)` or `new Type { ... }`.
+    /// inline instantiation: `new Type { ... }`.
     Inline(InitExpr<'bump, S>),
+    /// an arbitrary expression (literal, path, binary op, etc.).
+    Expr(Expr<'bump, S>),
 }
 
 /// a route definition: `route name = "<description>" { body }`.

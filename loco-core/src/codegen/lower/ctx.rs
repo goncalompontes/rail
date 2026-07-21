@@ -141,19 +141,27 @@ impl<'a> LowerCtx<'a> {
         fields: &[Value],
         device: Id<HirExpr>,
     ) -> VPin {
-        let vpin = match fields.first() {
-            Some(Value::Int(n)) => u16::try_from(*n).ok().and_then(VPin::new),
-            _ => None,
+        let (vpin, already_errored) = match fields.first() {
+            Some(Value::Int(n)) => (u16::try_from(*n).ok().and_then(VPin::new), false),
+            Some(Value::UnallocatedPin) => {
+                self.errors.push(LowerError::new(
+                    LowerErrorKind::UnallocatedPin,
+                    exprs[device].span,
+                ));
+                (None, true)
+            }
+            _ => (None, false),
         };
         match vpin {
             Some(vpin) => vpin,
-            None => {
+            None if !already_errored => {
                 self.errors.push(LowerError::new(
                     LowerErrorKind::FieldError,
                     exprs[device].span,
                 ));
                 VPin::new_checked(0)
             }
+            None => VPin::new_checked(0),
         }
     }
 }

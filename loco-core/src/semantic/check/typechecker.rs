@@ -459,27 +459,6 @@ impl<'env, 'prog> TypeChecker<'env, 'prog> {
         };
 
         match &init.kind {
-            InitKind::Positional(args) => {
-                if args.len() != field_info.len() {
-                    ctx.errors.push(CompileError::new(
-                        CompileErrorKind::InitArgCount { expected: field_info.len(), found: args.len() },
-                        init.span,
-                    ));
-                }
-                for (i, f) in args.iter().enumerate() {
-                    let Some(&(_, expected)) = field_info.get(i) else {
-                        // Overflow args beyond field count — InitArgCount already reported
-                        break;
-                    };
-                    let found = Self::infer_expr(ctx, f);
-                    if !found.is_error() && found != expected {
-                        ctx.errors.push(CompileError::new(
-                            CompileErrorKind::InitArgType { index: i, expected, found },
-                            f.span,
-                        ));
-                    }
-                }
-            }
             InitKind::Named(named_fields) => {
                 // Check for duplicate field names
                 let mut seen: std::collections::HashSet<Spur> = std::collections::HashSet::new();
@@ -535,7 +514,6 @@ impl<'env, 'prog> TypeChecker<'env, 'prog> {
                                     ident.span,
                                 ));
                             }
-                            // Record resolution so the HirBuilder can find this BindRef
                             ctx.nodes.insert(ident.id, found);
                             if let Some(bind_id) = ctx.try_bind_id(ident.id) {
                                 ctx.resolved.insert(ident.id, ResolvedKind::BindRef(bind_id));
@@ -547,6 +525,15 @@ impl<'env, 'prog> TypeChecker<'env, 'prog> {
                                 ctx.errors.push(CompileError::new(
                                     CompileErrorKind::InitArgType { index: idx, expected, found },
                                     sub_init.span,
+                                ));
+                            }
+                        }
+                        ast::FieldValue::Expr(sub_expr) => {
+                            let found = Self::infer_expr(ctx, sub_expr);
+                            if !found.is_error() && found != expected {
+                                ctx.errors.push(CompileError::new(
+                                    CompileErrorKind::InitArgType { index: idx, expected, found },
+                                    sub_expr.span,
                                 ));
                             }
                         }
@@ -714,7 +701,7 @@ mod tests {
     fn init_arg_count_mismatch() {
         // Built-in device `turnout` has 2 fields (pin: Int, addr: Int).
         // Passing 0 args should produce InitArgCount.
-        let errors = check_source("let x = new turnout()\n");
+        let errors = check_source("let x = new turnout {}\n");
         assert_eq!(errors.len(), 1, "expected 1 error, got: {errors:#?}");
         if let CompileErrorKind::InitArgCount { expected, found } = &errors[0].kind {
             assert_eq!(*expected, 2);
@@ -726,9 +713,11 @@ mod tests {
 
     #[test]
     fn init_arg_type_mismatch() {
-        // Built-in device `turnout` has fields (pin: Int, addr: Int).
-        // Passing true (Bool) as arg[0] should produce InitArgType.
-        let errors = check_source("let x = new turnout(true, 1)\n");
+        // Composite with two Int fields. Passing Bool at index 0 should produce InitArgType.
+        let errors = check_source(
+            "composite TwoFields { a: Int b: Int }\n\
+             let x = new TwoFields { a: true, b: 1 }\n",
+        );
         assert_eq!(errors.len(), 1, "expected 1 error, got: {errors:#?}");
         assert!(
             matches!(&errors[0].kind, CompileErrorKind::InitArgType { index: 0, expected: Ty::Int, found: Ty::Bool }),
@@ -738,17 +727,14 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "parser does not support named field init syntax yet"]
     fn duplicate_field_name() {
         let errors = check_source(
             "composite TwoFields { a: Int b: Bool }\n\
              let x = new TwoFields { a: 1, a: 2 }\n",
         );
-        assert_eq!(errors.len(), 1, "expected 1 error, got: {errors:#?}");
         assert!(
-            matches!(&errors[0].kind, CompileErrorKind::DuplicateFieldName { .. }),
-            "expected DuplicateFieldName, got: {:?}",
-            errors[0].kind
+            errors.iter().any(|e| matches!(&e.kind, CompileErrorKind::DuplicateFieldName { .. })),
+            "expected DuplicateFieldName, got errors: {errors:#?}"
         );
     }
 
@@ -770,7 +756,7 @@ mod tests {
         // Create a composite with a method, then call a non-existent method on it.
         let errors = check_source(
             "composite MyType { a: Int }\n\
-             let x = new MyType(42)\n\
+              let x = new MyType { a: 42 }\n\
              proc f() { x.nonexistent() }\n",
         );
         assert!(

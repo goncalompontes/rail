@@ -185,11 +185,6 @@ impl<'a> Resolve<'a> {
         init_expr: &ast::InitExpr<'prog>,
     ) {
         match init_expr.kind {
-            InitKind::Positional(fields) => {
-                for field in fields {
-                    self.walk_expr(store, module, modules, binds, proc_refs, field);
-                }
-            }
             InitKind::Named(fields) => {
                 for field in fields {
                     match &field.value {
@@ -200,6 +195,9 @@ impl<'a> Resolve<'a> {
                         }
                         FieldValue::Inline(init_expr) => {
                             self.walk_init_expr(store, module, modules, binds, proc_refs, init_expr);
+                        }
+                        FieldValue::Expr(sub_expr) => {
+                            self.walk_expr(store, module, modules, binds, proc_refs, sub_expr);
                         }
                     }
                 }

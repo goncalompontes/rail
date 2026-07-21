@@ -42,6 +42,7 @@ impl MonoKey {
                         f.hash(&mut h);
                     }
                 }
+                Value::UnallocatedPin => {}
             }
         }
         h.finish()

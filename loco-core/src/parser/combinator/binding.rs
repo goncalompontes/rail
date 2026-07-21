@@ -6,6 +6,7 @@ use chumsky::{
     primitive::{choice, just},
     span::SimpleSpan,
 };
+use chumsky::recursive::recursive;
 
 use crate::{
     parser::ast::{BindingDecl, BindingKind, Expr, FieldInit, FieldValue, InitExpr, InitKind},
@@ -14,7 +15,7 @@ use crate::{
 
 use super::expr::ident_parser;
 use super::types::type_parser;
-use super::util::{braced, comma_list, parenthesized};
+use super::util::{braced, comma_list};
 use super::{BoxedParser, Extra, MapExtra};
 
 // ── Field Init (for `new Type { field: value }`) ─────────
@@ -30,26 +31,31 @@ where
 {
     let ref_value = ident_parser().map(FieldValue::Ref);
 
-    let init_value = just(Token::New)
-        .ignore_then(type_parser())
-        .then(parenthesized(comma_list(expr_parser)))
-        .map_with(
-            |(ty, args), e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
-                let arena = e.state().arena;
-                let args = arena.alloc_slice_clone(&args);
-                FieldValue::Inline(InitExpr::new(ty, InitKind::Positional(args), e.span()))
-            },
-        );
+    let expr_value = expr_parser.clone().map(FieldValue::Expr);
 
-    ident_parser()
-        .then_ignore(just(Token::Colon))
-        .then(choice((ref_value, init_value)))
-        .map_with(
-            |(name, value), e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
-                FieldInit::new(name, value, e.span())
-            },
-        )
-        .boxed()
+    recursive(|field_init_rec| {
+        let init_value = just(Token::New)
+            .ignore_then(type_parser())
+            .then(braced(comma_list(field_init_rec.clone())))
+            .map_with(
+                |(ty, fields), e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
+                    let arena = e.state().arena;
+                    let fields = arena.alloc_slice_clone(&fields);
+                    FieldValue::Inline(InitExpr::new(ty, InitKind::Named(fields), e.span()))
+                },
+            );
+
+        ident_parser()
+            .then_ignore(just(Token::Colon))
+            .then(choice((ref_value, init_value, expr_value)))
+            .map_with(
+                |(name, value), e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
+                    FieldInit::new(name, value, e.span())
+                },
+            )
+            .boxed()
+    })
+    .boxed()
 }
 
 // ── Binding Decl ─────────────────────────────────────────
@@ -63,33 +69,18 @@ where
     'src: 'tok,
     'bump: 'tok,
 {
-    use either::Either;
-
     let const_value = just(Token::Const)
         .ignore_then(expr_parser.clone())
         .map(BindingKind::Const);
 
     let init_value = just(Token::New)
         .ignore_then(type_parser())
-        .then(
-            parenthesized(comma_list(expr_parser.clone()))
-                .map(Either::Left)
-                .or(braced(comma_list(field_init_parser(expr_parser.clone()))).map(Either::Right)),
-        )
+        .then(braced(comma_list(field_init_parser(expr_parser.clone()))))
         .map_with(
-            |(ty, args), e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
+            |(ty, fields), e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
                 let arena = e.state().arena;
-                let kind = match args {
-                    Either::Left(args) => {
-                        let args = arena.alloc_slice_clone(&args);
-                        InitKind::Positional(args)
-                    }
-                    Either::Right(fields) => {
-                        let fields = arena.alloc_slice_clone(&fields);
-                        InitKind::Named(fields)
-                    }
-                };
-                BindingKind::Init(InitExpr::new(ty, kind, e.span()))
+                let fields = arena.alloc_slice_clone(&fields);
+                BindingKind::Init(InitExpr::new(ty, InitKind::Named(fields), e.span()))
             },
         );
 

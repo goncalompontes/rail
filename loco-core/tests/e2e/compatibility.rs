@@ -55,7 +55,7 @@ fn run_compat_test(source: &str, test_name: &str) {
 // ── Test scenarios ───────────────────────────────────────────
 
 /// Test 1: Turnout composite with method-call syntax.
-///   `new Turnout(1)`, `t.throw()`, `t.close()`
+///   `new Turnout { pin: 1 }`, `t.throw()`, `t.close()`
 #[test]
 fn test_compat_turnout() {
     run_compat_test(
@@ -63,7 +63,7 @@ fn test_compat_turnout() {
 import prelude::*
 import turnout::*
 
-let t = new Turnout(1)
+let t = new Turnout { pin: 1 }
 
 pub proc main() {
     t.throw();
@@ -75,7 +75,7 @@ pub proc main() {
 }
 
 /// Test 2: Sensor composite with `wait` intrinsic.
-///   `new Sensor(4)`, `wait(s)`
+///   `new Sensor { pin: 4 }`, `wait(s)`
 #[test]
 fn test_compat_sensor() {
     run_compat_test(
@@ -83,7 +83,7 @@ fn test_compat_sensor() {
 import prelude::*
 import sensor::*
 
-let s = new Sensor(4)
+let s = new Sensor { pin: 4 }
 
 pub proc main() {
     wait(s);
@@ -94,7 +94,7 @@ pub proc main() {
 }
 
 /// Test 3: Loco composite with loco-specific methods.
-///   `new Loco(3)`, `.forward(80)`, `.reverse(80)`, `.stop()`,
+///   `new Loco { id: 3 }`, `.forward(80)`, `.reverse(80)`, `.stop()`,
 ///   `.speed(50)`, `.function_on(1)`, `.function_off(2)`
 #[test]
 fn test_compat_loco() {
@@ -103,7 +103,7 @@ fn test_compat_loco() {
 import prelude::*
 import loco::*
 
-let loco = new Loco(3)
+let loco = new Loco { id: 3 }
 
 pub proc main() {
     loco.forward(80);
@@ -128,8 +128,8 @@ import prelude::*
 import loco::*
 import turnout::*
 
-let t = new Turnout(1)
-let loco = new Loco(3)
+let t = new Turnout { pin: 1 }
+let loco = new Loco { id: 3 }
 
 pub proc main() {
     t.throw();
@@ -145,7 +145,7 @@ pub proc main() {
 }
 
 /// Test 5: Signal composite with color methods.
-///   `new Signal(5)`, `.red()`, `.green()`, `.amber()`
+///   `new Signal { pin: 5 }`, `.red()`, `.green()`, `.amber()`
 #[test]
 fn test_compat_signal() {
     run_compat_test(
@@ -153,7 +153,7 @@ fn test_compat_signal() {
 import prelude::*
 import signal::*
 
-let sig = new Signal(5)
+let sig = new Signal { pin: 5 }
 
 pub proc main() {
     sig.red();
@@ -166,7 +166,7 @@ pub proc main() {
 }
 
 /// Test 6: Composite destructor — `close` on a `Turnout`.
-///   Ensures that `new Turnout(1)` + `turnout.close()` goes through
+///   Ensures that `new Turnout { pin: 1 }` + `turnout.close()` goes through
 ///   the method-call path.
 #[test]
 fn test_compat_turnout_destructor() {
@@ -175,7 +175,7 @@ fn test_compat_turnout_destructor() {
 import prelude::*
 import turnout::*
 
-let turnout = new Turnout(1)
+let turnout = new Turnout { pin: 1 }
 
 pub proc main() {
     turnout.close();
@@ -194,7 +194,7 @@ fn test_compat_wait_turnout() {
 import prelude::*
 import turnout::*
 
-let t = new Turnout(1)
+let t = new Turnout { pin: 1 }
 
 pub proc main() {
     throw(1);
@@ -238,7 +238,7 @@ fn test_compat_sensor_conditional() {
 import prelude::*
 import sensor::*
 
-let s = new Sensor(4)
+let s = new Sensor { pin: 4 }
 
 pub proc main() {
     if s {
@@ -260,7 +260,7 @@ fn test_compat_loco_speed_function() {
 import prelude::*
 import loco::*
 
-let loco = new Loco(3)
+let loco = new Loco { id: 3 }
 
 pub proc main() {
     loco.speed(50);
@@ -281,7 +281,7 @@ fn test_compat_field_access() {
 import prelude::*
 import turnout::*
 
-let t = new Turnout(1)
+let t = new Turnout { pin: 1 }
 
 pub proc main() {
     let id = t.id;
@@ -302,8 +302,8 @@ import prelude::*
 import signal::*
 import turnout::*
 
-let sig = new Signal(1)
-let t = new Turnout(2)
+let sig = new Signal { pin: 1 }
+let t = new Turnout { pin: 2 }
 
 pub proc main() {
     t.throw();
@@ -318,7 +318,7 @@ pub proc main() {
 }
 
 /// Test 13: Emergency stop with Sensor composite, wait, print, and poweroff.
-///   `new Sensor(39)`, `wait(emo)`, `print(...)`, `poweroff()`
+///   `new Sensor { pin: 39 }`, `wait(emo)`, `print(...)`, `poweroff()`
 #[test]
 fn test_compat_emergency_stop() {
     run_compat_test(
@@ -326,7 +326,7 @@ fn test_compat_emergency_stop() {
 import prelude::*
 import sensor::*
 
-let emo = new Sensor(39)
+let emo = new Sensor { pin: 39 }
 
 proc emergency_stop() {
     wait(emo);
@@ -353,13 +353,13 @@ import loco::*
 import signal::*
 import turnout::*
 
-let trn1 = new Turnout(100)
-let trn2 = new Turnout(101)
-let trn3 = new Turnout(102)
-let sig1 = new Signal(104)
-let sig2 = new Signal(106)
-let sig3 = new Signal(108)
-let loco = new Loco(20)
+let trn1 = new Turnout { pin: 100 }
+let trn2 = new Turnout { pin: 101 }
+let trn3 = new Turnout { pin: 102 }
+let sig1 = new Signal { pin: 104 }
+let sig2 = new Signal { pin: 106 }
+let sig3 = new Signal { pin: 108 }
+let loco = new Loco { id: 20 }
 
 proc blk1_exit() {
     if choose_blk2 {
@@ -455,7 +455,7 @@ pub proc main() {
 
 /// Test 16: Turntable + Traverser with macro-style composites.
 ///   `new Turntable(600)`, `.move_to(1)`, `wait(tt)`, `.home()`
-///   `new Turnout(101)`, `.close()`, `.throw()`
+///   `new Turnout { pin: 101 }`, `.close()`, `.throw()`
 #[test]
 fn test_compat_turntable_traverser() {
     run_compat_test(
@@ -463,7 +463,7 @@ fn test_compat_turntable_traverser() {
 import prelude::*
 import turnout::*
 
-let trn1 = new Turnout(101)
+let trn1 = new Turnout { pin: 101 }
 let tt = new Turntable(600)
 
 proc init_turnouts() {
@@ -491,7 +491,7 @@ pub proc main() {
 }
 
 /// Test 17: Startup initialisation with composite turnouts.
-///   `new Turnout(10)`, `.close()`, `power_on()`, `start_turntable(1)`
+///   `new Turnout { pin: 10 }`, `.close()`, `power_on()`, `start_turntable(1)`
 #[test]
 fn test_compat_startup_init() {
     run_compat_test(
@@ -499,8 +499,8 @@ fn test_compat_startup_init() {
 import prelude::*
 import turnout::*
 
-let siding1 = new Turnout(10)
-let siding2 = new Turnout(11)
+let siding1 = new Turnout { pin: 10 }
+let siding2 = new Turnout { pin: 11 }
 let turntable = new Turntable(600)
 
 proc power_on() {
@@ -533,7 +533,7 @@ fn test_compat_button_polling() {
 import prelude::*
 import turnout::*
 
-let t1 = new Turnout(1)
+let t1 = new Turnout { pin: 1 }
 let led_thrown = new Output(10)
 let led_closed = new Output(20)
 let hb = new Output(50)
@@ -585,9 +585,9 @@ import prelude::*
 import loco::*
 import turnout::*
 
-let loco = new Loco(20)
-let t1 = new Turnout(101)
-let t2 = new Turnout(102)
+let loco = new Loco { id: 20 }
+let t1 = new Turnout { pin: 101 }
+let t2 = new Turnout { pin: 102 }
 let tt = new Turntable(2)
 
 proc automation_treadmill() {
@@ -635,8 +635,8 @@ import prelude::*
 import loco::*
 import turnout::*
 
-let t1 = new Turnout(1)
-let loco = new Loco(20)
+let t1 = new Turnout { pin: 1 }
+let loco = new Loco { id: 20 }
 let tt = new Turntable(2)
 
 proc init_turnouts() {
@@ -709,7 +709,7 @@ import prelude::*
 import sensor::*
 
 let track_a = new Track("A")
-let fan = new Sensor(100)
+let fan = new Sensor { pin: 100 }
 
 proc init() {
     track_a.set_main();
@@ -746,8 +746,8 @@ fn test_compat_garage_startup() {
 import prelude::*
 import turnout::*
 
-let siding1 = new Turnout(10)
-let siding2 = new Turnout(11)
+let siding1 = new Turnout { pin: 10 }
+let siding2 = new Turnout { pin: 11 }
 let turntable = new Turntable(600)
 
 proc power_on() {
@@ -826,14 +826,14 @@ import sensor::*
 import signal::*
 import turnout::*
 
-let right = new Turnout(100)
-let left = new Turnout(200)
-let led_test = new Turnout(150)
-let btl_red = new Signal(300)
-let btl_green = new Signal(302)
-let bsl_red = new Signal(400)
-let bsl_green = new Signal(402)
-let sensor1 = new Sensor(144)
+let right = new Turnout { pin: 100 }
+let left = new Turnout { pin: 200 }
+let led_test = new Turnout { pin: 150 }
+let btl_red = new Signal { pin: 300 }
+let btl_green = new Signal { pin: 302 }
+let bsl_red = new Signal { pin: 400 }
+let bsl_green = new Signal { pin: 402 }
+let sensor1 = new Sensor { pin: 144 }
 
 pub proc main() {
     right.coil_pulse(50);
@@ -866,10 +866,10 @@ let dc_route = new Route(100)
 let dcc_route = new Route(101)
 let prog_route = new Route(102)
 let off_route = new Route(103)
-let turnout1 = new Turnout(1)
-let turnout5 = new Turnout(5)
-let turnout8 = new Turnout(8)
-let turnout9 = new Turnout(9)
+let turnout1 = new Turnout { pin: 1 }
+let turnout5 = new Turnout { pin: 5 }
+let turnout8 = new Turnout { pin: 8 }
+let turnout9 = new Turnout { pin: 9 }
 
 pub proc main() {
     set_loco(43);
@@ -901,17 +901,17 @@ fn test_compat_bmrg_signal_gantry() {
 import prelude::*
 import signal::*
 
-let sig_a1 = new Signal(123)
-let sig_a2 = new Signal(272)
-let sig_a3 = new Signal(280)
-let sig_a4 = new Signal(136)
-let sig_b1 = new Signal(126)
-let sig_c2 = new Signal(264)
-let sig_c4 = new Signal(248)
-let sig_d1 = new Signal(129)
-let sig_e2 = new Signal(188)
-let sig_f2 = new Signal(192)
-let sig_h1 = new Signal(429)
+let sig_a1 = new Signal { pin: 123 }
+let sig_a2 = new Signal { pin: 272 }
+let sig_a3 = new Signal { pin: 280 }
+let sig_a4 = new Signal { pin: 136 }
+let sig_b1 = new Signal { pin: 126 }
+let sig_c2 = new Signal { pin: 264 }
+let sig_c4 = new Signal { pin: 248 }
+let sig_d1 = new Signal { pin: 129 }
+let sig_e2 = new Signal { pin: 188 }
+let sig_f2 = new Signal { pin: 192 }
+let sig_h1 = new Signal { pin: 429 }
 
 pub proc main() {
     if button(1) {
@@ -957,12 +957,12 @@ let block_a2 = new Block("A_B2")
 let block_a3 = new Block("A_B3")
 let block_a4 = new Block("A_B4")
 let block_d1 = new Block("D_B1")
-let loco_a = new Loco(40)
-let loco_d = new Loco(30)
-let sig_a1 = new Signal(396)
-let sig_a2 = new Signal(525)
-let sig_a3 = new Signal(772)
-let sig_d1 = new Signal(451)
+let loco_a = new Loco { id: 40 }
+let loco_d = new Loco { id: 30 }
+let sig_a1 = new Signal { pin: 396 }
+let sig_a2 = new Signal { pin: 525 }
+let sig_a3 = new Signal { pin: 772 }
+let sig_d1 = new Signal { pin: 451 }
 
 pub proc main() {
     // Automation A: Round A — block reservation chain

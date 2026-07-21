@@ -415,12 +415,8 @@ impl<'a, 'prog> HirBuilder<'a, 'prog> {
             .copied()
             .unwrap_or(Ty::Error);
 
-        let args: Arc<[Id<HirExpr>]> = match &init.kind {
-            InitKind::Positional(args) => args
-                .iter()
-                .map(|a| self.build_expr(binds, exprs, a))
-                .collect(),
-            InitKind::Named(named_fields) => {
+        let args: Arc<[Id<HirExpr>]> = {
+            let InitKind::Named(named_fields) = &init.kind;
                 let field_names: Arc<[Spur]> = match ty {
                     Ty::Composite(id) => {
                         let comp = self.store.comp(id);
@@ -454,7 +450,6 @@ impl<'a, 'prog> HirBuilder<'a, 'prog> {
                             .unwrap()
                     })
                     .collect()
-            }
         };
 
         let id = exprs.allocate();
@@ -501,6 +496,7 @@ impl<'a, 'prog> HirBuilder<'a, 'prog> {
                 id
             }
             FieldValue::Inline(sub_init) => self.build_init_expr(binds, exprs, sub_init),
+            FieldValue::Expr(expr) => self.build_expr(binds, exprs, expr),
         }
     }
 }

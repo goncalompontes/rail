@@ -195,16 +195,16 @@ mod tests {
     }
 
     #[test]
-    fn binding_init_positional() {
+    fn binding_init_named_expr() {
         let arena = Bump::new();
+        let field = FieldInit::new(
+            ident("pin"),
+            FieldValue::Ref(ident("sensor_pin")),
+            s(),
+        );
         let init = InitExpr::new(
             Type::new(path_from(&arena, &["Sensor"]), nid()),
-            InitKind::Positional(arena.alloc_slice_fill_iter([ExprKind::path(
-                &arena,
-                s(),
-                path_from(&arena, &["pin"]),
-                nid(),
-            )])),
+            InitKind::Named(arena.alloc_slice_fill_iter([field])),
             s(),
         );
         let prog = program(
@@ -217,7 +217,7 @@ mod tests {
                 nid(),
             ))],
         );
-        assert_eq!(Ast(prog).to_string(), "let s = new Sensor(pin)");
+        assert_eq!(Ast(prog).to_string(), "let s = new Sensor { pin: sensor_pin }");
     }
 
     #[test]

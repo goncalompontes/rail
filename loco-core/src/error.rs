@@ -57,6 +57,8 @@ pub enum LowerErrorKind {
     AllocationFailed {
         message: String,
     },
+    /// A device field expecting a VPIN was never allocated one.
+    UnallocatedPin,
 }
 
 impl std::fmt::Display for LowerErrorKind {
@@ -69,6 +71,7 @@ impl std::fmt::Display for LowerErrorKind {
             LowerErrorKind::FieldError => write!(f, "field extraction error"),
             LowerErrorKind::NotYetSupported => write!(f, "construct not yet supported"),
             LowerErrorKind::AllocationFailed { message } => write!(f, "allocation failed: {message}"),
+            LowerErrorKind::UnallocatedPin => write!(f, "device pin was never assigned a VPIN — check hardware configuration"),
         }
     }
 }
