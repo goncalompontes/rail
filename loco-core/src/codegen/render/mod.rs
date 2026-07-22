@@ -12,6 +12,7 @@
 //! - `#endif` closing guard
 
 mod definitions;
+mod escape;
 mod events;
 mod statements;
 
@@ -531,5 +532,43 @@ mod tests {
         program.write(&mut buf).unwrap();
         let output = String::from_utf8(buf).unwrap();
         assert!(output.contains("ONCLOCKTIME(8, 0)"), "got: {output}");
+    }
+
+    /// §5.9 regression: a `PRINT` text containing `"` and `\` must render
+    /// with those characters escaped, not break out of the C string
+    /// literal.
+    #[test]
+    fn print_text_with_quote_and_backslash_is_escaped() {
+        let output = render_stmt_text(ExrailStmt::Output(OutputCommand::Print {
+            text: r#"say "hi"\now"#.to_string(),
+        }));
+        assert!(
+            output.contains(r#"PRINT("say \"hi\"\\now")"#),
+            "got: {output}"
+        );
+    }
+
+    /// §5.9 regression: a `ROSTER` name containing a newline must not
+    /// produce a raw newline inside the emitted string literal.
+    #[test]
+    fn roster_name_with_newline_does_not_emit_raw_newline_in_literal() {
+        let program = ExrailProgram {
+            items: vec![ExrailItem::Definition(ExrailDefinition::Roster {
+                id: LocoId::new_checked(1),
+                name: "Loco\n1".to_string(),
+                functions: "F0".to_string(),
+            })],
+        };
+        let mut buf = Vec::new();
+        program.write(&mut buf).unwrap();
+        let output = String::from_utf8(buf).unwrap();
+        let roster_line = output
+            .lines()
+            .find(|l| l.starts_with("ROSTER("))
+            .unwrap_or_else(|| panic!("no ROSTER line in output: {output}"));
+        assert!(
+            roster_line.contains("Loco\\n1"),
+            "expected escaped newline, got: {roster_line}"
+        );
     }
 }

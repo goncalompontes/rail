@@ -83,7 +83,17 @@ impl<'prog> Env<'prog> {
                     let ModuleKind::File(file) = self.modules.get_mut(importer_id) else {
                         continue;
                     };
-                    file.namespace.insert_import(*target_id, *bound_name, *kind);
+                    if file.namespace.insert_import(*target_id, *bound_name, *kind).is_some() {
+                        let name_str = interner::resolve(*bound_name);
+                        emit_span(
+                            diags,
+                            *span,
+                            format!(
+                                "`{name_str}` is already bound to a different \
+                                 import in this file"
+                            ),
+                        );
+                    }
                 }
                 None => {
                     emit_span(diags, *span, "module not found in import path");

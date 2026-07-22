@@ -261,21 +261,24 @@ where
     'src: 'tok,
     'bump: 'tok,
 {
-    let neg = just(Token::Minus).repeated().foldr_with(
-        postfix.clone(),
-        |_, rhs, e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
-            let id = e.state().next_id();
-            ExprKind::unary(e.state().arena, e.span(), UnaryOp::Neg, rhs, id)
-        },
-    );
-
-    just(Token::Not)
+    // `Minus` and `Not` must fold as one interleaved chain, not two nested
+    // `repeated()` layers (the old shape had `Minus` fold directly onto
+    // `postfix`, so it could never see `Not` as an operand — `not -x`
+    // parsed but `-not x` didn't). Collecting both token kinds into one
+    // `repeated()` and dispatching the operator per-token in the fold
+    // makes prefix nesting symmetric in either order.
+    choice((just(Token::Minus), just(Token::Not)))
         .repeated()
         .foldr_with(
-            neg,
-            |_, rhs, e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
+            postfix,
+            |tok, rhs, e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
                 let id = e.state().next_id();
-                ExprKind::unary(e.state().arena, e.span(), UnaryOp::Not, rhs, id)
+                let op = match tok {
+                    Token::Minus => UnaryOp::Neg,
+                    Token::Not => UnaryOp::Not,
+                    _ => unreachable!("choice only yields Minus or Not"),
+                };
+                ExprKind::unary(e.state().arena, e.span(), op, rhs, id)
             },
         )
         .boxed()
@@ -378,4 +381,79 @@ where
         ))
     })
     .boxed()
+}
+
+#[cfg(test)]
+mod tests {
+    use bumpalo::Bump;
+    use chumsky::Parser;
+
+    use crate::parser::ParseState;
+    use crate::parser::ast::{Expr, ExprKind, UnaryOp};
+    use crate::parser::lexer::lex;
+
+    use super::pratt_parser;
+
+    fn with_parsed_expr(source: &str, f: impl FnOnce(&Expr<'_>)) {
+        let arena = Bump::new();
+        let tokens: Vec<_> = lex(source).map(|(tok, _)| tok).collect();
+        let mut state = ParseState::new(&arena);
+
+        let result = pratt_parser()
+            .parse_with_state(tokens.as_slice(), &mut state)
+            .into_result();
+
+        let expr = result.unwrap_or_else(|e| panic!("parse failed for {source:?}: {e:?}"));
+        f(&expr);
+    }
+
+    /// Walks a chain of nested `ExprKind::Unary` nodes outer-to-inner,
+    /// collecting each `UnaryOp` in the order encountered.
+    fn unary_chain(expr: &Expr<'_>) -> Vec<UnaryOp> {
+        let mut ops = Vec::new();
+        let mut cur = expr;
+        while let ExprKind::Unary { op, expr: inner } = cur.kind {
+            ops.push(*op);
+            cur = inner;
+        }
+        ops
+    }
+
+    #[test]
+    fn not_neg_nests_not_outer() {
+        // `not -x` -> Not(Neg(x))
+        with_parsed_expr("not -x", |e| {
+            assert_eq!(unary_chain(e), vec![UnaryOp::Not, UnaryOp::Neg]);
+        });
+    }
+
+    #[test]
+    fn neg_not_nests_neg_outer() {
+        // `-not x` -> Neg(Not(x)) — the previously-broken direction.
+        with_parsed_expr("-not x", |e| {
+            assert_eq!(unary_chain(e), vec![UnaryOp::Neg, UnaryOp::Not]);
+        });
+    }
+
+    #[test]
+    fn double_not() {
+        with_parsed_expr("not not x", |e| {
+            assert_eq!(unary_chain(e), vec![UnaryOp::Not, UnaryOp::Not]);
+        });
+    }
+
+    #[test]
+    fn double_neg() {
+        with_parsed_expr("- - x", |e| {
+            assert_eq!(unary_chain(e), vec![UnaryOp::Neg, UnaryOp::Neg]);
+        });
+    }
+
+    #[test]
+    fn triple_mixed_neg_not_neg() {
+        // `- not - x` -> Neg(Not(Neg(x)))
+        with_parsed_expr("- not - x", |e| {
+            assert_eq!(unary_chain(e), vec![UnaryOp::Neg, UnaryOp::Not, UnaryOp::Neg]);
+        });
+    }
 }

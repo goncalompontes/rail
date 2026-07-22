@@ -72,8 +72,27 @@ impl<'prog> Namespace<'prog> {
         self.procs.get(&name).map(|(_, vis)| *vis)
     }
 
-    pub fn insert_import(&mut self, module_id: ModuleId<'prog>, name: Spur, kind: ImportKind<'prog>) {
+    /// Binds `module_id` to `name` in this namespace's import table.
+    ///
+    /// Returns `Some(existing_module_id)` if `name` is already bound to a
+    /// *different* module — the caller is responsible for turning this
+    /// into a diagnostic. Re-binding the same `module_id` under the same
+    /// `name` is not a collision and always succeeds silently.
+    pub fn insert_import(
+        &mut self,
+        module_id: ModuleId<'prog>,
+        name: Spur,
+        kind: ImportKind<'prog>,
+    ) -> Option<ModuleId<'prog>> {
+        if let Some(existing_id) = self
+            .imports
+            .iter()
+            .find_map(|(id, (n, _))| (*n == name && *id != module_id).then_some(*id))
+        {
+            return Some(existing_id);
+        }
         self.imports.insert(module_id, (name, kind));
+        None
     }
 
     /// Resolve a possibly multi-segment path to a proc ID.
@@ -298,6 +317,41 @@ mod tests {
                 diags.iter().map(|d| &d.message).collect::<Vec<_>>()
             );
         });
+    }
+
+    /// §2.14 regression: two distinct modules bound under the same last
+    /// path segment (`a::sub` and `b::sub`, both bind to `sub`) must be
+    /// rejected at import-resolution time rather than nondeterministically
+    /// picking one via `HashMap` iteration order.
+    #[test]
+    fn duplicate_import_binding_name_rejected() {
+        let dir = TestDir::new();
+        std::fs::create_dir_all(dir.path().join("a"))
+            .unwrap_or_else(|e| panic!("failed to create a dir: {e}"));
+        std::fs::create_dir_all(dir.path().join("b"))
+            .unwrap_or_else(|e| panic!("failed to create b dir: {e}"));
+        std::fs::write(dir.path().join("a/sub.rail"), "pub proc foo() {}\n")
+            .unwrap_or_else(|e| panic!("failed to write a/sub.rail: {e}"));
+        std::fs::write(dir.path().join("b/sub.rail"), "pub proc bar() {}\n")
+            .unwrap_or_else(|e| panic!("failed to write b/sub.rail: {e}"));
+        dir.write_file(
+            "test.rail",
+            "import a::sub\nimport b::sub\n\nproc f() {\n    sub::foo();\n}\n",
+        );
+
+        let arena = Bump::new();
+        let diags = match Env::build(dir.path(), &arena) {
+            Ok(_) => panic!(
+                "importing two different modules under the same bound name \
+                 `sub` should be rejected"
+            ),
+            Err(diags) => diags,
+        };
+        assert!(
+            diags.iter().any(|d| d.message.contains("sub")),
+            "expected a diagnostic mentioning the colliding name `sub`, got: {:?}",
+            diags.iter().map(|d| &d.message).collect::<Vec<_>>()
+        );
     }
 
     /// §2.5 regression: a `Private` proc must be unreachable through a

@@ -62,6 +62,23 @@ impl Ty {
     pub fn is_numeric(self) -> bool {
         matches!(self, Ty::Int | Ty::Float)
     }
+
+    /// Returns `true` if this type supports `==`/`!=` comparison.
+    ///
+    /// Primitives (`Int`, `Float`, `Bool`, `String`, `Char`) are
+    /// comparable. `Pin` and `Condition` are excluded because they're not
+    /// meant to be compared directly (a `Condition` must be consumed by an
+    /// `if`). `Composite`, `Proc`, and `Device` are excluded because there
+    /// is no lowering support for structural or reference equality on
+    /// them — neither `const_fold_binary` nor `lower_expr` has an arm for
+    /// it, so accepting these here would only defer the failure to
+    /// codegen with a less clear `UnlowerableExpression` diagnostic.
+    /// `Unit` is excluded as meaningless to compare. `Error` is not
+    /// excluded here — callers should guard with `is_error()` first.
+    #[must_use]
+    pub fn is_comparable(self) -> bool {
+        matches!(self, Ty::Int | Ty::Float | Ty::Bool | Ty::String | Ty::Char)
+    }
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]

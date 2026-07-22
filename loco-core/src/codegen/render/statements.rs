@@ -1,6 +1,7 @@
 use std::io::Write;
 
 use super::super::ir::*;
+use super::escape::escape_c_string;
 
 pub fn render_sequence(seq: &ExrailSequence, w: &mut impl Write) -> std::io::Result<()> {
     match seq {
@@ -13,7 +14,7 @@ pub fn render_sequence(seq: &ExrailSequence, w: &mut impl Write) -> std::io::Res
         ExrailSequence::Route { id, description, block } => {
             writeln!(w)?;
             if let Some(desc) = description {
-                writeln!(w, "ROUTE({}, \"{}\")", id, desc)?;
+                writeln!(w, "ROUTE({}, \"{}\")", id, escape_c_string(desc))?;
             } else {
                 writeln!(w, "ROUTE({})", id)?;
             }
@@ -23,7 +24,7 @@ pub fn render_sequence(seq: &ExrailSequence, w: &mut impl Write) -> std::io::Res
         ExrailSequence::Automation { id, description, block } => {
             writeln!(w)?;
             if let Some(desc) = description {
-                writeln!(w, "AUTOMATION({}, \"{}\")", id, desc)?;
+                writeln!(w, "AUTOMATION({}, \"{}\")", id, escape_c_string(desc))?;
             } else {
                 writeln!(w, "AUTOMATION({})", id)?;
             }
@@ -162,21 +163,21 @@ fn render_stmt(stmt: &ExrailStmt, depth: usize, w: &mut impl Write) -> std::io::
             RouteCommand::SetInactive { route_id } => writeln!(w, "{indent}ROUTE_INACTIVE({})", route_id)?,
             RouteCommand::SetHidden { route_id } => writeln!(w, "{indent}ROUTE_HIDDEN({})", route_id)?,
             RouteCommand::SetDisabled { route_id } => writeln!(w, "{indent}ROUTE_DISABLED({})", route_id)?,
-            RouteCommand::SetCaption { route_id, caption } => writeln!(w, "{indent}ROUTE_CAPTION({}, \"{}\")", route_id, caption)?,
+            RouteCommand::SetCaption { route_id, caption } => writeln!(w, "{indent}ROUTE_CAPTION({}, \"{}\")", route_id, escape_c_string(caption))?,
         },
         ExrailStmt::Consist(cmd) => match cmd {
             ConsistCommand::Build { loco_id } => writeln!(w, "{indent}BUILD_CONSIST({})", loco_id)?,
             ConsistCommand::Break => writeln!(w, "{indent}BREAK_CONSIST")?,
         },
         ExrailStmt::Output(cmd) => match cmd {
-            OutputCommand::Print { text } => writeln!(w, "{indent}PRINT(\"{}\")", text)?,
-            OutputCommand::Serial { text } => writeln!(w, "{indent}SERIAL(\"{}\")", text)?,
-            OutputCommand::Broadcast { text } => writeln!(w, "{indent}BROADCAST(\"{}\")", text)?,
-            OutputCommand::WithThrottle { text } => writeln!(w, "{indent}WITHROTTLE(\"{}\")", text)?,
-            OutputCommand::Lcd { row, text } => writeln!(w, "{indent}LCD({}, \"{}\")", row, text)?,
-            OutputCommand::Screen { display, row, text } => writeln!(w, "{indent}SCREEN({}, {}, \"{}\")", display, row, text)?,
-            OutputCommand::Message { text } => writeln!(w, "{indent}MESSAGE(\"{}\")", text)?,
-            OutputCommand::Parse { text } => writeln!(w, "{indent}PARSE(\"{}\")", text)?,
+            OutputCommand::Print { text } => writeln!(w, "{indent}PRINT(\"{}\")", escape_c_string(text))?,
+            OutputCommand::Serial { text } => writeln!(w, "{indent}SERIAL(\"{}\")", escape_c_string(text))?,
+            OutputCommand::Broadcast { text } => writeln!(w, "{indent}BROADCAST(\"{}\")", escape_c_string(text))?,
+            OutputCommand::WithThrottle { text } => writeln!(w, "{indent}WITHROTTLE(\"{}\")", escape_c_string(text))?,
+            OutputCommand::Lcd { row, text } => writeln!(w, "{indent}LCD({}, \"{}\")", row, escape_c_string(text))?,
+            OutputCommand::Screen { display, row, text } => writeln!(w, "{indent}SCREEN({}, {}, \"{}\")", display, row, escape_c_string(text))?,
+            OutputCommand::Message { text } => writeln!(w, "{indent}MESSAGE(\"{}\")", escape_c_string(text))?,
+            OutputCommand::Parse { text } => writeln!(w, "{indent}PARSE(\"{}\")", escape_c_string(text))?,
         },
         ExrailStmt::Dcc(cmd) => match cmd {
             DccCommand::Activate { address, subaddr } => writeln!(w, "{indent}ACTIVATE({}, {})", address, subaddr)?,
@@ -193,7 +194,7 @@ fn render_stmt(stmt: &ExrailStmt, depth: usize, w: &mut impl Write) -> std::io::
             SoundCommand::PlayResume { vpin } => writeln!(w, "{indent}PLAY_RESUME({})", vpin)?,
             SoundCommand::PlayReset { vpin } => writeln!(w, "{indent}PLAY_RESET({})", vpin)?,
             SoundCommand::PlayVolume { vpin, volume } => writeln!(w, "{indent}PLAY_VOLUME({}, {})", vpin, volume)?,
-            SoundCommand::PlayEq { vpin, eq } => writeln!(w, "{indent}PLAY_EQ({}, \"{}\")", vpin, eq)?,
+            SoundCommand::PlayEq { vpin, eq } => writeln!(w, "{indent}PLAY_EQ({}, \"{}\")", vpin, escape_c_string(eq))?,
             SoundCommand::PlayFolder { vpin, folder } => writeln!(w, "{indent}PLAY_FOLDER({}, {})", vpin, folder)?,
         },
         ExrailStmt::Lcc(cmd) => match cmd {

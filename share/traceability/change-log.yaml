@@ -8,6 +8,124 @@
 # Format version: 1
 
 changes:
+  - id: "change-2026-0722-005"
+    date: "2026-07-22"
+    summary: "Fix remaining bugs/anti-patterns from COMPILER_REVIEW.md: unary operator nesting asymmetry, duplicate binary-op diagnostics, device/composite equality type-check gap, unescaped renderer strings, duplicate import-binding-name nondeterminism"
+    author: "agent"
+
+    affected_files:
+      - path: "loco-core/src/parser/combinator/expr.rs"
+        relationship: "direct"
+      - path: "loco-core/src/semantic/check/typechecker.rs"
+        relationship: "direct"
+      - path: "loco-core/src/semantic/ir/ty.rs"
+        relationship: "direct"
+      - path: "loco-core/src/codegen/render/escape.rs"
+        relationship: "direct"
+      - path: "loco-core/src/codegen/render/definitions.rs"
+        relationship: "direct"
+      - path: "loco-core/src/codegen/render/statements.rs"
+        relationship: "direct"
+      - path: "loco-core/src/codegen/render/mod.rs"
+        relationship: "direct"
+      - path: "loco-core/src/semantic/check/namespace.rs"
+        relationship: "direct"
+      - path: "loco-core/src/semantic/env/imports.rs"
+        relationship: "direct"
+
+    concepts_affected:
+      - "parser prefix-operator (unary) nesting symmetry"
+      - "binary-operator type-check diagnostics (deduplication, comparability)"
+      - "renderer output safety (C string literal escaping)"
+      - "import resolution determinism (duplicate bound-name detection)"
+
+    implementation_areas:
+      - "parser/combinator/expr"
+      - "semantic/check/typechecker"
+      - "semantic/ir/ty"
+      - "codegen/render"
+      - "semantic/check/namespace"
+      - "semantic/env/imports"
+
+    tests:
+      - path: "loco-core/src/parser/combinator/expr.rs"
+        kind: "inline"
+        count: 5
+      - path: "loco-core/src/semantic/check/typechecker.rs"
+        kind: "inline"
+        count: 5
+      - path: "loco-core/src/codegen/render/escape.rs"
+        kind: "inline"
+        count: 4
+      - path: "loco-core/src/codegen/render/mod.rs"
+        kind: "inline"
+        count: 2
+      - path: "loco-core/src/semantic/check/namespace.rs"
+        kind: "inline"
+        count: 1
+
+    behavior_changes:
+      - "prefix operators `not` and `-` now nest symmetrically in either order (`-not x` now parses as Neg(Not(x)), previously a parse error; `not -x` continues to work as before)"
+      - "a binary expression where both operands are individually wrong now produces exactly 1 diagnostic instead of 2 identical ones (Add/Sub, comparison, and And/Or fallback arms)"
+      - "`and`/`or` combining two Condition-typed operands (e.g. two device condition methods) now produces the specific ConditionOutsideIf diagnostic instead of a generic doubled BinaryOpType error"
+      - "`Ty::Device == Ty::Device` and `Ty::Composite == Ty::Composite` are now rejected at type-check time with a clear BinaryOpType error, instead of type-checking cleanly and always dying at lowering with a generic UnlowerableExpression"
+      - "PRINT/SERIAL/BROADCAST/WITHROTTLE/LCD/SCREEN/MESSAGE/PARSE text, ROUTE/AUTOMATION descriptions, ROUTE_CAPTION, PLAY_EQ, and ROSTER name/functions fields are now escaped before being embedded in the generated C++ header — a value containing `\"`/`\\`/control characters can no longer break out of the C string literal"
+      - "importing two different modules under the same bound name (e.g. `import a::sub` and `import b::sub` in one file) is now rejected with a diagnostic instead of nondeterministically picking one via HashMap iteration order"
+
+    potentially_affected_sections:
+      - id: "report.ch03.rail-language"
+        reason: "unary operator grammar behavior corrected — any report example or grammar description of prefix-operator nesting needs review"
+        confidence: "likely"
+      - id: "report.ch04.type-checking"
+        reason: "binary-operator diagnostic deduplication and a new Ty::is_comparable() predicate rejecting device/composite equality"
+        confidence: "definite"
+      - id: "report.ch04.rendering"
+        reason: "renderer now escapes all user-supplied strings before embedding them in generated C++ — a security-relevant correctness fix worth calling out if the report discusses code generation safety"
+        confidence: "definite"
+      - id: "report.ch04.name-resolution"
+        reason: "duplicate import-binding-name collisions are now detected and reported instead of silently nondeterministic"
+        confidence: "likely"
+      - id: "report.ch05.unit-tests"
+        reason: "17 new inline tests added across expr.rs, typechecker.rs, escape.rs, render/mod.rs, namespace.rs"
+        confidence: "likely"
+
+    notes: |
+      This batch closes the 5 remaining findings the user classified as
+      "bugs/anti-patterns" (as opposed to pure gaps/documentation items) from
+      COMPILER_REVIEW.md, following change-2026-0722-004's 7-item batch:
+      §1.3 (unary operator nesting), §2.14 (duplicate import bound-name
+      nondeterminism), §3.3 (duplicate binary-op diagnostics), §3.5
+      (device/composite equality type-check gap), §5.9 (unescaped renderer
+      strings, flagged as security-relevant given STEALTH/ZTEST let
+      arbitrary C++ execute from the generated header). Full technical
+      writeup is in COMPILER_REVIEW.md's per-section [FIXED 2026-07-22]
+      annotations.
+
+      Planning used a 2-round read-only exploration pass (via Explore/Plan
+      subagents) that resolved two open design questions before
+      implementation: (1) device `Id<DeviceDef>` is allocated once per type
+      name in `register_builtins`, not per instance, confirming the §3.5
+      test design (two separate `new signal {}` bindings share one
+      `Ty::Device(id)`, so comparing them genuinely exercises the
+      fast-path bug rather than trivially self-comparing); (2)
+      `render/mod.rs` already had a `render_stmt_text` test helper, reused
+      for the §5.9 regression tests instead of hand-building a program.
+
+      §3.3's `And|Or` fallback arm got an extra design decision beyond the
+      original finding's literal ask: rather than just deduplicating its
+      diagnostic, it now also gets the same `Condition`-escape short-circuit
+      the `Eq|Ne` arm already had, so `s1.is_red() and s2.is_green()` (the
+      review's own repro) now reports the more specific `ConditionOutsideIf`
+      instead of a generic (now-deduplicated) `BinaryOpType`.
+
+      This closes all COMPILER_REVIEW.md items the user has asked for in
+      this multi-session engagement to date. Remaining open items are pure
+      gaps/documentation (§1.4 dead `pin` keyword, §1.5 wrong doc comment,
+      §5.10 stubbed event handler bodies, §6.10/§6.11/§6.12 CLI
+      config-editing gap / vestigial unit.rs / remaining integration-test
+      gap) — not requested as part of this "bugs/anti-patterns" batch.
+    git_branch: "report-restructuring"
+
   - id: "change-2026-0722-004"
     date: "2026-07-22"
     summary: "Fix remaining confirmed-live COMPILER_REVIEW.md findings: parser field-value/nested-block bugs, folder-import qualified calls, device-method table consistency test, VPin i16 range correction, CLI panic/silent-default fixes"

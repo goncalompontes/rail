@@ -1,6 +1,7 @@
 use std::io::Write;
 
 use super::super::ir::*;
+use super::escape::escape_c_string;
 
 pub fn render_definition(def: &ExrailDefinition, w: &mut impl Write) -> std::io::Result<()> {
     match def {
@@ -30,7 +31,7 @@ pub fn render_definition(def: &ExrailDefinition, w: &mut impl Write) -> std::io:
             writeln!(w, "SENSOR({}, {})", id, vpin)?;
         }
         ExrailDefinition::Roster { id, name, functions } => {
-            writeln!(w, "ROSTER({}, \"{}\", \"{}\")", id, name, functions)?;
+            writeln!(w, "ROSTER({}, \"{}\", \"{}\")", id, escape_c_string(name), escape_c_string(functions))?;
         }
         ExrailDefinition::DccTurntable { id, home_angle, .. } => {
             writeln!(w, "DCC_TURNTABLE({}, {})", id, home_angle)?;

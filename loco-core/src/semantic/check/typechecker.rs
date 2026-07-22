@@ -346,19 +346,12 @@ impl<'env, 'prog> TypeChecker<'env, 'prog> {
         let rhs_ty = Self::infer_expr(ctx, rhs);
         match (op, lhs_ty, rhs_ty) {
             (BinaryOp::Add | BinaryOp::Sub, l, r) if !l.is_error() && !r.is_error() && l == r && l.is_numeric() => l,
-            (BinaryOp::Eq | BinaryOp::Ne, l, r) if !l.is_error() && !r.is_error() && l == r && l != Ty::Condition => Ty::Bool,
+            (BinaryOp::Eq | BinaryOp::Ne, l, r) if !l.is_error() && !r.is_error() && l == r && l.is_comparable() => Ty::Bool,
             (BinaryOp::Lt | BinaryOp::Gt | BinaryOp::Le | BinaryOp::Ge, l, r) if !l.is_error() && !r.is_error() && l.is_numeric() && r.is_numeric() => Ty::Bool,
             (BinaryOp::And | BinaryOp::Or, Ty::Bool, Ty::Bool) => Ty::Bool,
             (BinaryOp::Add | BinaryOp::Sub, l, r) => {
-                if !l.is_error() && !r.is_error() && l != r {
+                if !l.is_error() && !r.is_error() {
                     ctx.errors.push(CompileError::new(CompileErrorKind::BinaryOpType { op, lhs: l, rhs: r }, lhs.span));
-                } else {
-                    if !l.is_error() && !l.is_numeric() {
-                        ctx.errors.push(CompileError::new(CompileErrorKind::BinaryOpType { op, lhs: l, rhs: r }, lhs.span));
-                    }
-                    if !r.is_error() && !r.is_numeric() {
-                        ctx.errors.push(CompileError::new(CompileErrorKind::BinaryOpType { op, lhs: l, rhs: r }, rhs.span));
-                    }
                 }
                 if !l.is_error() { l } else { Ty::Int }
             }
@@ -367,26 +360,24 @@ impl<'env, 'prog> TypeChecker<'env, 'prog> {
                     ctx.errors.push(CompileError::new(CompileErrorKind::ConditionOutsideIf, lhs.span));
                     return Ty::Error;
                 }
-                if !l.is_error() && !r.is_error() && l != r {
+                if !l.is_error() && !r.is_error() && (l != r || !l.is_comparable()) {
                     ctx.errors.push(CompileError::new(CompileErrorKind::BinaryOpType { op, lhs: l, rhs: r }, lhs.span));
                 }
                 Ty::Bool
             }
             (BinaryOp::Lt | BinaryOp::Gt | BinaryOp::Le | BinaryOp::Ge, l, r) => {
-                if !l.is_error() && !l.is_numeric() {
+                if !l.is_error() && !r.is_error() {
                     ctx.errors.push(CompileError::new(CompileErrorKind::BinaryOpType { op, lhs: l, rhs: r }, lhs.span));
-                }
-                if !r.is_error() && !r.is_numeric() {
-                    ctx.errors.push(CompileError::new(CompileErrorKind::BinaryOpType { op, lhs: l, rhs: r }, rhs.span));
                 }
                 Ty::Bool
             }
             (BinaryOp::And | BinaryOp::Or, l, r) => {
-                if !l.is_error() && l != Ty::Bool {
-                    ctx.errors.push(CompileError::new(CompileErrorKind::BinaryOpType { op, lhs: l, rhs: r }, lhs.span));
+                if l == Ty::Condition || r == Ty::Condition {
+                    ctx.errors.push(CompileError::new(CompileErrorKind::ConditionOutsideIf, lhs.span));
+                    return Ty::Error;
                 }
-                if !r.is_error() && r != Ty::Bool {
-                    ctx.errors.push(CompileError::new(CompileErrorKind::BinaryOpType { op, lhs: l, rhs: r }, rhs.span));
+                if !l.is_error() && !r.is_error() {
+                    ctx.errors.push(CompileError::new(CompileErrorKind::BinaryOpType { op, lhs: l, rhs: r }, lhs.span));
                 }
                 Ty::Bool
             }
@@ -766,6 +757,84 @@ mod tests {
         assert!(
             matches!(errors[0].kind, CompileErrorKind::ConditionOutsideIf),
             "expected ConditionOutsideIf, got: {:?}",
+            errors[0].kind
+        );
+    }
+
+    // §3.3 regression: fallback arms used to independently test-and-push
+    // per operand side, producing 2 identical errors when both sides were
+    // individually wrong. Now each arm pushes exactly one.
+
+    #[test]
+    fn binary_op_add_both_sides_wrong_produces_one_error() {
+        // Same type (Bool == Bool, so the fast-path structural check
+        // passes) but neither side is numeric — this used to hit the
+        // buggy independent-per-side `else` branch and push 2 errors.
+        let errors = check_source("proc f() { true + false; }");
+        assert_eq!(errors.len(), 1, "expected 1 error, got: {errors:#?}");
+        assert!(matches!(errors[0].kind, CompileErrorKind::BinaryOpType { .. }));
+    }
+
+    #[test]
+    fn binary_op_comparison_both_sides_wrong_produces_one_error() {
+        let errors = check_source("proc f() { true < false; }");
+        assert_eq!(errors.len(), 1, "expected 1 error, got: {errors:#?}");
+        assert!(matches!(errors[0].kind, CompileErrorKind::BinaryOpType { .. }));
+    }
+
+    #[test]
+    fn binary_op_and_or_condition_operands_rejected() {
+        // The review's literal repro: two Condition-typed operands
+        // (device condition methods) combined with `and`. Same misuse
+        // class as `Eq`/`Ne` on `Condition` — gets the same specific
+        // ConditionOutsideIf diagnostic instead of a generic BinaryOpType.
+        let errors = check_source(
+            "let s1 = new signal {}\nlet s2 = new signal {}\nproc f() { if s1.is_red() and s2.is_green() { } }",
+        );
+        assert_eq!(errors.len(), 1, "expected 1 error, got: {errors:#?}");
+        assert!(
+            matches!(errors[0].kind, CompileErrorKind::ConditionOutsideIf),
+            "expected ConditionOutsideIf, got: {:?}",
+            errors[0].kind
+        );
+    }
+
+    // §3.5 regression: `Ty::Device(id) == Ty::Device(id)` and
+    // `Ty::Composite(id) == Ty::Composite(id)` used to be accepted with
+    // zero diagnostics (same `Id`, so the old `l == r` fast-path guard
+    // matched), then always died two stages later at lowering with a
+    // generic `UnlowerableExpression` (no lowering support for device/
+    // composite equality exists). Now rejected at type-check time.
+
+    #[test]
+    fn device_equality_rejected_at_type_check() {
+        // Both bindings share one Ty::Device(id) — `Id<DeviceDef>` is
+        // allocated once per type name in `register_builtins`, not per
+        // instance — so `l == r` holds here, correctly exercising the
+        // fast-path bug this closes.
+        let errors = check_source(
+            "let s1 = new signal {}\nlet s2 = new signal {}\nproc f() { if s1 == s2 { } }",
+        );
+        assert_eq!(errors.len(), 1, "expected 1 error, got: {errors:#?}");
+        assert!(
+            matches!(errors[0].kind, CompileErrorKind::BinaryOpType { .. }),
+            "expected BinaryOpType, got: {:?}",
+            errors[0].kind
+        );
+    }
+
+    #[test]
+    fn composite_equality_rejected_at_type_check() {
+        let errors = check_source(
+            "composite Foo { a: Int }\n\
+             let c1 = new Foo { a: 1 }\n\
+             let c2 = new Foo { a: 2 }\n\
+             proc f() { if c1 == c2 { } }",
+        );
+        assert_eq!(errors.len(), 1, "expected 1 error, got: {errors:#?}");
+        assert!(
+            matches!(errors[0].kind, CompileErrorKind::BinaryOpType { .. }),
+            "expected BinaryOpType, got: {:?}",
             errors[0].kind
         );
     }
