@@ -11,7 +11,6 @@ use std::path::Path;
 
 use bumpalo::Bump;
 
-use crate::shared::diagnostic::Diagnostic;
 use crate::codegen::hw::allocator::AllocationResult;
 use crate::codegen::hw::config::HardwareConfig;
 use crate::codegen::ir::ExrailProgram;
@@ -21,6 +20,7 @@ use crate::semantic::check::builder::HirBuilder;
 use crate::semantic::check::typechecker::{TcSnapshot, TypeChecker};
 use crate::semantic::env::Env;
 use crate::semantic::ir::program::HirProgram;
+use crate::shared::diagnostic::Diagnostic;
 
 // ---------------------------------------------------------------------------
 // Task 1.1 — CompileOutput
@@ -161,9 +161,8 @@ impl Session {
         if !compile_errors.is_empty() {
             return Err(PipelineError::CompileErrors(compile_errors));
         }
-        let tc_snapshot = tc_snapshot.expect(
-            "TypeChecker returned Ok with no errors — TcSnapshot should always be present"
-        );
+        let tc_snapshot = tc_snapshot
+            .expect("TypeChecker returned Ok with no errors — TcSnapshot should always be present");
 
         // ── Stage 3: HIR construction ─────────────────────────────────
         // HirBuilder takes `&mut env.store` and `&env.modules` simultaneously
@@ -205,7 +204,9 @@ impl Session {
                     .iter()
                     .map(|message| {
                         LowerError::new(
-                            LowerErrorKind::AllocationFailed { message: message.clone() },
+                            LowerErrorKind::AllocationFailed {
+                                message: message.clone(),
+                            },
                             crate::shared::span::dummy_span(0..0),
                         )
                     })
@@ -311,11 +312,22 @@ mod tests {
         };
         HardwareConfig {
             board: vec![BoardType {
-                name: "GPIO".into(), description: None,
-                address_range: AddressRange { start: 0x20, end: 0x27 },
-                pins: PinCapabilities { kind: vec![PinKind::DigitalOut, PinKind::DigitalIn], count: 16 },
+                name: "GPIO".into(),
+                description: None,
+                address_range: AddressRange {
+                    start: 0x20,
+                    end: 0x27,
+                },
+                pins: PinCapabilities {
+                    kind: vec![PinKind::DigitalOut, PinKind::DigitalIn],
+                    count: 16,
+                },
             }],
-            instance: vec![BoardInstance { type_name: "GPIO".into(), count: 1, address: None }],
+            instance: vec![BoardInstance {
+                type_name: "GPIO".into(),
+                count: 1,
+                address: None,
+            }],
         }
     }
 
@@ -325,16 +337,29 @@ mod tests {
     /// silently-misconfigured hardware setup.
     #[test]
     fn compile_fails_on_board_allocation_error() {
-        use crate::codegen::hw::config::{AddressRange, BoardInstance, BoardType, PinCapabilities, PinKind};
+        use crate::codegen::hw::config::{
+            AddressRange, BoardInstance, BoardType, PinCapabilities, PinKind,
+        };
         let hw = HardwareConfig {
             board: vec![BoardType {
-                name: "GPIO".into(), description: None,
+                name: "GPIO".into(),
+                description: None,
                 // Only one address available (0x20..=0x20)...
-                address_range: AddressRange { start: 0x20, end: 0x20 },
-                pins: PinCapabilities { kind: vec![PinKind::DigitalOut], count: 16 },
+                address_range: AddressRange {
+                    start: 0x20,
+                    end: 0x20,
+                },
+                pins: PinCapabilities {
+                    kind: vec![PinKind::DigitalOut],
+                    count: 16,
+                },
             }],
             // ...but two instances requested.
-            instance: vec![BoardInstance { type_name: "GPIO".into(), count: 2, address: None }],
+            instance: vec![BoardInstance {
+                type_name: "GPIO".into(),
+                count: 2,
+                address: None,
+            }],
         };
         let tmp = std::env::temp_dir().join("rail-cf-alloc-gate");
         let _ = std::fs::remove_dir_all(&tmp);
@@ -366,11 +391,13 @@ mod tests {
         std::fs::write(
             tmp.join("main.rail"),
             "import sub\n\nproc f() {\n    sub::helper::broken();\n}\n",
-        ).unwrap();
+        )
+        .unwrap();
         std::fs::write(
             tmp.join("sub/helper.rail"),
             "pub proc broken() {\n    let y = 1 + true;\n}\n",
-        ).unwrap();
+        )
+        .unwrap();
         let arena = Bump::new();
         match Session::new().compile(&tmp, &hw, &arena) {
             Err(PipelineError::CompileErrors(errors)) => {
@@ -382,7 +409,9 @@ mod tests {
                      actually is), got: {file_name:?}"
                 );
             }
-            other => panic!("expected CompileErrors from the imported file's type error, got: {other:?}"),
+            other => {
+                panic!("expected CompileErrors from the imported file's type error, got: {other:?}")
+            }
         }
         let _ = std::fs::remove_dir_all(&tmp);
     }
@@ -419,7 +448,8 @@ mod tests {
         std::fs::write(
             tmp.join("main.rail"),
             "let s = new sensor {}\nlet t = new turnout {}\non s.is_active() { t.throw(); }\n",
-        ).unwrap();
+        )
+        .unwrap();
         let arena = Bump::new();
         let out = match Session::new().compile(&tmp, &hw, &arena) {
             Ok(out) => out,
@@ -428,12 +458,23 @@ mod tests {
         let mut buf = Vec::new();
         out.exrail.write(&mut buf).unwrap();
         let output = String::from_utf8(buf).unwrap();
-        assert!(output.contains("ONSENSOR("), "expected ONSENSOR(...) trigger, got:\n{output}");
-        assert!(output.contains("THROW("), "expected the body's THROW(...) statement, got:\n{output}");
+        assert!(
+            output.contains("ONSENSOR("),
+            "expected ONSENSOR(...) trigger, got:\n{output}"
+        );
+        assert!(
+            output.contains("THROW("),
+            "expected the body's THROW(...) statement, got:\n{output}"
+        );
         let on_pos = output.find("ONSENSOR(").unwrap();
-        let done_pos = output[on_pos..].find("DONE").map(|p| p + on_pos)
+        let done_pos = output[on_pos..]
+            .find("DONE")
+            .map(|p| p + on_pos)
             .expect("expected a DONE after the ONSENSOR trigger");
-        assert!(on_pos < done_pos, "expected ONSENSOR before its DONE, got:\n{output}");
+        assert!(
+            on_pos < done_pos,
+            "expected ONSENSOR before its DONE, got:\n{output}"
+        );
         let _ = std::fs::remove_dir_all(&tmp);
     }
 
@@ -443,8 +484,9 @@ mod tests {
         let tmp = std::env::temp_dir().join("rail-ex1");
         let _ = std::fs::remove_dir_all(&tmp);
         std::fs::create_dir_all(&tmp).unwrap();
-        std::fs::write(tmp.join("main.rail"),
-"let trn1 = new turnout {}\n\
+        std::fs::write(
+            tmp.join("main.rail"),
+            "let trn1 = new turnout {}\n\
 let trn2 = new turnout {}\n\
 let sig1_app = new signal {}\n\
 let sig2_go = new signal {}\n\
@@ -464,7 +506,8 @@ pub proc main() {\n\
     sig1_app.green();\n\
     sig2_go.green()\n\
 }\n",
-        ).unwrap();
+        )
+        .unwrap();
         let arena = Bump::new();
         match Session::new().compile(&tmp, &hw, &arena) {
             Ok(out) => assert!(!out.exrail.items.is_empty(), "expected EXRAIL output"),
@@ -486,5 +529,37 @@ pub proc main() {\n\
         assert!(display.contains("type-checking"), "display: {display}");
         let debug = format!("{err:?}");
         assert!(!debug.is_empty());
+    }
+
+    /// §4.1 regression: a `let`-bound value computed from a proc parameter
+    /// (not a literal or device binding) and used only as an intrinsic-call
+    /// argument must compile — this exercises DCE's liveness-direction fix,
+    /// `IntrinsicCall` operand recursion, specialization substituting the
+    /// literal call argument through to the intrinsic call, and dead-proc
+    /// removal cleaning up the now-orphaned generic (unspecialized) proc
+    /// body that would otherwise still be lowered and fail.
+    #[test]
+    fn compile_let_bound_intrinsic_arg_from_specialized_param() {
+        let hw = test_hw_config();
+        let tmp = std::env::temp_dir().join("rail-cf-let-bound-intrinsic-arg");
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        std::fs::write(
+            tmp.join("main.rail"),
+            "let loco1 = new loco { addr: 3 }\npub proc drive(spd: Int) {\n    let s = spd + 1;\n    loco1.forward(s);\n}\nstartup {\n    drive(10);\n}\n",
+        ).unwrap();
+        let arena = Bump::new();
+        let out = match Session::new().compile(&tmp, &hw, &arena) {
+            Ok(out) => out,
+            Err(e) => panic!("compilation failed: {e:?}"),
+        };
+        let mut buf = Vec::new();
+        out.exrail.write(&mut buf).unwrap();
+        let rendered = String::from_utf8(buf).unwrap();
+        assert!(
+            rendered.contains("XFWD(3, 11)"),
+            "expected the specialized+folded XFWD(3, 11), got:\n{rendered}"
+        );
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 }

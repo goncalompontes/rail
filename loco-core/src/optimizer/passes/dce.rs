@@ -5,7 +5,7 @@ use crate::{
     core::id::Id,
     core::id_vec::IdVec,
     semantic::ir::program::{HirBlock, HirExpr, HirExprKind, HirProgram, HirStmt, HirTerminator},
-    semantic::ir::ty::BindDef,
+    semantic::ir::ty::{BindDef, ProcDef},
 };
 
 pub fn apply(program: &mut HirProgram) -> bool {
@@ -14,7 +14,92 @@ pub fn apply(program: &mut HirProgram) -> bool {
         let mut live = HashSet::new();
         dce_block(&mut phir.body, &mut live, true, &mut changed);
     }
+    if remove_dead_procs(program) {
+        changed = true;
+    }
     changed
+}
+
+/// Removes procs no longer reachable from any root (`startup`, event
+/// handlers) or `Call`/`Launch`/`Fork`/`Send` site anywhere in the
+/// program. Needed because `specialize` rewrites a call to target a
+/// freshly-specialized proc, leaving the original generic proc's body
+/// behind with no more callers — without this, that orphaned body still
+/// gets lowered (every proc becomes its own EXRAIL sequence) and can fail
+/// to lower on a construct only the *specialized* copy actually resolves
+/// (e.g. a `let`-bound value that specialization turned into a constant).
+fn remove_dead_procs(program: &mut HirProgram) -> bool {
+    let mut reachable: HashSet<Id<ProcDef>> = HashSet::new();
+    if let Some(startup) = program.startup_proc {
+        reachable.insert(startup);
+    }
+    for handler in &program.event_handlers {
+        reachable.insert(handler.proc_id);
+    }
+    for proc in program.proc_bodies.iter() {
+        collect_called_procs(&proc.body, &mut reachable);
+    }
+
+    let dead_ids: Vec<Id<ProcDef>> = program
+        .proc_bodies
+        .keys()
+        .filter(|id| !reachable.contains(id))
+        .collect();
+    let mut changed = false;
+    for id in dead_ids {
+        program.proc_bodies.remove(id);
+        changed = true;
+    }
+    changed
+}
+
+fn collect_called_procs(block: &HirBlock, reachable: &mut HashSet<Id<ProcDef>>) {
+    for stmt in &block.stmts {
+        collect_called_procs_stmt(&block.exprs, stmt, reachable);
+    }
+    if let HirTerminator::Expr(id) = block.terminator {
+        collect_called_procs_expr(&block.exprs, id, reachable);
+    }
+}
+
+fn collect_called_procs_stmt(
+    exprs: &IdVec<HirExpr>,
+    stmt: &HirStmt,
+    reachable: &mut HashSet<Id<ProcDef>>,
+) {
+    match stmt {
+        HirStmt::Expr(id)
+        | HirStmt::Binding { value: id, .. }
+        | HirStmt::Launch { call: id }
+        | HirStmt::Fork { call: id } => collect_called_procs_expr(exprs, *id, reachable),
+        HirStmt::Block(block) => collect_called_procs(block, reachable),
+        HirStmt::Send { loco, call } => {
+            collect_called_procs_expr(exprs, *loco, reachable);
+            collect_called_procs_expr(exprs, *call, reachable);
+        }
+    }
+}
+
+fn collect_called_procs_expr(
+    exprs: &IdVec<HirExpr>,
+    id: Id<HirExpr>,
+    reachable: &mut HashSet<Id<ProcDef>>,
+) {
+    match &exprs[id].kind {
+        HirExprKind::Call { callee, .. } => {
+            reachable.insert(*callee);
+        }
+        HirExprKind::Block(block) => {
+            // Recurse via our own walker (visits the terminator too) rather
+            // than `for_children`'s, which only visits `stmts`.
+            collect_called_procs(block, reachable);
+            return;
+        }
+        _ => {}
+    }
+    exprs.for_children(id, |exprs, child| {
+        collect_called_procs_expr(exprs, child, reachable);
+    });
 }
 
 fn dce_block(
@@ -29,15 +114,21 @@ fn dce_block(
         true
     };
 
-    let dead_flags: Vec<bool> = block
-        .stmts
-        .iter_mut()
-        .map(|stmt| dce_stmt(&mut block.exprs, stmt, live, changed))
-        .collect();
+    // Liveness must be computed backward: a binding's uses always occur
+    // later in source order, so `live` needs to already reflect them by
+    // the time the binding itself is checked — walking forward would
+    // judge every binding dead before its later uses are ever seen.
+    let n = block.stmts.len();
+    let mut dead_flags = vec![false; n];
+    for idx in (0..n).rev() {
+        dead_flags[idx] = dce_stmt(&mut block.exprs, &mut block.stmts[idx], live, changed);
+    }
 
     // Remove dead statements — iterate in reverse to preserve indices
+    // (a separate concern from the liveness-direction fix above: this is
+    // just index-safety for `Vec::remove`).
     let mut any_removed = false;
-    for idx in (0..dead_flags.len()).rev() {
+    for idx in (0..n).rev() {
         if dead_flags[idx] {
             block.stmts.remove(idx);
             any_removed = true;
@@ -96,17 +187,26 @@ fn dce_expr(
             });
             false
         }
-        HirExprKind::IntrinsicCall(..) => {
+        HirExprKind::IntrinsicCall(ic) => {
+            // Never dead (side-effecting), but its operands must always be
+            // marked live regardless of `used` — an intrinsic call standing
+            // alone as a statement is visited with `used = false`, yet its
+            // device/argument bindings are still genuinely needed to
+            // perform the call.
+            let mut children = Vec::new();
+            ic.for_each_child(|child| children.push(child));
+            for child in children {
+                dce_expr(exprs, child, live, true, changed);
+            }
             false
         }
         HirExprKind::FieldAccess { receiver, .. } => {
             let receiver = *receiver;
             dce_expr(exprs, receiver, live, used, changed)
         }
-        HirExprKind::MakeComposite { args, .. } => args
-            .clone()
-            .iter()
-            .fold(!used, |dead, arg| dead && dce_expr(exprs, *arg, live, used, changed)),
+        HirExprKind::MakeComposite { args, .. } => args.clone().iter().fold(!used, |dead, arg| {
+            dead && dce_expr(exprs, *arg, live, used, changed)
+        }),
         HirExprKind::Binary { lhs, rhs, .. } => {
             let lhs = *lhs;
             let rhs = *rhs;
@@ -127,5 +227,207 @@ fn dce_expr(
                 && (else_id).is_none_or(|else_| dce_expr(exprs, else_, live, used, changed))
                 && !used
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::parser::ast::BinaryOp;
+    use crate::semantic::ir::device_method::IntrinsicCall;
+    use crate::semantic::ir::ty::Ty;
+    use crate::semantic::ir::value::Value;
+
+    fn dummy_span() -> crate::shared::span::Span {
+        crate::shared::span::dummy_span(0..0)
+    }
+
+    fn const_int(exprs: &mut IdVec<HirExpr>, n: i64) -> Id<HirExpr> {
+        exprs.insert(HirExpr {
+            kind: HirExprKind::Const(Value::Int(n)),
+            ty: Ty::Int,
+            span: dummy_span(),
+        })
+    }
+
+    fn bind_ref(exprs: &mut IdVec<HirExpr>, id: Id<BindDef>) -> Id<HirExpr> {
+        exprs.insert(HirExpr {
+            kind: HirExprKind::BindRef {
+                name: crate::shared::interner::intern("v"),
+                id,
+            },
+            ty: Ty::Int,
+            span: dummy_span(),
+        })
+    }
+
+    /// §4.1 regression: a binding used only by a *later* statement must
+    /// survive — the old forward-order liveness pass judged it dead before
+    /// ever seeing that later use.
+    #[test]
+    fn binding_used_in_later_statement_survives() {
+        let mut exprs = IdVec::new();
+        let x = Id::new(0);
+        let y = Id::new(1);
+
+        let five = const_int(&mut exprs, 5);
+        let x_ref = bind_ref(&mut exprs, x);
+        let one = const_int(&mut exprs, 1);
+        let sum = exprs.insert(HirExpr {
+            kind: HirExprKind::Binary {
+                op: BinaryOp::Add,
+                lhs: x_ref,
+                rhs: one,
+            },
+            ty: Ty::Int,
+            span: dummy_span(),
+        });
+        let y_ref = bind_ref(&mut exprs, y);
+
+        let mut block = HirBlock {
+            exprs,
+            stmts: vec![
+                HirStmt::Binding {
+                    id: x,
+                    value: five,
+                    ty: Ty::Int,
+                },
+                HirStmt::Binding {
+                    id: y,
+                    value: sum,
+                    ty: Ty::Int,
+                },
+            ],
+            terminator: HirTerminator::Expr(y_ref),
+        };
+
+        let mut live = HashSet::new();
+        let mut changed = false;
+        dce_block(&mut block, &mut live, true, &mut changed);
+
+        assert_eq!(
+            block.stmts.len(),
+            2,
+            "both bindings must survive: {:?}",
+            block.stmts
+        );
+    }
+
+    /// §4.1 regression: a binding used only as an `IntrinsicCall` operand
+    /// must survive — the old `IntrinsicCall` arm never recursed into its
+    /// operands at all, so such a binding always looked dead.
+    #[test]
+    fn binding_used_only_as_intrinsic_operand_survives() {
+        let mut exprs = IdVec::new();
+        let n = Id::new(0);
+
+        let three = const_int(&mut exprs, 3);
+        let n_ref = bind_ref(&mut exprs, n);
+        let device = exprs.insert(HirExpr {
+            kind: HirExprKind::Const(Value::Unit),
+            ty: Ty::Unit,
+            span: dummy_span(),
+        });
+        let call = exprs.insert(HirExpr {
+            kind: HirExprKind::IntrinsicCall(IntrinsicCall::SensorAfter { device, ms: n_ref }),
+            ty: Ty::Unit,
+            span: dummy_span(),
+        });
+
+        let mut block = HirBlock {
+            exprs,
+            stmts: vec![
+                HirStmt::Binding {
+                    id: n,
+                    value: three,
+                    ty: Ty::Int,
+                },
+                HirStmt::Expr(call),
+            ],
+            terminator: HirTerminator::Unit,
+        };
+
+        let mut live = HashSet::new();
+        let mut changed = false;
+        dce_block(&mut block, &mut live, true, &mut changed);
+
+        assert_eq!(
+            block.stmts.len(),
+            2,
+            "binding used by IntrinsicCall must survive: {:?}",
+            block.stmts
+        );
+    }
+
+    /// A binding with no uses anywhere must still be removed.
+    #[test]
+    fn genuinely_dead_binding_removed() {
+        let mut exprs = IdVec::new();
+        let z = Id::new(0);
+        let five = const_int(&mut exprs, 5);
+
+        let mut block = HirBlock {
+            exprs,
+            stmts: vec![HirStmt::Binding {
+                id: z,
+                value: five,
+                ty: Ty::Int,
+            }],
+            terminator: HirTerminator::Unit,
+        };
+
+        let mut live = HashSet::new();
+        let mut changed = false;
+        dce_block(&mut block, &mut live, true, &mut changed);
+
+        assert!(
+            block.stmts.is_empty(),
+            "dead binding should be removed: {:?}",
+            block.stmts
+        );
+        assert!(changed);
+    }
+
+    /// Liveness must propagate correctly through a nested block's tail
+    /// expression back out to the enclosing scope.
+    #[test]
+    fn liveness_propagates_through_nested_block_tail() {
+        let mut exprs = IdVec::new();
+        let x = Id::new(0);
+        let five = const_int(&mut exprs, 5);
+
+        let mut inner_exprs = IdVec::new();
+        let x_ref = bind_ref(&mut inner_exprs, x);
+        let inner_block = HirBlock {
+            exprs: inner_exprs,
+            stmts: vec![],
+            terminator: HirTerminator::Expr(x_ref),
+        };
+        let block_expr = exprs.insert(HirExpr {
+            kind: HirExprKind::Block(inner_block),
+            ty: Ty::Int,
+            span: dummy_span(),
+        });
+
+        let mut block = HirBlock {
+            exprs,
+            stmts: vec![HirStmt::Binding {
+                id: x,
+                value: five,
+                ty: Ty::Int,
+            }],
+            terminator: HirTerminator::Expr(block_expr),
+        };
+
+        let mut live = HashSet::new();
+        let mut changed = false;
+        dce_block(&mut block, &mut live, true, &mut changed);
+
+        assert_eq!(
+            block.stmts.len(),
+            1,
+            "x must survive — used via nested block's tail: {:?}",
+            block.stmts
+        );
     }
 }

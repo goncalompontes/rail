@@ -42,7 +42,9 @@ pub(super) fn proc_def_parser<'tok, 'src, 'bump, I, P, Ctx>(
 ) -> BoxedParser<'tok, 'src, 'bump, I, &'bump ProcDef<'bump, SimpleSpan<usize, Ctx>>, Ctx>
 where
     I: ValueInput<'tok, Token = Token<'src>, Span = SimpleSpan<usize, Ctx>>,
-    P: Parser<'tok, I, Expr<'bump, SimpleSpan<usize, Ctx>>, Extra<'tok, 'src, 'bump, Ctx>> + Clone + 'tok,
+    P: Parser<'tok, I, Expr<'bump, SimpleSpan<usize, Ctx>>, Extra<'tok, 'src, 'bump, Ctx>>
+        + Clone
+        + 'tok,
     'src: 'tok,
     'bump: 'tok,
     Ctx: Clone + Copy + 'tok,
@@ -62,30 +64,19 @@ where
         .ignore_then(type_parser())
         .or_not();
 
-    // Optional `#[intrinsic(Ident)]` attribute preceding a proc definition.
-    let opt_intrinsic = just(Token::Pound)
-        .ignore_then(just(Token::LeftBracket))
-        .ignore_then(just(Token::Intrinsic))
-        .ignore_then(just(Token::LeftParen))
-        .ignore_then(ident_parser().map(|ident| ident.name))
-        .then_ignore(just(Token::RightParen))
-        .then_ignore(just(Token::RightBracket))
-        .or_not();
-
-    opt_intrinsic
-        .then(opt_pub)
+    opt_pub
         .then_ignore(just(Token::Proc))
         .then(ident_parser())
         .then(params)
         .then(ret)
         .then(block_parser(expr_parser))
         .map_with(
-            |(((((opt_intrinsic, public), name), params), ret_ty), body),
+            |((((public, name), params), ret_ty), body),
              e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump, Ctx>>| {
                 let arena = e.state().arena;
                 let params = arena.alloc_slice_clone(&params);
                 let id = e.state().next_id();
-                ProcDef::new(arena, public, name, params, ret_ty, opt_intrinsic, body, e.span(), id)
+                ProcDef::new(arena, public, name, params, ret_ty, body, e.span(), id)
             },
         )
         .boxed()

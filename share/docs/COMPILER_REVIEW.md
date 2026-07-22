@@ -52,13 +52,17 @@ Original finding: `combinator/stmt.rs:89-94` (`nested_block`) hardcoded `tail: N
 
 Original finding: `combinator/expr.rs:256-282`. `neg`'s right operand was hardcoded to `postfix` (never re-entered `not`-parsing), while `Not.repeated()` wrapped `neg`. Confirmed: `not -x;` parsed (`Not(Neg(x))`); `-not x;` and `- not x;` both failed. Nothing in the type system motivated this being one-directional — read as a bug, not a deliberate restriction, and it wasn't tested or documented anywhere.
 
-### 1.4 GAP (confirmed) — `pin` is a reserved-but-completely-dead keyword
+### 1.4 [FIXED 2026-07-22] GAP (confirmed) — `pin` is a reserved-but-completely-dead keyword
 
-`lexer.rs:63-64`. Same status as `for`/`impl`/`layout` (already flagged in `RAIL_LANGUAGE.md`) — lexed as a keyword, never referenced by any grammar production, so `let pin = const 1;` fails to parse. More severe than the other three in practice: this is a physical-model-railway DSL, and `pin` is an extremely natural user field/parameter name unrelated to auto-allocated VPINs. Should be added to the tracked reserved-keyword item in `GAP_REGISTER.md` with higher priority than the other three, given the likely name collision.
+**Fix:** removed the `pin` token variant, its `Display` arm, and its two test references from `lexer.rs` entirely. Confirmed via grep that `Token::Pin` had zero references anywhere else in the crate (no parser/AST/HIR/lowering/render code touched it — it was lexed but never wired into any grammar production), so this was a pure deletion, no follow-on changes needed. `RAIL_SYNTAX.md`'s three stale mentions of `pin` as a reserved keyword were updated to match.
 
-### 1.5 Anti-pattern (low-medium) — `PathIdent.id` doc comment is simply wrong
+Original finding: `lexer.rs:63-64`. Same status as `for`/`impl`/`layout` (already flagged in `RAIL_LANGUAGE.md`) — lexed as a keyword, never referenced by any grammar production, so `let pin = const 1;` failed to parse. More severe than the other three in practice: this is a physical-model-railway DSL, and `pin` is an extremely natural user field/parameter name unrelated to auto-allocated VPINs.
 
-`ast.rs:271-278` claims `PathIdent.id` is "the `NodeId` name resolution records against," but `path_expr_parser` allocates a fresh id for `PathIdent` separately from the enclosing `Expr`'s id, and `resolve.rs:268` keys resolution off the *enclosing Expr's* id, not `path.id`. `PathIdent.id` appears to be write-only — a maintenance trap for anyone who trusts the doc comment. Not exhaustively confirmed dead (import resolution wasn't checked against this specifically).
+### 1.5 [FIXED 2026-07-22] Anti-pattern (low-medium) — `PathIdent.id` doc comment is simply wrong
+
+**Fix:** doc comment corrected to state that `PathIdent.id` is this node's own `NodeId` (allocated separately from the enclosing `Expr`'s), and that name resolution keys off the *enclosing `Expr`'s* id instead (`resolve_path` in `semantic/check/resolve.rs`). No code/behavior change — doc-only.
+
+`ast.rs:271-278` claimed `PathIdent.id` is "the `NodeId` name resolution records against," but `path_expr_parser` allocates a fresh id for `PathIdent` separately from the enclosing `Expr`'s id, and `resolve.rs:268` keys resolution off the *enclosing Expr's* id, not `path.id`. `PathIdent.id` appears to be write-only — a maintenance trap for anyone who trusts the doc comment.
 
 ### 1.6 Gap (test coverage) — the Pratt expression parser has zero dedicated unit tests
 
@@ -82,9 +86,11 @@ Original finding: `combinator/expr.rs:256-282`. `neg`'s right operand was hardco
 
 **Combined severity of §1.7+§1.8:** the pretty-printer cannot round-trip essentially any non-trivial block (more than one statement, or any tail value). This confirms and goes well beyond the original review's "round-trip untested" flag — it isn't just untested, it's broken for the common case. Isolating these two bugs (using empty/single-statement-free bodies) confirmed the rest of the printer — composites, actors (including transition/state structure), and multi-segment/qualified type syntax — round-trips correctly; every observed failure traces back to these two.
 
-### 1.9 BUG (minor) — `#[intrinsic(Name)]` attribute silently dropped by the pretty-printer
+### 1.9 [FIXED 2026-07-22] BUG (minor) — `#[intrinsic(Name)]` attribute silently dropped by the pretty-printer
 
-`parser/pretty/decl.rs`, `DisplayWith for ProcDef` (~48-72): `ProcDef.intrinsic: Option<Spur>` is never read by `fmt_with`. Confirmed: `#[intrinsic(AT)]\nproc f() { }` pretty-prints as plain `proc f() { }`. Lower severity since `#[intrinsic(...)]` is already dead weight elsewhere in the pipeline (see `RAIL_LANGUAGE.md` §5.3), but still silent data loss in the printer.
+**Fix:** rather than fixing the pretty-printer to round-trip a field that's already dead weight everywhere else in the pipeline, the whole `#[intrinsic(Name)]` syntax was removed: the `Token::Intrinsic` lexer token, `proc.rs`'s `opt_intrinsic` grammar production, and `ProcDef.intrinsic: Option<Spur>` (AST field + constructor param) are all gone. `stdlib/prelude.rail`'s 12 builtin proc declarations (the syntax's only real users) had their `#[intrinsic(...)]` annotations stripped — they were already empty-bodied (`pub proc name(...) { }`) so nothing else changed. Confirmed nothing in semantic/codegen ever read `ProcDef.intrinsic` (grep for `.intrinsic` returned zero non-definition hits) before deleting it. Not to be confused with the unrelated, load-bearing `IntrinsicCall`/`DeviceMethod` enums (`semantic/ir/device_method.rs`) that actually drive EXRAIL lowering — those are untouched.
+
+`parser/pretty/decl.rs`, `DisplayWith for ProcDef` (~48-72): `ProcDef.intrinsic: Option<Spur>` was never read by `fmt_with`. Confirmed: `#[intrinsic(AT)]\nproc f() { }` pretty-printed as plain `proc f() { }`. Lower severity since `#[intrinsic(...)]` was already dead weight elsewhere in the pipeline (see `RAIL_LANGUAGE.md` §5.3), but still silent data loss in the printer.
 
 ### 1.10 GAP (grammar, confirmed) — composite fields have no separator; a comma is a parse error
 
@@ -138,21 +144,27 @@ Original finding: `combinator/expr.rs:256-282`. `neg`'s right operand was hardco
 
 Net effect: nothing currently prevents calling a private proc from another module, through either import style, as long as *some* import of that module exists.
 
-### 2.6 Anti-pattern — qualified path resolution is transitive; unqualified wildcard resolution isn't
+### 2.6 [FIXED 2026-07-22] Anti-pattern — qualified path resolution is transitive; unqualified wildcard resolution isn't
 
-`check/namespace.rs:93-98` vs `:109-138`. Single-segment wildcard/selected resolution only sees names a module declares *directly*; multi-segment qualified resolution recurses arbitrarily deep through the target's own imports. The more "restricted"-looking syntax (`a::b::c::proc()`) is actually the one with zero access control (compounds §2.5).
+**Fix:** `resolve_through_module`'s `ModuleKind::File` branch (`namespace.rs`) no longer recurses into the target file's own `resolve_proc`/imports when more path segments remain — it now returns `None`, matching single-segment resolution's already-correct non-transitive behavior. `ModuleKind::Folder`'s recursion (§2.13, arbitrary-depth folder nesting — a directory of `.rail` files, not an import re-export chain) is unrelated and untouched. Regression test: `namespace::tests::qualified_path_through_file_import_is_not_transitive` (A imports B, B imports C; `b::c::baz()` from A must not resolve).
+
+`check/namespace.rs:93-98` vs `:109-138`. Single-segment wildcard/selected resolution only saw names a module declares *directly*; multi-segment qualified resolution recursed arbitrarily deep through the target's own imports. The more "restricted"-looking syntax (`a::b::c::proc()`) was actually the one with zero access control (compounds §2.5).
 
 ### 2.7 GAP (confirmed with certainty) — `stdlib.rs` prelude injection is entirely dead code
 
 Repo-wide grep for `PRELUDE_SOURCE`/`TURNOUT_SOURCE`/etc. outside their own definitions: zero hits. `Env::build` never touches `stdlib.rs` at all — built-in devices come entirely from the hardcoded `DEVICE_TYPES` table in `builtins.rs`. This is total absence, not partial wiring; `stdlib.rs`'s doc comment and `CLAUDE.md`'s description of prelude injection are both stale.
 
-### 2.8 Minor anti-pattern — dead "shadowing not allowed" branch
+### 2.8 [FIXED 2026-07-22] Minor anti-pattern — dead "shadowing not allowed" branch
 
-`env/builtins.rs:136-139`. The `if module.namespace.lookup_type(name).is_some() { continue; }` guard is unreachable for its stated purpose, since `register_builtins()` runs before any user declarations exist. Actual shadow-prevention happens later in `declare()`, which is where §2.1's panic originates.
+**Fix:** the dead guard removed from `register_builtins()`. Real builtin-vs-user collision detection is unaffected — it already lives correctly in `declare()`'s `ProgramItem::Composite` arm. Separately investigated whether `let`-vs-`let` shadowing (a different mechanism, `RibStack` in `rib.rs`) should be disallowed: decided to keep it permitted by design (matches Rust's own shadowing behavior, and disallowing it would need new diagnostic infrastructure disproportionate to this cleanup) — documented explicitly in `RAIL_LANGUAGE.md` §3.3, closing the "no stated intent" gap.
 
-### 2.9 GAP — import re-exports are non-transitive, undocumented
+`env/builtins.rs:136-139`. The `if module.namespace.lookup_type(name).is_some() { continue; }` guard was unreachable for its stated purpose, since `register_builtins()` runs before any user declarations exist. Actual shadow-prevention happens later in `declare()`, which is where §2.1's panic originates.
 
-`check/namespace.rs:93-98`. Likely intentional, but nothing documents or tests the boundary — a "diamond" re-export silently doesn't work and could be mistaken for a bug.
+### 2.9 [FIXED 2026-07-22] GAP — import re-exports are non-transitive, undocumented
+
+**Fix:** same code change as §2.6 makes this genuinely, always non-transitive (previously it was "non-transitive for single-segment resolution, transitive for qualified paths" — an inconsistency, not a settled design). Documented explicitly in `RAIL_SYNTAX.md` §4.1 (Import): importing a file exposes only that file's own items, never what it itself imported; folder-nesting is the one (unrelated) exception that legitimately descends to arbitrary depth.
+
+`check/namespace.rs:93-98`. Likely intentional, but nothing documented or tested the boundary — a "diamond" re-export silently didn't work and could have been mistaken for a bug.
 
 ### Follow-up pass — `rib.rs` internals, and root-causing §2.1/§2.2
 
@@ -261,7 +273,11 @@ Whether a `let ok = sensor.is_active(); if ok { ... }` (a `BindRef` to a conditi
 **Files covered:** `optimizer/{driver,mod}.rs`, `optimizer/passes/{const_fold,specialize,inline,dce,allocate}.rs`, `codegen/hw/{allocator,config}.rs`, `compile.rs` stages 4-5; follow-up pass added a full read of `codegen/lower/{expr,sequence}.rs` and `codegen/hw/{mod,config}.rs`.
 **Not reached:** none of significance — the follow-up pass closed the remaining gaps.
 
-### 4.1 [UPDATE — resolved] BUG (severe) — DCE computes liveness in the wrong direction
+### 4.1 [FIXED 2026-07-22] BUG (severe) — DCE computes liveness in the wrong direction
+
+**Fix:** `dce_block` now walks `block.stmts` in reverse to accumulate liveness (the terminator is still processed first, correctly, since it's last in execution order) — a binding's uses, which always occur later in source order, are now seen before the binding itself is judged live/dead. The `IntrinsicCall` arm now uses `IntrinsicCall::for_each_child` (from the prior session's device-method consolidation) to recurse into its operands, always marking them live regardless of the call's own `used` flag (an intrinsic call standing alone as a statement is visited with `used = false`, but its operands are still genuinely needed). New tests in `dce.rs` (previously zero): a binding used only by a later statement survives, a binding used only as an `IntrinsicCall` operand survives, a genuinely dead binding is still removed, liveness propagates through a nested block's tail.
+
+With those two fixed, the deeper gap this review originally surfaced — `let s = spd + 1; loco1.forward(s);` being unlowerable, since `spd` is a proc parameter never resolved to a constant — turned out **not to need real inlining** after all. Two more issues were found and fixed to close it fully: (1) `specialize.rs`'s `expr_compute_keys` generated a fresh `MonoKey` for *every* call, including zero-arg calls — and since a specialized call's args are always rewritten to `[]`, this meant every already-specialized call site kept re-specializing itself every optimizer iteration, forever (previously invisible, masked by §4.7's 20-iteration cap). Fixed by skipping zero-arg calls in key computation (nothing to specialize on). (2) Once specialization correctly substitutes `spd → Const(10)` and iterates to a fixed point, the original *un-specialized* generic `drive` proc is left orphaned in `proc_bodies` with no callers — but `lower_all_procs` still lowers every proc unconditionally, so this dead generic body (with its unresolved `spd`/`s`) still failed to lower even though nothing calls it. Fixed by adding proc-level dead-code removal to `dce::apply` (`remove_dead_procs`), which sweeps for reachability from `startup`/event handlers/any surviving `Call`/`Launch`/`Fork`/`Send` and drops the rest — needed a new `IdMap::remove`. End-to-end regression test: `compile::tests::compile_let_bound_intrinsic_arg_from_specialized_param`, asserting the fully-folded `XFWD(3, 11)` in the rendered output.
 
 `optimizer/passes/dce.rs:20-51` (`dce_block`), `:77-131` (`dce_expr`). Liveness is inherently a backward analysis (a use marks a binding live for everything *before* it), but `dce_block` processes the terminator first, then statements in **forward** order — so an early binding is checked against `live` before any later use has populated it. This is compounded by `IntrinsicCall`'s arm (`dce.rs:99`, `_ => false`) never recursing into its operands at all (unlike the `Call` arm right above it), so a binding used only as an intrinsic-call argument is never marked live regardless of statement order. The wrong-direction liveness bug is real and should still be fixed.
 
@@ -287,13 +303,17 @@ The real, broader issue underneath: `eval_int_i64` and the parallel device-ID re
 - **Device-pin allocation failures** *do* eventually abort the pipeline — but only because the unassigned `Value::UnallocatedPin` placeholder survives into lowering and trips a second, unrelated check there (`LowerErrorKind::UnallocatedPin`). This works, but **discards the original precise diagnostic** ("no board with compatible DigitalOut pins available") in favor of a generic "device pin was never assigned a VPIN" message.
 - **Board-level allocation failures** (duplicate I2C address, out-of-range address, VPIN overflow) have no such secondary safety net — a board that fails allocation is just dropped from the list, and if no device happens to need one of its pins, **`Session::compile` returns `Ok(...)` with a silently-misconfigured hardware setup** and zero indication to the caller.
 
-### 4.4 GAP (confirmed) — shared `for_children_mut` visitor is missing a `Block` arm; one of its four callers doesn't compensate
+### 4.4 [FIXED 2026-07-22] GAP (confirmed) — shared `for_children_mut` visitor is missing a `Block` arm; one of its four callers doesn't compensate
 
-`semantic/ir/program.rs`: the immutable `for_children` has an explicit `Block` arm; the mutable `for_children_mut` falls through to a catch-all no-op for blocks. Three of four callers (`const_fold.rs`, `specialize.rs` ×2) have their own explicit `Block` handling alongside the shared call, compensating for the gap — but `allocate.rs`'s `walk_init_body` does not. A device `MakeComposite` nested inside a block-form `if`/block expression (reachable, since `FieldValue::Expr` allows arbitrary expressions) is silently never visited for pin allocation, surfacing later only as the generic `UnallocatedPin` error from §4.3, having lost which device/why.
+**Fix:** the shared `for_children`/`for_children_mut` visitors are intentionally left alone (most callers need custom nested-block handling; implicit recursion there would break them, not fix anything). Fixed the one non-compensating caller instead — `allocate.rs`'s `walk_init_body` now has its own explicit `HirExprKind::Block` handling (a new `walk_init_block` helper), mirroring the pattern the other three callers (`const_fold.rs`, `specialize.rs` ×2) already use. No `Block` expression can actually appear inside an `InitBody` tree under the current grammar, so this is a consistency fix rather than a fix for an observed crash — added defensively so this caller no longer silently assumes coverage it wasn't getting. Regression test: `optimizer::passes::allocate::tests::allocate_finds_device_nested_in_block_tail`.
 
-### 4.5 Anti-pattern — dead, unbounded-loop entry point
+`semantic/ir/program.rs`: the immutable `for_children` has an explicit `Block` arm; the mutable `for_children_mut` falls through to a catch-all no-op for blocks. Three of four callers (`const_fold.rs`, `specialize.rs` ×2) have their own explicit `Block` handling alongside the shared call, compensating for the gap — but `allocate.rs`'s `walk_init_body` did not. A device `MakeComposite` nested inside a block-form `if`/block expression (reachable, since `FieldValue::Expr` allows arbitrary expressions) was silently never visited for pin allocation, surfacing later only as the generic `UnallocatedPin` error from §4.3, having lost which device/why.
 
-`optimizer/passes/mod.rs::run_all` mirrors `driver.rs::optimize`'s 4-pass loop but has no iteration cap (driver.rs caps at 20). Zero call sites anywhere in the crate — dead code, but if ever wired up it has no non-termination protection.
+### 4.5 [FIXED 2026-07-22] Anti-pattern — dead, unbounded-loop entry point
+
+**Fix:** deleted — `driver.rs::optimize`'s cap was removed as part of §4.7, making it structurally identical to this dead duplicate, so the duplicate was removed rather than kept alongside it.
+
+`optimizer/passes/mod.rs::run_all` mirrored `driver.rs::optimize`'s 4-pass loop but had no iteration cap (driver.rs capped at 20). Zero call sites anywhere in the crate — dead code, but if ever wired up it had no non-termination protection.
 
 ### 4.6 Anti-pattern — silent `u8` truncation in board address counting
 
@@ -309,16 +329,20 @@ The real, broader issue underneath: `eval_int_i64` and the parallel device-ID re
 
 `codegen/hw/allocator.rs:132-136`. Nothing rejects a `BoardInstance` that sets both an explicit `address` and `count > 1`; `actual_count` is forced to `0` whenever `address.is_some()`, so a user-authored `count = 5` alongside a fixed `address` silently allocates only the one board and drops the other 4 — no error, no warning.
 
-### 4.7 Anti-pattern — magic iteration cap, no non-convergence logging
+### 4.7 [FIXED 2026-07-22] Anti-pattern — magic iteration cap, no non-convergence logging
 
-`driver.rs:23`: `for _ in 0..20`, unnamed constant, no warning/log if the fixed point isn't reached. Given §4.2 (inline is dead) and the specialize/DCE interaction risk the passes' own docs mention, silent non-convergence is a real (if rare) possibility with no visibility.
+**Fix:** cap removed — `driver.rs::optimize` is now an unbounded `loop { ... if !changed { break; } }`. This surfaced a real, previously-masked non-convergence bug in `specialize.rs` (see §4.1's fix note: zero-arg calls were being endlessly re-specialized) — fixing that was a prerequisite, since removing the cap without it would have turned "20x proc bloat" into an infinite loop on any program calling a proc with a resolvable-value argument (i.e. almost any program). Smarter non-convergence detection/diagnostics (which pass/node caused it) is explicitly deferred to a future round — this fix only removes the arbitrary bound.
+
+`driver.rs:23`: `for _ in 0..20`, unnamed constant, no warning/log if the fixed point isn't reached. Given §4.2 (inline is dead) and the specialize/DCE interaction risk the passes' own docs mention, silent non-convergence was a real (if rare) possibility with no visibility.
 
 ### Follow-up pass — additional notes
 `codegen/hw/mod.rs` and `codegen/hw/config.rs` were read in full: no bugs found (trivial re-exports; `deserialize_u8_hex`/`_opt` correctly use `u8::try_from` with proper error propagation — not a truncation sibling). Address-range and cross-board-type overlap detection in `allocator.rs` is otherwise sound: the `claimed: HashSet<u8>` is genuinely global, and range-membership/`available()` math is correctly inclusive with no off-by-one beyond §4.6/§4.6b.
 
-### 4.8 Anti-pattern — four near-identical hand-rolled block/stmt walkers instead of a shared visitor
+### 4.8 [FIXED 2026-07-22] Anti-pattern — four near-identical hand-rolled block/stmt walkers instead of a shared visitor
 
-`const_fold.rs`, `specialize.rs` (three separate walker families in one file), `dce.rs`, and `allocate.rs` each re-implement the same `HirStmt`/`HirExprKind` descent independently. This duplication is the direct cause of §4.4 — three of four call sites happened to patch around the shared helper's gap, one didn't.
+**Fix:** new `optimizer/passes/walk.rs` with `walk_block`/`walk_block_mut` — one shared traversal (recurses into nested `HirStmt::Block`, then visits the block's own terminator) that `const_fold_block` and all three of `specialize.rs`'s walkers (`block_compute_keys`, `block_subst_binds`, `block_subst_calls`) now call, passing only their per-leaf logic via a `WalkItem::{Stmt, Terminator}` callback. This also fixes an inconsistency the four originals had: three of `specialize.rs`'s walkers never visited the block's terminator at all (a silent missed-optimization gap for tail expressions) — the shared walker always does. `dce.rs`'s walker was deliberately *not* folded in — it needs reverse-order traversal and a per-statement removal decision (§4.1) that doesn't fit this shape, so it keeps its own bespoke structure. `allocate.rs`'s new `walk_init_block` (§4.4) also wasn't folded in, since its device-`MakeComposite` rewrite logic doesn't fit the leaf-callback shape either — the duplication reduction here specifically targeted the three truly-identical `HirStmt`-descent copies in `const_fold`/`specialize`.
+
+`const_fold.rs`, `specialize.rs` (three separate walker families in one file), `dce.rs`, and `allocate.rs` each re-implemented the same `HirStmt`/`HirExprKind` descent independently. This duplication was the direct cause of §4.4 — three of four call sites happened to patch around the shared helper's gap, one didn't.
 
 ### Open questions — both resolved by the follow-up pass, see §4.1/§4.2 update notes above
 - ~~Exact downstream symptom of §4.1's dangling `BindRef`~~ — resolved: degrades cleanly to `LowerError`, no crash.
@@ -461,9 +485,11 @@ Original finding: `config.rs:155,228`: `pin_count.parse().unwrap_or(16)` / `coun
 
 Every `Confirm::new()...unwrap_or(false)` treats a prompt I/O failure as "answered no" silently; every `Input::new()...interact_text()` failure prints an error and hard-exits. Same failure class, two different behaviors depending on which dialoguer widget happened to be used.
 
-### 6.7 Anti-pattern — documented "rich diagnostics via ariadne" pipeline doesn't exist
+### 6.7 [FIXED 2026-07-22] Anti-pattern — documented "rich diagnostics via ariadne" pipeline doesn't exist
 
-`shared/diagnostic.rs:1-18` explicitly documents that the CLI "converts diagnostics into ariadne `Report`s for rich terminal display." `ariadne` is a real dependency in `loco-core/Cargo.toml` but is never `use`d anywhere in either crate (`loco-cli` doesn't even depend on it). Actual CLI output is raw `eprintln!("error: {msg} (at {start}..{end})")` byte-offset dumps — no source snippet, no highlighting. The advertised layer simply isn't there.
+**Fix:** built the pipeline the doc comment already claimed existed. Every span in the compiler (lexer through `PipelineError`) now carries its originating file as part of the span value itself (`shared::span::Span`, threaded through the parser via a generic span-context type parameter so no existing test needed rewriting — see the multi-file regression test `compile_error_in_imported_file_carries_that_files_span`). New `loco_core::diagnostics` module (`SourceCache` + `render_diagnostics`) renders `Diagnostic`s as real `ariadne::Report`s, wired into `loco-cli`'s `check`/`build` commands in place of the old `eprintln!` byte-offset dumps. Verified manually across all four pipeline stages (parse, name resolution, type checking, lowering) — confirmed each renders a correct source snippet against the right file; along the way, found and fixed a real gap where parse-stage errors specifically were still being flattened to plain strings (losing their span) before reaching `Diagnostic`.
+
+Original finding: `shared/diagnostic.rs:1-18` explicitly documented that the CLI "converts diagnostics into ariadne `Report`s for rich terminal display." `ariadne` was a real dependency in `loco-core/Cargo.toml` but was never `use`d anywhere in either crate (`loco-cli` didn't even depend on it). Actual CLI output was raw `eprintln!("error: {msg} (at {start}..{end})")` byte-offset dumps — no source snippet, no highlighting.
 
 ### 6.8 Anti-pattern — `lasso`'s `multi-threaded` feature is unused overhead
 

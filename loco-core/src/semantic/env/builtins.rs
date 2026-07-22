@@ -11,10 +11,10 @@ use lasso::Spur;
 use smolvec::SmolVec;
 
 use crate::{
+    codegen::hw::PinKind,
     core::id::Id,
     semantic::check::module_tree::ModuleKind,
     semantic::ir::ty::{DeviceDef, DeviceKind, Field, Param, ProcDef, ProcKind, Ty},
-    codegen::hw::PinKind,
     shared::interner,
 };
 
@@ -22,7 +22,13 @@ use super::Env;
 
 /// Each built-in device entry:
 /// (type_name, kind, [(field_name, field_ty)], [(method_name, [(param_name, param_ty)])])
-const DEVICE_TYPES: &[(&str, DeviceKind, &[(&str, Ty)], &[(&str, &[(&str, Ty)])], &[Option<PinKind>])] = &[
+const DEVICE_TYPES: &[(
+    &str,
+    DeviceKind,
+    &[(&str, Ty)],
+    &[(&str, &[(&str, Ty)])],
+    &[Option<PinKind>],
+)] = &[
     (
         "turnout",
         DeviceKind::Turnout,
@@ -38,7 +44,11 @@ const DEVICE_TYPES: &[(&str, DeviceKind, &[(&str, Ty)], &[(&str, &[(&str, Ty)])]
     (
         "signal",
         DeviceKind::Signal,
-        &[("red_pin", Ty::Pin), ("amber_pin", Ty::Pin), ("green_pin", Ty::Pin)],
+        &[
+            ("red_pin", Ty::Pin),
+            ("amber_pin", Ty::Pin),
+            ("green_pin", Ty::Pin),
+        ],
         &[
             ("red", &[]),
             ("green", &[]),
@@ -47,7 +57,11 @@ const DEVICE_TYPES: &[(&str, DeviceKind, &[(&str, Ty)], &[(&str, &[(&str, Ty)])]
             ("is_green", &[]),
             ("is_amber", &[]),
         ],
-        &[Some(PinKind::DigitalOut), Some(PinKind::DigitalOut), Some(PinKind::DigitalOut)],
+        &[
+            Some(PinKind::DigitalOut),
+            Some(PinKind::DigitalOut),
+            Some(PinKind::DigitalOut),
+        ],
     ),
     (
         "sensor",
@@ -135,11 +149,6 @@ impl<'prog> Env<'prog> {
             for (type_name, kind, fields, methods, pin_reqs) in DEVICE_TYPES {
                 let name = interner::intern(type_name);
 
-                // Skip if already declared (user code shadowing not allowed)
-                if module.namespace.lookup_type(name).is_some() {
-                    continue;
-                }
-
                 let id = self.store.allocate_device();
 
                 let method_defs: SmolVec<(Spur, Id<ProcDef>)> = methods
@@ -147,21 +156,21 @@ impl<'prog> Env<'prog> {
                     .map(|(method_name, params)| {
                         let is_condition = matches!(
                             *method_name,
-                            "is_red" | "is_green" | "is_amber"
-                                | "is_closed" | "is_thrown"
+                            "is_red"
+                                | "is_green"
+                                | "is_amber"
+                                | "is_closed"
+                                | "is_thrown"
                                 | "is_active"
                         );
                         let proc = ProcDef {
                             kind: ProcKind::Proc,
                             name: interner::intern(method_name),
-                            params: iter::once(Param(
-                                interner::intern("self"),
-                                Ty::Device(id),
-                            ))
-                            .chain(params.iter().map(|(param_name, param_ty)| {
-                                Param(interner::intern(param_name), *param_ty)
-                            }))
-                            .collect(),
+                            params: iter::once(Param(interner::intern("self"), Ty::Device(id)))
+                                .chain(params.iter().map(|(param_name, param_ty)| {
+                                    Param(interner::intern(param_name), *param_ty)
+                                }))
+                                .collect(),
                             param_ids: SmolVec::new(),
                             ret: Some(if is_condition {
                                 Ty::Condition

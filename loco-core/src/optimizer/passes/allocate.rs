@@ -3,14 +3,16 @@
 //! This pass MUST run before all other optimization passes so that VPIN constants
 //! are available for const folding, specialization, inlining, and DCE.
 
-use crate::semantic::check::store::DefStore;
+use crate::codegen::hw::PinKind;
+use crate::codegen::hw::allocator::{AllocateResult, AllocatedBoard, PinAllocation};
+use crate::codegen::hw::config::HardwareConfig;
 use crate::core::id::Id;
 use crate::core::id_vec::IdVec;
 use crate::error::{LowerError, LowerErrorKind};
-use crate::codegen::hw::allocator::{AllocateResult, PinAllocation, AllocatedBoard};
-use crate::codegen::hw::config::HardwareConfig;
-use crate::semantic::ir::program::{HirExpr, HirExprKind, HirProgram};
-use crate::codegen::hw::PinKind;
+use crate::semantic::check::store::DefStore;
+use crate::semantic::ir::program::{
+    HirBlock, HirExpr, HirExprKind, HirProgram, HirStmt, HirTerminator,
+};
 use crate::semantic::ir::ty::{DeviceKind, Ty};
 use crate::semantic::ir::value::Value;
 
@@ -70,6 +72,16 @@ fn walk_init_body(
         walk_init_body(exprs, child_id, boards, cursors, pins, errors, store);
     });
 
+    // `for_children_mut` doesn't recurse into `HirExprKind::Block` by
+    // design — every other `for_children_mut` call site (const_fold,
+    // specialize) handles nested blocks explicitly right next to its own
+    // call; this one didn't. Nothing in the current grammar produces a
+    // `Block` inside an `InitBody` tree yet, so this is a consistency fix
+    // rather than a fix for an observed crash.
+    if let HirExprKind::Block(block) = &mut exprs[id].kind {
+        walk_init_block(block, boards, cursors, pins, errors, store);
+    }
+
     // Check if this is a device MakeComposite
     if let HirExprKind::MakeComposite {
         ty: Ty::Device(def_id),
@@ -108,20 +120,23 @@ fn walk_init_body(
                         pin,
                         vpin,
                         device: def.kind,
-                        path: vec![match def.kind {
-                            DeviceKind::Turnout => "turnout",
-                            DeviceKind::PinTurnout => "turnout_pin",
-                            DeviceKind::DccTurnout => "turnout_dcc",
-                            DeviceKind::ServoTurnout => "turnout_servo",
-                            DeviceKind::VirtualTurnout => "turnout_virtual",
-                            DeviceKind::Signal => "signal",
-                            DeviceKind::DccSignal => "signal_dcc",
-                            DeviceKind::ServoSignal => "signal_servo",
-                            DeviceKind::Sensor => "sensor",
-                            DeviceKind::Loco => "loco",
-                            DeviceKind::ImplicitLoco => "implicit_loco",
-                            DeviceKind::Roster => "roster",
-                        }.into()],
+                        path: vec![
+                            match def.kind {
+                                DeviceKind::Turnout => "turnout",
+                                DeviceKind::PinTurnout => "turnout_pin",
+                                DeviceKind::DccTurnout => "turnout_dcc",
+                                DeviceKind::ServoTurnout => "turnout_servo",
+                                DeviceKind::VirtualTurnout => "turnout_virtual",
+                                DeviceKind::Signal => "signal",
+                                DeviceKind::DccSignal => "signal_dcc",
+                                DeviceKind::ServoSignal => "signal_servo",
+                                DeviceKind::Sensor => "sensor",
+                                DeviceKind::Loco => "loco",
+                                DeviceKind::ImplicitLoco => "implicit_loco",
+                                DeviceKind::Roster => "roster",
+                            }
+                            .into(),
+                        ],
                         span: exprs[id].span,
                     });
                 } else {
@@ -168,6 +183,52 @@ fn walk_init_body(
     }
 }
 
+/// Recurses `walk_init_body` into a nested block's statements and tail
+/// expression — see the call site's comment in `walk_init_body` above.
+fn walk_init_block(
+    block: &mut HirBlock,
+    boards: &[AllocatedBoard],
+    cursors: &mut Vec<u8>,
+    pins: &mut Vec<PinAllocation>,
+    errors: &mut Vec<LowerError>,
+    store: &DefStore,
+) {
+    for stmt in &mut block.stmts {
+        match stmt {
+            HirStmt::Expr(id)
+            | HirStmt::Binding { value: id, .. }
+            | HirStmt::Launch { call: id }
+            | HirStmt::Fork { call: id } => {
+                walk_init_body(&mut block.exprs, *id, boards, cursors, pins, errors, store);
+            }
+            HirStmt::Block(inner) => walk_init_block(inner, boards, cursors, pins, errors, store),
+            HirStmt::Send { loco, call } => {
+                walk_init_body(
+                    &mut block.exprs,
+                    *loco,
+                    boards,
+                    cursors,
+                    pins,
+                    errors,
+                    store,
+                );
+                walk_init_body(
+                    &mut block.exprs,
+                    *call,
+                    boards,
+                    cursors,
+                    pins,
+                    errors,
+                    store,
+                );
+            }
+        }
+    }
+    if let HirTerminator::Expr(id) = block.terminator {
+        walk_init_body(&mut block.exprs, id, boards, cursors, pins, errors, store);
+    }
+}
+
 /// Find the first board with a compatible pin kind that has remaining free pins.
 fn find_free_pin(
     boards: &[AllocatedBoard],
@@ -189,9 +250,9 @@ mod tests {
 
     use smolvec::SmolVec;
 
-    use crate::semantic::check::store::DefStore;
-    use crate::core::id_map::IdMap;
     use crate::codegen::hw::config::{AddressRange, BoardInstance, BoardType, PinCapabilities};
+    use crate::core::id_map::IdMap;
+    use crate::semantic::check::store::DefStore;
     use crate::semantic::ir::program::{HirExpr, HirProgram};
     use crate::semantic::ir::ty::{BindDef, DeviceDef, DeviceKind, Ty};
     use crate::semantic::ir::value::InitBody;
@@ -205,7 +266,10 @@ mod tests {
         }
     }
 
-    fn make_hir_program(device_id: Id<DeviceDef>, mut store: DefStore) -> (HirProgram, Id<BindDef>) {
+    fn make_hir_program(
+        device_id: Id<DeviceDef>,
+        mut store: DefStore,
+    ) -> (HirProgram, Id<BindDef>) {
         let mut exprs = IdVec::new();
         let arg_id = exprs.insert(HirExpr {
             kind: HirExprKind::Const(Value::UnallocatedPin),
@@ -241,7 +305,10 @@ mod tests {
             board: vec![BoardType {
                 name: "MCP23017_16io".into(),
                 description: None,
-                address_range: AddressRange { start: 0x20, end: 0x27 },
+                address_range: AddressRange {
+                    start: 0x20,
+                    end: 0x27,
+                },
                 pins: PinCapabilities {
                     kind: vec![PinKind::DigitalOut],
                     count: 8,
@@ -255,7 +322,10 @@ mod tests {
         };
 
         let mut store = DefStore::new();
-        let device_id = store.insert_device(make_device_def(DeviceKind::PinTurnout, Some(PinKind::DigitalOut)));
+        let device_id = store.insert_device(make_device_def(
+            DeviceKind::PinTurnout,
+            Some(PinKind::DigitalOut),
+        ));
         let (mut program, bind_id) = make_hir_program(device_id, store);
 
         let result = apply(&mut program, &config);
@@ -278,13 +348,113 @@ mod tests {
         }
     }
 
+    /// §4.4 regression: a device `MakeComposite` reachable only through a
+    /// nested `Block`'s tail expression must still get its pin allocated —
+    /// `for_children_mut` doesn't recurse into `Block` by design, so
+    /// `walk_init_body` needs its own explicit handling (mirroring the
+    /// other `for_children_mut` callers) rather than relying on it.
+    #[test]
+    fn allocate_finds_device_nested_in_block_tail() {
+        let config = HardwareConfig {
+            board: vec![BoardType {
+                name: "MCP23017_16io".into(),
+                description: None,
+                address_range: AddressRange {
+                    start: 0x20,
+                    end: 0x27,
+                },
+                pins: PinCapabilities {
+                    kind: vec![PinKind::DigitalOut],
+                    count: 8,
+                },
+            }],
+            instance: vec![BoardInstance {
+                type_name: "MCP23017_16io".into(),
+                count: 1,
+                address: None,
+            }],
+        };
+
+        let mut store = DefStore::new();
+        let device_id = store.insert_device(make_device_def(
+            DeviceKind::PinTurnout,
+            Some(PinKind::DigitalOut),
+        ));
+
+        let mut block_exprs = IdVec::new();
+        let arg_id = block_exprs.insert(HirExpr {
+            kind: HirExprKind::Const(Value::UnallocatedPin),
+            ty: Ty::Pin,
+            span: crate::shared::span::dummy_span(0..0),
+        });
+        let make_composite_id = block_exprs.insert(HirExpr {
+            kind: HirExprKind::MakeComposite {
+                ty: Ty::Device(device_id),
+                args: vec![arg_id].into(),
+            },
+            ty: Ty::Device(device_id),
+            span: crate::shared::span::dummy_span(0..0),
+        });
+        let inner_block = HirBlock {
+            exprs: block_exprs,
+            stmts: vec![],
+            terminator: HirTerminator::Expr(make_composite_id),
+        };
+
+        let mut exprs = IdVec::new();
+        let root = exprs.insert(HirExpr {
+            kind: HirExprKind::Block(inner_block),
+            ty: Ty::Device(device_id),
+            span: crate::shared::span::dummy_span(0..0),
+        });
+        let bind_id = store.insert_bind(BindDef(Ty::Device(device_id)));
+        let mut init_bodies = IdMap::new();
+        init_bodies.insert(bind_id, InitBody { exprs, root });
+
+        let mut program = HirProgram {
+            store,
+            proc_bodies: IdMap::new(),
+            startup_proc: None,
+            init_bodies,
+            event_handlers: Vec::new(),
+        };
+
+        let result = apply(&mut program, &config);
+        assert!(result.errors.is_empty(), "Errors: {:?}", result.errors);
+        assert_eq!(
+            result.pins.len(),
+            1,
+            "Expected 1 pin allocation to reach the nested device"
+        );
+
+        let body = program.init_bodies.get(bind_id).unwrap();
+        let HirExprKind::Block(ref inner) = body.exprs[body.root].kind else {
+            panic!("root should still be a Block");
+        };
+        let HirTerminator::Expr(tail_id) = inner.terminator else {
+            panic!("expected Expr terminator");
+        };
+        let HirExprKind::MakeComposite { ref args, .. } = inner.exprs[tail_id].kind else {
+            panic!("expected MakeComposite in block tail");
+        };
+        match &inner.exprs[args[0]].kind {
+            HirExprKind::Const(Value::Int(vpin)) => assert_eq!(*vpin, 0),
+            other => {
+                panic!("expected allocated VPIN, got {other:?} — nested device was never visited")
+            }
+        }
+    }
+
     #[test]
     fn allocate_insufficient_pins() {
         let config = HardwareConfig {
             board: vec![BoardType {
                 name: "DigitalInBoard".into(),
                 description: None,
-                address_range: AddressRange { start: 0x20, end: 0x20 },
+                address_range: AddressRange {
+                    start: 0x20,
+                    end: 0x20,
+                },
                 pins: PinCapabilities {
                     kind: vec![PinKind::DigitalIn],
                     count: 8,
@@ -298,7 +468,10 @@ mod tests {
         };
 
         let mut store = DefStore::new();
-        let device_id = store.insert_device(make_device_def(DeviceKind::PinTurnout, Some(PinKind::DigitalOut)));
+        let device_id = store.insert_device(make_device_def(
+            DeviceKind::PinTurnout,
+            Some(PinKind::DigitalOut),
+        ));
         let (mut program, _) = make_hir_program(device_id, store);
 
         let result = apply(&mut program, &config);
@@ -306,4 +479,3 @@ mod tests {
         assert!(result.pins.is_empty(), "Expected no pin allocations");
     }
 }
-

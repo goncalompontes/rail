@@ -40,6 +40,11 @@ impl<K, V> IdMap<K, V> {
         self.slots[idx] = Some(value);
     }
 
+    /// Removes and returns the value at `id`, if present.
+    pub fn remove(&mut self, id: Id<K>) -> Option<V> {
+        self.slots.get_mut(id.index())?.take()
+    }
+
     pub fn iter(&self) -> impl Iterator<Item = &V> {
         self.slots.iter().filter_map(|s| s.as_ref())
     }

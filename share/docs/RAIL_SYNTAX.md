@@ -133,6 +133,18 @@ Imports are resolved in two phases:
 Only `pub` procs, all composites (always public), and all let bindings are
 exported from a module. Items without `pub` are private.
 
+Imports are **not transitive**: importing a file exposes only that file's
+own items, never anything the file itself imported. If `b.rail` does
+`import c`, a third file importing `b` cannot reach `c` through it (no
+`b::c::baz()`, even though `b` itself can call `c::baz()` directly) —
+every consumer must import `c` directly to use it. Qualified access into a
+**folder** import is the one exception and behaves differently by design:
+`import sub` where `sub/` is a directory of `.rail` files lets a qualified
+path descend through the folder's real subfiles/subfolders to arbitrary
+depth (`sub::helper::bar()`, `sub::helper::deeper::bar()`, ...) — that's
+navigating a filesystem structure, not re-exporting another module's
+imports, so it isn't affected by the no-transitivity rule above.
+
 ### 4.2 Binding Declarations
 
 ```

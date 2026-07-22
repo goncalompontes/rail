@@ -3,7 +3,7 @@ use std::fmt;
 
 use chumsky::{
     input::{Input, Stream, ValueInput},
-    span::{Span as _, SimpleSpan},
+    span::{SimpleSpan, Span as _},
 };
 use lasso::Spur;
 use logos::Logos;
@@ -67,8 +67,6 @@ pub enum Token<'src> {
     Send,
     #[token("state")]
     State,
-    #[token("intrinsic")]
-    Intrinsic,
     #[token("launch")]
     Launch,
     #[token("true")]
@@ -232,9 +230,9 @@ pub fn token_stream(
 /// tagged with the originating file's interned `rel_path`. Same shape as
 /// [`lex`], for the real compile pipeline instead of tests.
 pub fn lex_with_file(source: &str, file: Spur) -> impl Iterator<Item = (Token<'_>, Span)> + '_ {
-    Token::lexer(source).spanned().map(move |(result, span)| {
-        (result.unwrap_or(Token::Error), Span::new(file, span))
-    })
+    Token::lexer(source)
+        .spanned()
+        .map(move |(result, span)| (result.unwrap_or(Token::Error), Span::new(file, span)))
 }
 
 /// [`token_stream`], but every span carries `file` (the originating file's
@@ -280,7 +278,6 @@ impl fmt::Display for Token<'_> {
             Token::Route => write!(f, "'route'"),
             Token::Send => write!(f, "'send'"),
             Token::State => write!(f, "'state'"),
-            Token::Intrinsic => write!(f, "'intrinsic'"),
             Token::Launch => write!(f, "'launch'"),
             Token::True => write!(f, "'true'"),
             Token::Pound => write!(f, "'#'"),
@@ -326,7 +323,7 @@ mod tests {
     #[test]
     fn test_keywords() {
         let tokens = collect(
-            "actor automation composite const do else false for fork if impl import intrinsic launch layout let new on or and proc pub route send start startup state true",
+            "actor automation composite const do else false for fork if impl import launch layout let new on or and proc pub route send start startup state true",
         );
         assert_eq!(
             tokens,
@@ -343,7 +340,6 @@ mod tests {
                 Token::If,
                 Token::Impl,
                 Token::Import,
-                Token::Intrinsic,
                 Token::Launch,
                 Token::Layout,
                 Token::Let,
@@ -516,7 +512,6 @@ mod tests {
         assert_eq!(Token::Pound.to_string(), "'#'");
         assert_eq!(Token::LeftBracket.to_string(), "'['");
         assert_eq!(Token::RightBracket.to_string(), "']'");
-        assert_eq!(Token::Intrinsic.to_string(), "'intrinsic'");
     }
 
     #[test]
@@ -540,8 +535,14 @@ mod tests {
         // LexErrorKind::InvalidCharacter should display as something meaningful
         let kind = LexErrorKind::InvalidCharacter;
         let display = format!("{kind}");
-        assert!(!display.is_empty(), "Display should produce a non-empty string");
-        assert_ne!(display, "InvalidCharacter", "Display should be human-readable, not just the variant name");
+        assert!(
+            !display.is_empty(),
+            "Display should produce a non-empty string"
+        );
+        assert_ne!(
+            display, "InvalidCharacter",
+            "Display should be human-readable, not just the variant name"
+        );
     }
 
     #[test]
@@ -576,7 +577,10 @@ mod tests {
                 assert_eq!(tokens[0], (Token::Int(42), (0..2).into()));
             }
             Err(errors) => {
-                panic!("Expected Ok for valid input '42', got Err with {} errors", errors.len());
+                panic!(
+                    "Expected Ok for valid input '42', got Err with {} errors",
+                    errors.len()
+                );
             }
         }
     }

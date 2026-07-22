@@ -3,12 +3,12 @@ use std::collections::HashMap;
 
 use lasso::Spur;
 
-use crate::parser::ast::{self, PathIdent};
-use crate::shared::interner;
-use crate::semantic::check::module_tree::{ModuleId, ModuleKind};
 use crate::core::id::Id;
 use crate::core::id_vec::IdVec;
+use crate::parser::ast::{self, PathIdent};
+use crate::semantic::check::module_tree::{ModuleId, ModuleKind};
 use crate::semantic::ir::ty::{ProcDef, Ty};
+use crate::shared::interner;
 
 #[derive(Debug)]
 pub struct Namespace<'prog> {
@@ -230,10 +230,17 @@ fn resolve_through_module<'prog>(
                 // from an external qualified access any other way.
                 let name = remaining.segments[0].name;
                 imported.namespace.lookup_proc(name).copied().filter(|_| {
-                    imported.namespace.lookup_proc_visibility(name) != Some(ast::Visibility::Private)
+                    imported.namespace.lookup_proc_visibility(name)
+                        != Some(ast::Visibility::Private)
                 })
             } else {
-                imported.namespace.resolve_proc(remaining, modules, root_id)
+                // Imports are never transitive: a qualified path may not
+                // continue past a `File` import into *that file's own*
+                // imports (§2.6) — only the file's own items are exposed.
+                // `Folder` nesting below is unrelated and unaffected: it
+                // consumes path segments to reach real files/subfolders,
+                // it never re-exports another module's imports.
+                None
             }
         }
         ModuleKind::Folder(folder) => {
@@ -354,6 +361,33 @@ mod tests {
         );
     }
 
+    /// §2.6 regression: qualified-path resolution must never be
+    /// transitive. A imports B, B imports C — a path from A qualified
+    /// through B must not continue into C's contents, even though B
+    /// itself can see `c::baz()` directly.
+    #[test]
+    fn qualified_path_through_file_import_is_not_transitive() {
+        let dir = TestDir::new();
+        dir.write_file("c.rail", "pub proc baz() {}\n");
+        dir.write_file("b.rail", "import c\npub proc bar() { c::baz(); }\n");
+        dir.write_file("test.rail", "import b\n\nproc f() {\n    b::c::baz();\n}\n");
+
+        let arena = Bump::new();
+        let diags = match Env::build(dir.path(), &arena) {
+            Ok(_) => panic!(
+                "b::c::baz() should NOT resolve — imports are not transitive, \
+                 `b` importing `c` must not re-export `c` to `b`'s own importers"
+            ),
+            Err(diags) => diags,
+        };
+        assert!(
+            diags
+                .iter()
+                .any(|d| d.message.contains('b') || d.message.contains("baz")),
+            "expected an unresolved-name diagnostic, got: {diags:#?}"
+        );
+    }
+
     /// §2.5 regression: a `Private` proc must be unreachable through a
     /// wildcard import.
     #[test]
@@ -389,7 +423,9 @@ mod tests {
 
         let arena = Bump::new();
         let diags = match Env::build(dir.path(), &arena) {
-            Ok(_) => panic!("private proc `helper::secret` should not be callable via a qualified path"),
+            Ok(_) => {
+                panic!("private proc `helper::secret` should not be callable via a qualified path")
+            }
             Err(diags) => diags,
         };
         // resolve.rs's fallback diagnostic names the path's first segment
@@ -406,7 +442,10 @@ mod tests {
     #[test]
     fn selected_type_import_does_not_leak_other_types() {
         let dir = TestDir::new();
-        dir.write_file("helper.rail", "pub composite OnlyThis {}\npub composite NotSelected {}\n");
+        dir.write_file(
+            "helper.rail",
+            "pub composite OnlyThis {}\npub composite NotSelected {}\n",
+        );
         dir.write_file(
             "test.rail",
             "import helper::{OnlyThis}\n\nproc f(x: NotSelected) {}\n",

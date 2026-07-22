@@ -295,6 +295,14 @@ Because ribs are checked strictly before the namespace, **a local `let`
 binding shadows a same-named proc**, including an imported one, silently — no
 shadowing warning is produced anywhere in the pipeline.
 
+`let`-vs-`let` shadowing (re-declaring the same name, either in the same
+scope or in a nested scope) is **permitted by design** — `RibStack::insert`
+is a plain `HashMap::insert`, so the newer binding simply wins, matching
+Rust's own shadowing behavior. There is no shadowing-prevention diagnostic
+to add here; a previous dead guard against it lived in
+`semantic/env/builtins.rs` (removed — it could never fire, since builtin
+registration runs before any user declaration exists to shadow).
+
 ### 3.4 Import semantics gap
 
 `Namespace::lookup_type_path` (namespace.rs) resolves types through *any*

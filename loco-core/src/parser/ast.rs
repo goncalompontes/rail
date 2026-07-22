@@ -23,8 +23,8 @@ use lasso::Spur;
 
 use crate::shared::span::Span as SimpleSpan;
 
-use crate::shared::interner;
 use crate::parser::NodeId;
+use crate::shared::interner;
 
 /// a named identifier: the interned name + source location + node id.
 ///
@@ -273,8 +273,10 @@ impl<'bump, S: Copy> ExprKind<'bump, S> {
 /// a qualified path: `foo::bar::Baz`.
 ///
 /// used in import declarations and in expression position when the user
-/// writes a multi-segment path. the `id` field is the `NodeId` of the
-/// *first* segment, which is what name resolution records against.
+/// writes a multi-segment path. the `id` field is this `PathIdent`'s own
+/// `NodeId`, allocated separately from the enclosing `Expr`'s — name
+/// resolution keys off the *enclosing* `Expr`'s id (see `resolve_path` in
+/// `semantic/check/resolve.rs`), not this one.
 #[derive(Debug, Clone)]
 pub struct PathIdent<'bump, S = SimpleSpan> {
     pub segments: &'bump [Ident<S>],
@@ -369,17 +371,11 @@ pub enum Stmt<'bump, S = SimpleSpan> {
     },
     /// a `launch call_expr` statement — spawns a proc as a concurrent task.
     /// `call_expr` must be a Call or MethodCall expression.
-    Launch {
-        call: Expr<'bump, S>,
-        span: S,
-    },
+    Launch { call: Expr<'bump, S>, span: S },
     /// a `fork call_expr` statement — spawns a proc/route/automation
     /// as a concurrent task sharing the current loco.
     /// `call_expr` must be a Call or MethodCall expression.
-    Fork {
-        call: Expr<'bump, S>,
-        span: S,
-    },
+    Fork { call: Expr<'bump, S>, span: S },
     /// a `send loco_expr call_expr` statement — spawns a proc/route/automation
     /// as a concurrent task with a specific loco.
     /// `call_expr` must be a Call or MethodCall expression.
@@ -471,7 +467,6 @@ pub struct ProcDef<'bump, S = SimpleSpan> {
     pub name: Ident<S>,
     pub params: &'bump [Param<'bump, S>],
     pub ret_ty: Option<Type<'bump, S>>,
-    pub intrinsic: Option<Spur>,
     pub body: &'bump Block<'bump, S>,
     pub span: S,
     pub id: NodeId,
@@ -486,7 +481,6 @@ impl<'bump, S> ProcDef<'bump, S> {
         name: Ident<S>,
         params: &'bump [Param<'bump, S>],
         ret_ty: Option<Type<'bump, S>>,
-        intrinsic: Option<Spur>,
         body: &'bump Block<'bump, S>,
         span: S,
         id: NodeId,
@@ -496,7 +490,6 @@ impl<'bump, S> ProcDef<'bump, S> {
             name,
             params,
             ret_ty,
-            intrinsic,
             body,
             span,
             id,

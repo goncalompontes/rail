@@ -8,6 +8,141 @@
 # Format version: 1
 
 changes:
+  - id: "change-2026-0722-007"
+    date: "2026-07-22"
+    summary: "Fix real bugs (dead #[intrinsic] attribute, DCE liveness direction + IntrinsicCall recursion + a specialize.rs non-convergence bug this surfaced, allocate.rs's missing Block recursion) and anti-patterns (wrong PathIdent.id doc, transitive qualified imports, dead shadowing-guard branch, magic optimizer iteration cap, four duplicate block/stmt walkers) from COMPILER_REVIEW.md"
+    author: "agent"
+
+    affected_files:
+      - path: "loco-core/src/parser/lexer.rs"
+        relationship: "direct"
+      - path: "loco-core/src/parser/combinator/proc.rs"
+        relationship: "direct"
+      - path: "loco-core/src/parser/ast.rs"
+        relationship: "direct"
+      - path: "loco-core/src/parser/pretty/mod.rs"
+        relationship: "supporting"
+      - path: "loco-core/src/stdlib/prelude.rail"
+        relationship: "direct"
+      - path: "loco-core/src/semantic/check/namespace.rs"
+        relationship: "direct"
+      - path: "loco-core/src/semantic/env/builtins.rs"
+        relationship: "direct"
+      - path: "loco-core/src/optimizer/passes/dce.rs"
+        relationship: "direct"
+      - path: "loco-core/src/optimizer/passes/specialize.rs"
+        relationship: "direct"
+      - path: "loco-core/src/optimizer/passes/allocate.rs"
+        relationship: "direct"
+      - path: "loco-core/src/optimizer/passes/const_fold.rs"
+        relationship: "direct"
+      - path: "loco-core/src/optimizer/passes/walk.rs"
+        relationship: "direct"
+      - path: "loco-core/src/optimizer/passes/mod.rs"
+        relationship: "direct"
+      - path: "loco-core/src/optimizer/driver.rs"
+        relationship: "direct"
+      - path: "loco-core/src/core/id_map.rs"
+        relationship: "direct"
+      - path: "loco-core/src/compile.rs"
+        relationship: "verification"
+
+    concepts_affected:
+      - "intrinsic attribute syntax removal (dead #[intrinsic(Name)] grammar)"
+      - "qualified-path import resolution (non-transitivity)"
+      - "let/builtin shadowing policy"
+      - "dead code elimination (liveness direction, IntrinsicCall operand recursion, proc-level DCE)"
+      - "monomorphization convergence (zero-arg call re-specialization)"
+      - "HW allocation Block recursion"
+      - "optimizer fixed-point loop (unbounded, no magic cap)"
+      - "shared block/statement traversal (walk_block/walk_block_mut)"
+
+    implementation_areas:
+      - "parser/lexer"
+      - "parser/combinator/proc"
+      - "parser/ast"
+      - "semantic/check/namespace"
+      - "semantic/env/builtins"
+      - "optimizer/passes/dce"
+      - "optimizer/passes/specialize"
+      - "optimizer/passes/allocate"
+      - "optimizer/passes/const_fold"
+      - "optimizer/passes/walk (new)"
+      - "optimizer/driver"
+      - "core/id_map"
+
+    tests:
+      - path: "loco-core/src/optimizer/passes/dce.rs"
+        kind: "inline"
+        count: 4
+      - path: "loco-core/src/optimizer/passes/allocate.rs"
+        kind: "inline"
+        count: 1
+      - path: "loco-core/src/semantic/check/namespace.rs"
+        kind: "inline"
+        count: 1
+      - path: "loco-core/src/compile.rs"
+        kind: "inline"
+        count: 1
+
+    behavior_changes:
+      - "the `#[intrinsic(Name)]` attribute syntax no longer parses at all (lexer token, grammar, and ProcDef field removed) — it was already fully unused by every later compiler stage"
+      - "a qualified path can no longer continue through a File import into that file's own imports (`b::c::baz()` where `b` imports `c` now fails to resolve, matching single-segment wildcard/selected resolution's already-correct non-transitive behavior); Folder-import nesting to arbitrary depth is unaffected"
+      - "DCE no longer deletes a still-live `let` binding used only by a later statement, or one used only as an IntrinsicCall operand — both were silently deleted before, leaving dangling references that failed to lower"
+      - "specialize.rs no longer creates an unbounded chain of redundant re-specializations of an already-specialized zero-arg call site — previously masked by the optimizer's 20-iteration cap, this would have become a genuine infinite loop once that cap was removed"
+      - "the optimizer's fixed-point loop has no iteration cap anymore — it now runs to true convergence instead of silently stopping after 20 rounds with potentially unfinished optimization"
+      - "a `let`-bound value derived from a proc parameter (not a literal or device binding) and used only as an intrinsic-call argument can now compile end-to-end, via specialization substituting the literal call argument plus new proc-level dead-code removal cleaning up the orphaned generic proc body that specialization leaves behind"
+      - "allocate.rs's walk_init_body now recurses into a nested Block inside an InitBody tree (previously silently skipped, though unreachable under the current grammar)"
+
+    potentially_affected_sections:
+      - id: "report.ch04.optimization"
+        reason: "DCE liveness direction, IntrinsicCall recursion, proc-level dead-code removal, and the optimizer's now-uncapped fixed-point loop are all algorithmic changes to the optimizer chapter's described behavior"
+        confidence: "definite"
+      - id: "report.ch03.rail-language"
+        reason: "import non-transitivity is now an enforced, documented language rule (RAIL_SYNTAX.md §4.1) rather than an inconsistent accident"
+        confidence: "definite"
+
+    report_review_status:
+      - section_id: "report.ch04.optimization"
+        reviewed: false
+        reviewed_date: null
+        reviewer: null
+      - section_id: "report.ch03.rail-language"
+        reviewed: false
+        reviewed_date: null
+        reviewer: null
+
+    notes: |
+      Batch of fixes requested as: "plan out the fixes for all the real
+      bugs" (§1.9, §4.1, §4.4) plus a specific subset of anti-patterns
+      (§1.5, §2.6/§2.9, §2.8, §4.7, §4.8) from COMPILER_REVIEW.md, with
+      per-item guidance from the user. Gaps (§1.10, §2.7, §2.12,
+      §6.10-12, the EventTrigger P2 gap) and anti-pattern §1.6 were
+      explicitly deferred to a future round.
+
+      Notable finding along the way: §4.1's "let-bound intrinsic arg"
+      gap was originally expected to need real inlining (optimizer/passes/inline.rs
+      is a dead stub) to close. It didn't — fixing DCE's two bugs plus a
+      genuine non-convergence bug in specialize.rs (zero-arg calls being
+      endlessly re-specialized, previously invisible behind the 20-iteration
+      cap) plus adding proc-level dead-code removal (new IdMap::remove) was
+      sufficient. Real inlining remains unimplemented; the user's
+      instruction was to attempt it "only if necessary," and it wasn't.
+
+      §4.4 was fixed as a targeted one-caller fix (allocate.rs's
+      walk_init_body), not a change to the shared for_children_mut
+      visitor — per explicit user instruction, since most for_children_mut
+      callers need custom nested-block handling that implicit recursion
+      would break.
+
+      §2.8's shadowing-policy question (should `let` shadowing be
+      disallowed?) was investigated and decided in favor of keeping it
+      permitted by design (matches Rust's own behavior; disallowing it
+      would need new diagnostic infrastructure disproportionate to this
+      cleanup) — documented in RAIL_LANGUAGE.md §3.3 rather than changed
+      in code.
+    git_branch: "report-restructuring"
+
   - id: "change-2026-0722-006"
     date: "2026-07-22"
     summary: "Consolidate DeviceMethod/IntrinsicCall into one macro-generated source of truth; implement real event handlers (on <condition> { body }) for the 6 condition-returning device methods"

@@ -13,6 +13,8 @@ use crate::{
     semantic::ir::value::{InitBody, Value},
 };
 
+use super::walk::{WalkItem, walk_block, walk_block_mut};
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct MonoKey(Id<ProcDef>, Arc<[Value]>);
 
@@ -143,31 +145,20 @@ fn block_compute_keys(
     ctx: &mut MonoCtx,
     keys: &mut Vec<MonoKey>,
 ) {
-    block.stmts.iter().for_each(|stmt| {
-        stmt_compute_keys(&block.exprs, stmt, init_bodies, ctx, keys);
+    walk_block(block, &mut |exprs, item| match item {
+        WalkItem::Stmt(stmt) => match stmt {
+            HirStmt::Expr(id)
+            | HirStmt::Binding { value: id, .. }
+            | HirStmt::Launch { call: id }
+            | HirStmt::Fork { call: id } => expr_compute_keys(exprs, *id, init_bodies, ctx, keys),
+            HirStmt::Send { loco, call } => {
+                expr_compute_keys(exprs, *loco, init_bodies, ctx, keys);
+                expr_compute_keys(exprs, *call, init_bodies, ctx, keys);
+            }
+            HirStmt::Block(_) => unreachable!("walk_block recurses into Block itself"),
+        },
+        WalkItem::Terminator(id) => expr_compute_keys(exprs, id, init_bodies, ctx, keys),
     });
-}
-
-fn stmt_compute_keys(
-    exprs: &IdVec<HirExpr>,
-    stmt: &HirStmt,
-    init_bodies: &IdMap<BindDef, InitBody>,
-    ctx: &mut MonoCtx,
-    keys: &mut Vec<MonoKey>,
-) {
-    match stmt {
-        HirStmt::Block(block) => block_compute_keys(block, init_bodies, ctx, keys),
-        HirStmt::Expr(id)
-        | HirStmt::Binding { value: id, .. }
-        | HirStmt::Launch { call: id }
-        | HirStmt::Fork { call: id } => {
-            expr_compute_keys(exprs, *id, init_bodies, ctx, keys);
-        }
-        HirStmt::Send { loco, call } => {
-            expr_compute_keys(exprs, *loco, init_bodies, ctx, keys);
-            expr_compute_keys(exprs, *call, init_bodies, ctx, keys);
-        }
-    }
 }
 
 /// Resolve a call argument expr to a compile-time-known `Value` usable as a
@@ -201,9 +192,21 @@ fn expr_compute_keys(
     ctx: &mut MonoCtx,
     keys: &mut Vec<MonoKey>,
 ) {
-    exprs.for_children(id, |exprs, id| expr_compute_keys(exprs, id, init_bodies, ctx, keys));
+    exprs.for_children(id, |exprs, id| {
+        expr_compute_keys(exprs, id, init_bodies, ctx, keys)
+    });
 
     if let HirExprKind::Call { callee, args } = &exprs.get(&id).kind {
+        // A zero-arg call has nothing to specialize on — and critically,
+        // a call's args are cleared to `[]` once it's rewritten to target
+        // an already-specialized proc (see `expr_subst_calls`). Without
+        // this guard, that rewritten zero-arg call would itself look like
+        // a trivially-resolvable specialization target on the *next* pass,
+        // producing a fresh specialized proc every iteration forever —
+        // never converging.
+        if args.is_empty() {
+            return;
+        }
         let callee = *callee;
         let args = args
             .iter()
@@ -229,26 +232,20 @@ fn specialize_proc(proc: &mut HirProc, _ctx: &mut MonoCtx, args: &[Value]) {
 }
 
 fn block_subst_binds(block: &mut HirBlock, env: &mut BindMap) {
-    block
-        .stmts
-        .iter_mut()
-        .for_each(|stmt| stmt_subst_binds(&mut block.exprs, stmt, env));
-}
-
-fn stmt_subst_binds(exprs: &mut IdVec<HirExpr>, stmt: &mut HirStmt, env: &mut BindMap) {
-    match stmt {
-        HirStmt::Expr(id)
-        | HirStmt::Binding { value: id, .. }
-        | HirStmt::Launch { call: id }
-        | HirStmt::Fork { call: id } => {
-            expr_subst_binds(exprs, *id, env);
-        }
-        HirStmt::Block(hir_block) => block_subst_binds(hir_block, env),
-        HirStmt::Send { loco, call } => {
-            expr_subst_binds(exprs, *loco, env);
-            expr_subst_binds(exprs, *call, env);
-        }
-    }
+    walk_block_mut(block, &mut |exprs, item| match item {
+        WalkItem::Stmt(stmt) => match stmt {
+            HirStmt::Expr(id)
+            | HirStmt::Binding { value: id, .. }
+            | HirStmt::Launch { call: id }
+            | HirStmt::Fork { call: id } => expr_subst_binds(exprs, *id, env),
+            HirStmt::Send { loco, call } => {
+                expr_subst_binds(exprs, *loco, env);
+                expr_subst_binds(exprs, *call, env);
+            }
+            HirStmt::Block(_) => unreachable!("walk_block_mut recurses into Block itself"),
+        },
+        WalkItem::Terminator(id) => expr_subst_binds(exprs, id, env),
+    });
 }
 
 fn expr_subst_binds(exprs: &mut IdVec<HirExpr>, id: Id<HirExpr>, env: &mut BindMap) {
@@ -272,30 +269,22 @@ fn block_subst_calls(
     substs: &Substs,
     changed: &mut bool,
 ) {
-    block
-        .stmts
-        .iter_mut()
-        .for_each(|stmt| stmt_subst_calls(&mut block.exprs, stmt, init_bodies, substs, changed));
-}
-
-fn stmt_subst_calls(
-    exprs: &mut IdVec<HirExpr>,
-    stmt: &mut HirStmt,
-    init_bodies: &IdMap<BindDef, InitBody>,
-    substs: &Substs,
-    changed: &mut bool,
-) {
-    match stmt {
-        HirStmt::Expr(id)
-        | HirStmt::Binding { value: id, .. }
-        | HirStmt::Launch { call: id }
-        | HirStmt::Fork { call: id } => expr_subst_calls(exprs, *id, init_bodies, substs, changed),
-        HirStmt::Block(block) => block_subst_calls(block, init_bodies, substs, changed),
-        HirStmt::Send { loco, call } => {
-            expr_subst_calls(exprs, *loco, init_bodies, substs, changed);
-            expr_subst_calls(exprs, *call, init_bodies, substs, changed);
-        }
-    }
+    walk_block_mut(block, &mut |exprs, item| match item {
+        WalkItem::Stmt(stmt) => match stmt {
+            HirStmt::Expr(id)
+            | HirStmt::Binding { value: id, .. }
+            | HirStmt::Launch { call: id }
+            | HirStmt::Fork { call: id } => {
+                expr_subst_calls(exprs, *id, init_bodies, substs, changed)
+            }
+            HirStmt::Send { loco, call } => {
+                expr_subst_calls(exprs, *loco, init_bodies, substs, changed);
+                expr_subst_calls(exprs, *call, init_bodies, substs, changed);
+            }
+            HirStmt::Block(_) => unreachable!("walk_block_mut recurses into Block itself"),
+        },
+        WalkItem::Terminator(id) => expr_subst_calls(exprs, id, init_bodies, substs, changed),
+    });
 }
 
 fn expr_subst_calls(
@@ -305,14 +294,18 @@ fn expr_subst_calls(
     substs: &Substs,
     changed: &mut bool,
 ) {
-    exprs.for_children_mut(id, |exprs, id| expr_subst_calls(exprs, id, init_bodies, substs, changed));
+    exprs.for_children_mut(id, |exprs, id| {
+        expr_subst_calls(exprs, id, init_bodies, substs, changed)
+    });
 
     let expr = exprs.get_mut(&id);
     match &mut expr.kind {
         HirExprKind::Call { callee, args } => {
             let args = args.clone();
             let callee = *callee;
-            if let Some(specialized) = find_specialization(exprs, init_bodies, substs, callee, &args) {
+            if let Some(specialized) =
+                find_specialization(exprs, init_bodies, substs, callee, &args)
+            {
                 exprs.get_mut(&id).kind = HirExprKind::Call {
                     callee: specialized,
                     args: Arc::new([]),
@@ -414,7 +407,9 @@ mod tests {
         let callee_id = store.insert_proc(ProcDef {
             kind: ProcKind::Proc,
             name: interner::intern("set_stop"),
-            params: vec![Param(interner::intern("l"), Ty::Device(device_id))].into_iter().collect(),
+            params: vec![Param(interner::intern("l"), Ty::Device(device_id))]
+                .into_iter()
+                .collect(),
             param_ids: vec![param_bind].into_iter().collect(),
             ret: Some(Ty::Unit),
         });
@@ -431,22 +426,34 @@ mod tests {
         // proc main() { set_stop(a); set_stop(b); }
         let mut main_exprs = IdVec::new();
         let a_ref = main_exprs.insert(HirExpr {
-            kind: HirExprKind::BindRef { name: interner::intern("a"), id: bind_a },
+            kind: HirExprKind::BindRef {
+                name: interner::intern("a"),
+                id: bind_a,
+            },
             ty: Ty::Device(device_id),
             span: crate::shared::span::dummy_span(0..0),
         });
         let b_ref = main_exprs.insert(HirExpr {
-            kind: HirExprKind::BindRef { name: interner::intern("b"), id: bind_b },
+            kind: HirExprKind::BindRef {
+                name: interner::intern("b"),
+                id: bind_b,
+            },
             ty: Ty::Device(device_id),
             span: crate::shared::span::dummy_span(0..0),
         });
         let call_a = main_exprs.insert(HirExpr {
-            kind: HirExprKind::Call { callee: callee_id, args: Arc::new([a_ref]) },
+            kind: HirExprKind::Call {
+                callee: callee_id,
+                args: Arc::new([a_ref]),
+            },
             ty: Ty::Unit,
             span: crate::shared::span::dummy_span(0..0),
         });
         let call_b = main_exprs.insert(HirExpr {
-            kind: HirExprKind::Call { callee: callee_id, args: Arc::new([b_ref]) },
+            kind: HirExprKind::Call {
+                callee: callee_id,
+                args: Arc::new([b_ref]),
+            },
             ty: Ty::Unit,
             span: crate::shared::span::dummy_span(0..0),
         });
@@ -473,7 +480,13 @@ mod tests {
             },
         );
 
-        let mut program = HirProgram { store, proc_bodies, startup_proc: None, init_bodies, event_handlers: Vec::new() };
+        let mut program = HirProgram {
+            store,
+            proc_bodies,
+            startup_proc: None,
+            init_bodies,
+            event_handlers: Vec::new(),
+        };
         let mut ctx = MonoCtx::new();
         let changed = apply(&mut program, &mut ctx);
         assert!(changed, "expected specialize to rewrite device-arg calls");
@@ -497,7 +510,10 @@ mod tests {
             specialized_ids[0], specialized_ids[1],
             "the two device args must specialize to two different procs"
         );
-        assert_ne!(specialized_ids[0], callee_id, "call should be rewritten away from the generic proc");
+        assert_ne!(
+            specialized_ids[0], callee_id,
+            "call should be rewritten away from the generic proc"
+        );
 
         // Each specialized proc's LocoStop device arg must resolve to its
         // own device's address (3 or 4), not fall back to a bogus default.
@@ -511,7 +527,10 @@ mod tests {
                                 Value::Int(n) => n,
                                 ref other => panic!("expected Int field, got {:?}", other),
                             },
-                            other => panic!("expected device to resolve to Const(Device), got {:?}", other),
+                            other => panic!(
+                                "expected device to resolve to Const(Device), got {:?}",
+                                other
+                            ),
                         }
                     }
                     other => panic!("expected LocoStop, got {:?}", other),
