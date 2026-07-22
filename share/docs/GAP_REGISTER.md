@@ -24,49 +24,35 @@
 | `for_children` Block | Done — fixed cross-pool ID aliasing (specialize overflow) |
 | Signal/Sensor ID semantics | Done — VPIN=ID for pin-based devices per EXRAIL spec |
 
+## ✅ Recently Closed (2026-07-22 session)
+
+| Gap | Resolution |
+|-----|-----------|
+| Loco device methods emit fabricated syntax | Fixed — `forward/reverse/function_on/function_off` now emit real explicit-cab opcodes `XFWD/XREV/XFON/XFOFF` (no shared-state side effect); `stop/set_speed` have no explicit-cab EXRAIL form at all (no XSTOP/XSPEED) and are now a compile error instead of silently racy code (COMPILER_REVIEW.md §5.1) |
+| Device-typed call args never specialized | Fixed — `specialize.rs` now keys/substitutes device `BindRef` args (not just literal `Const`), so `launch`/`fork`/`send`/any proc with a device parameter resolves the caller's actual device instead of silently defaulting to id 1 (COMPILER_REVIEW.md §4.2) |
+| `AT(vpin)` — blocking sensor wait | Already implemented via `sensor.wait()`; added `sensor.at()` as a same-opcode alias (both lower to `WaitCommand::At`) — `AT(vpin)` is a complete standalone statement per SPEC.md §7.5, no automatic trailing STOP |
+| `AFTER(vpin, ms)` — non-blocking sensor with debounce | Done — `sensor.after(ms)` → `WaitCommand::After{vpin, debounce_ms}` |
+| `launch`/`fork` → `START`/`START_SHARED` lowering | Done — no longer falls through to synchronous `CALL` |
+| `send` → `SENDLOCO` lowering | Done — explicit address and device-binding forms both resolve; `START_SEND` dropped as out of scope (no distinct Rail syntax triggers it) |
+
 ---
 
 ## 1. EXRAIL Flow Control (P0)
 
-### P0: `AT(vpin)` — blocking sensor wait
-- **What:** No way to wait for a sensor to activate. Required for ALL automation sequences.
-- **EXRAIL:** `AT(sensor_vpin) STOP` — blocks until sensor fires, then continues
-- **Rail:** Needs a new intrinsic or device method, e.g. `let s = new sensor {}; at(s)`
-- **Dependencies:** Sensor device type binding
-- **ETA:** ~3 hours
-
-### P0: `AFTER(vpin, ms)` — non-blocking sensor with debounce
-- **What:** No way to wait for sensor activation then deactivation with timeout.
-- **EXRAIL:** `AFTER(sensor_vpin, 500)` — passes sensor, release after 500ms
-- **Dependencies:** AT (above)
-- **ETA:** ~2 hours
-
-### P0: `FWD/REV/STOP/SPEED` on Loco device binding
-- **What:** Bare intrinsics `fwd(id)` work, but device method `loco.forward()` needs Loco type properly wired to emit correct EXRAIL.
-- **EXRAIL:** `LOCO(id).FWD(speed)`, `FWD(speed)` (implicit)
-- **Status:** Loco device type, methods, lowering all exist. Type checker wires through. Just needs E2E test verification with device binding.
-- **Dependencies:** Test only — code exists
-- **ETA:** ~1 hour
-
-### P0: launch/fork → START/START_SHARED lowering
-- **What:** `launch proc()` and `fork proc()` compile but emit synchronous `CALL` instead of concurrent `START`.
-- **EXRAIL:** `launch` → `START(seq_id)`, `fork` → `START_SHARED(seq_id)` (copies loco)
-- **Where:** `codegen/lower/expr.rs` lines 42-43
-- **Missing:** `START_SHARED` not in EXRAIL IR yet
-- **Dependencies:** None
-- **ETA:** ~4 hours
-
-### P0: send loco → SENDLOCO lowering
-- **What:** `send loco proc()` compiles but emits inline execution instead of multi-tasking.
-- **EXRAIL:** `send` + loco → `SENDLOCO(addr, seq_id)`, `send loco` → `START_SEND(seq_id)`
-- **Where:** `codegen/lower/expr.rs` lines 44-49
-- **Missing:** `SENDLOCO` and `START_SEND` not in EXRAIL IR
-- **Dependencies:** None
-- **ETA:** ~4 hours
+All P0 items above are closed as of the 2026-07-22 session. See
+`share/docs/COMPILER_REVIEW.md` for the broader compiler-review findings
+(§5.1, §4.2) that motivated the Loco-opcode and specialization fixes.
 
 ---
 
 ## 2. EXRAIL Block & State Management (P1)
+
+### P1: `loco.stop()` / `loco.set_speed()` on device-bound (explicit) locos
+- **What:** Unsupported by design (compile error) — EXRAIL has no explicit-cab form for stop/speed (no `XSTOP`/`XSPEED`), and the only fallback (`SETLOCO`+bare `STOP`/`SPEED`) would corrupt the task's ambient current-loco state, unsafely under concurrency (tasks execute one opcode per `loop()` call with a full round-robin switch in between — see `share/docs/exrail/RUNTIME.md` §1.5/§6.7).
+- **Rail:** `forward()`/`reverse()`/`function_on()`/`function_off()` work today via `XFWD`/`XREV`/`XFON`/`XFOFF`.
+- **Real fix:** needs an ambient-loco-context language feature (ownership of "the current loco for this task" tracked per sequence/route/automation, so `SETLOCO` is only ever emitted once per task and bare `STOP`/`SPEED` become safe) — see `share/docs/LOCO_CONTEXT.md`'s draft proposal.
+- **Dependencies:** LOCO_CONTEXT.md design adoption (actor/state/`loco` ambient-context syntax) — large, separate effort.
+- **ETA:** N/A — blocked on language design decision
 
 ### P1: `RESERVE(block_id)` / `FREE(block_id)` — block reservation
 - **What:** No mechanism to reserve virtual blocks for multi-train collision avoidance.
@@ -147,8 +133,8 @@
 
 | Priority | Count | Items |
 |----------|-------|-------|
-| P0 | 4 | AT, AFTER, Loco device binding, launch/fork lowering |
-| P1 | 4 | RESERVE/FREE, FOLLOW, AUTOSTART/SENDLOCO, ROUTE/AUTOMATION |
+| P0 | 0 | closed 2026-07-22 — see above |
+| P1 | 5 | loco.stop/set_speed on explicit locos, RESERVE/FREE, FOLLOW, AUTOSTART/SENDLOCO, ROUTE/AUTOMATION |
 | P2 | 4 | IF(vpin)/IFNOT, LATCH/UNLATCH, DELAYRANDOM, IFGTE/IFLT |
 | P3 | 2 | ALIAS, ROSTER labels |
-| **Total** | **14** | |
+| **Total** | **11** | |

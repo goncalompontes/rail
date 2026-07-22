@@ -200,7 +200,8 @@ impl IdVec<HirExpr> {
                     | IntrinsicCall::SensorIsActive { device }
                     | IntrinsicCall::TurnoutIsClosed { device }
                     | IntrinsicCall::TurnoutIsThrown { device }
-                    | IntrinsicCall::LocoStop { device } => {
+                    | IntrinsicCall::LocoStop { device }
+                    | IntrinsicCall::SensorAt { device } => {
                         visit(self, *device);
                     }
                     IntrinsicCall::LocoForward { device, speed }
@@ -213,6 +214,10 @@ impl IdVec<HirExpr> {
                     | IntrinsicCall::LocoFunctionOff { device, n } => {
                         visit(self, *device);
                         visit(self, *n);
+                    }
+                    IntrinsicCall::SensorAfter { device, ms } => {
+                        visit(self, *device);
+                        visit(self, *ms);
                     }
                 }
             }
@@ -303,7 +308,8 @@ impl IdVec<HirExpr> {
                     | IntrinsicCall::SensorIsActive { device }
                     | IntrinsicCall::TurnoutIsClosed { device }
                     | IntrinsicCall::TurnoutIsThrown { device }
-                    | IntrinsicCall::LocoStop { device } => {
+                    | IntrinsicCall::LocoStop { device }
+                    | IntrinsicCall::SensorAt { device } => {
                         vec![*device]
                     }
                     IntrinsicCall::LocoForward { device, speed }
@@ -314,6 +320,9 @@ impl IdVec<HirExpr> {
                     IntrinsicCall::LocoFunctionOn { device, n }
                     | IntrinsicCall::LocoFunctionOff { device, n } => {
                         vec![*device, *n]
+                    }
+                    IntrinsicCall::SensorAfter { device, ms } => {
+                        vec![*device, *ms]
                     }
                 };
                 for child_id in ids {

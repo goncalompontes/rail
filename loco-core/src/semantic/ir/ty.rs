@@ -159,6 +159,8 @@ pub enum DeviceMethod {
     // Sensor
     SensorWait,
     SensorIsActive,
+    SensorAt,
+    SensorAfter,
     // Turnout condition
     TurnoutIsClosed,
     TurnoutIsThrown,
@@ -187,6 +189,8 @@ impl DeviceMethod {
             "is_amber" => Some(Self::SignalIsAmber),
             "wait" => Some(Self::SensorWait),
             "is_active" => Some(Self::SensorIsActive),
+            "at" => Some(Self::SensorAt),
+            "after" => Some(Self::SensorAfter),
             "is_closed" => Some(Self::TurnoutIsClosed),
             "is_thrown" => Some(Self::TurnoutIsThrown),
             "forward" => Some(Self::LocoForward),

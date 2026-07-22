@@ -162,6 +162,13 @@ pub enum IntrinsicCall {
     SensorIsActive {
         device: Id<HirExpr>,
     },
+    SensorAt {
+        device: Id<HirExpr>,
+    },
+    SensorAfter {
+        device: Id<HirExpr>,
+        ms: Id<HirExpr>,
+    },
     TurnoutIsClosed {
         device: Id<HirExpr>,
     },
@@ -223,6 +230,15 @@ impl std::fmt::Debug for IntrinsicCall {
             Self::SensorIsActive { device } => f
                 .debug_struct("SensorIsActive")
                 .field("device", &device.index())
+                .finish(),
+            Self::SensorAt { device } => f
+                .debug_struct("SensorAt")
+                .field("device", &device.index())
+                .finish(),
+            Self::SensorAfter { device, ms } => f
+                .debug_struct("SensorAfter")
+                .field("device", &device.index())
+                .field("ms", &ms.index())
                 .finish(),
             Self::SignalIsRed { device } => f
                 .debug_struct("SignalIsRed")

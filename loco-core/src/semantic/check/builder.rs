@@ -330,6 +330,13 @@ impl<'a, 'prog> HirBuilder<'a, 'prog> {
                             DeviceMethod::SensorWait => IntrinsicCall::SensorWait {
                                 device: receiver_id,
                             },
+                            DeviceMethod::SensorAt => IntrinsicCall::SensorAt {
+                                device: receiver_id,
+                            },
+                            DeviceMethod::SensorAfter => IntrinsicCall::SensorAfter {
+                                device: receiver_id,
+                                ms: all_args[1],
+                            },
                             DeviceMethod::LocoForward => IntrinsicCall::LocoForward {
                                 device: receiver_id,
                                 speed: all_args[1],

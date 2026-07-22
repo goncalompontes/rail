@@ -56,6 +56,8 @@ const DEVICE_TYPES: &[(&str, DeviceKind, &[(&str, Ty)], &[(&str, &[(&str, Ty)])]
         &[
             ("wait", &[]),
             ("is_active", &[]),
+            ("at", &[]),
+            ("after", &[("ms", Ty::Int)]),
         ],
         &[Some(PinKind::DigitalIn)],
     ),
@@ -233,12 +235,14 @@ mod tests {
     }
 
     #[test]
-    fn sensor_has_two_methods() {
+    fn sensor_has_four_methods() {
         let entry = &DEVICE_TYPES[2];
         assert_eq!(entry.1, DeviceKind::Sensor);
-        assert_eq!(entry.3.len(), 2);
+        assert_eq!(entry.3.len(), 4);
         assert_eq!(entry.3[0].0, "wait");
         assert_eq!(entry.3[1].0, "is_active");
+        assert_eq!(entry.3[2].0, "at");
+        assert_eq!(entry.3[3].0, "after");
     }
 
     #[test]

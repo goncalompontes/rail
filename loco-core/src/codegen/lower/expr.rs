@@ -38,14 +38,55 @@ impl<'a> LowerCtx<'a> {
             HirStmt::Expr(expr_id) => self.lower_expr(exprs, *expr_id),
             HirStmt::Block(block) => self.lower_block(block).stmts,
             HirStmt::Binding { value, .. } => self.lower_expr(exprs, *value),
-            // F-35: Lower launch/fork/send as regular calls
-            HirStmt::Launch { call } => self.lower_expr(exprs, *call),
-            HirStmt::Fork { call } => self.lower_expr(exprs, *call),
-            HirStmt::Send { loco, call } => {
-                let mut stmts = Vec::new();
-                stmts.extend(self.lower_expr(exprs, *loco));
-                stmts.extend(self.lower_expr(exprs, *call));
-                stmts
+            HirStmt::Launch { call } => match self.proc_seq_id_of_call(exprs, *call) {
+                Some(sequence_id) => {
+                    vec![ExrailStmt::ControlFlow(ControlFlowCommand::Start { sequence_id })]
+                }
+                None => vec![],
+            },
+            HirStmt::Fork { call } => match self.proc_seq_id_of_call(exprs, *call) {
+                Some(sequence_id) => {
+                    vec![ExrailStmt::ControlFlow(ControlFlowCommand::StartShared { sequence_id })]
+                }
+                None => vec![],
+            },
+            HirStmt::Send { loco, call } => match self.proc_seq_id_of_call(exprs, *call) {
+                Some(sequence_id) => {
+                    let loco_id = self.read_loco_id(exprs, *loco);
+                    vec![ExrailStmt::ControlFlow(ControlFlowCommand::SendLoco {
+                        loco_id,
+                        sequence_id,
+                    })]
+                }
+                None => vec![],
+            },
+        }
+    }
+
+    /// Resolve a `launch`/`fork`/`send` target's proc call down to its
+    /// EXRAIL sequence id, pushing an error if `call` isn't a bare proc
+    /// call or the callee has no known sequence.
+    fn proc_seq_id_of_call(
+        &mut self,
+        exprs: &IdVec<HirExpr>,
+        call: Id<HirExpr>,
+    ) -> Option<SequenceId> {
+        let expr = &exprs[call];
+        let HirExprKind::Call { callee, .. } = &expr.kind else {
+            self.errors.push(LowerError::new(
+                LowerErrorKind::UnlowerableExpression,
+                expr.span,
+            ));
+            return None;
+        };
+        match self.proc_seq_map.get(callee) {
+            Some(seq_id) => Some(*seq_id),
+            None => {
+                self.errors.push(LowerError::new(
+                    LowerErrorKind::UnresolvedDevice,
+                    expr.span,
+                ));
+                None
             }
         }
     }
@@ -58,9 +99,7 @@ impl<'a> LowerCtx<'a> {
     ) -> Vec<ExrailStmt> {
         let expr = &exprs[id];
         match &expr.kind {
-            HirExprKind::IntrinsicCall(ic) => {
-                vec![self.lower_intrinsic_call(exprs, ic)]
-            }
+            HirExprKind::IntrinsicCall(ic) => self.lower_intrinsic_call(exprs, ic),
             HirExprKind::Call { callee, args: _args } => {
                 if let Some(seq_id) = self.proc_seq_map.get(callee) {
                     vec![ExrailStmt::ControlFlow(ControlFlowCommand::Call {
@@ -178,138 +217,143 @@ impl<'a> LowerCtx<'a> {
 
     // ── Intrinsic calls ──────────────────────────────────────
 
-    /// Lower an IntrinsicCall to a single ExrailStmt.
+    /// Lower an IntrinsicCall to zero or more ExrailStmts.
     fn lower_intrinsic_call(
         &mut self,
         exprs: &IdVec<HirExpr>,
         ic: &IntrinsicCall,
-    ) -> ExrailStmt {
+    ) -> Vec<ExrailStmt> {
         match ic {
             IntrinsicCall::TurnoutThrow { device } => {
                 let turnout_id = self.read_turnout_id(exprs, *device);
-                ExrailStmt::Turnout(TurnoutCommand::Throw { turnout_id })
+                vec![ExrailStmt::Turnout(TurnoutCommand::Throw { turnout_id })]
             }
             IntrinsicCall::TurnoutClose { device } => {
                 let turnout_id = self.read_turnout_id(exprs, *device);
-                ExrailStmt::Turnout(TurnoutCommand::Close { turnout_id })
+                vec![ExrailStmt::Turnout(TurnoutCommand::Close { turnout_id })]
             }
 
             IntrinsicCall::SignalRed { device } => {
                 let signal_id = self.read_signal_id(exprs, *device);
-                ExrailStmt::Signal(SignalCommand::Red { signal_id })
+                vec![ExrailStmt::Signal(SignalCommand::Red { signal_id })]
             }
             IntrinsicCall::SignalGreen { device } => {
                 let signal_id = self.read_signal_id(exprs, *device);
-                ExrailStmt::Signal(SignalCommand::Green { signal_id })
+                vec![ExrailStmt::Signal(SignalCommand::Green { signal_id })]
             }
             IntrinsicCall::SignalAmber { device } => {
                 let signal_id = self.read_signal_id(exprs, *device);
-                ExrailStmt::Signal(SignalCommand::Amber { signal_id })
+                vec![ExrailStmt::Signal(SignalCommand::Amber { signal_id })]
             }
 
-            IntrinsicCall::SensorWait { device } => {
+            // `wait()` and `at()` are two Rail-level spellings of the same
+            // EXRAIL opcode (`AT(vpin)` is a complete, standalone blocking
+            // wait — SPEC.md §7.5 — there's no separate "stop" variant to
+            // append).
+            IntrinsicCall::SensorWait { device } | IntrinsicCall::SensorAt { device } => {
                 let vpin = self.read_vpin(exprs, *device);
-                ExrailStmt::Wait(WaitCommand::At { vpin })
+                vec![ExrailStmt::Wait(WaitCommand::At { vpin })]
             }
 
+            // A device-bound loco (`let l = new loco {..}; l.forward(80);`)
+            // is an *explicit* loco reference: it must not disturb whatever
+            // loco is implicitly "current" for this task (e.g. another
+            // concurrently-running task's SETLOCO, or a future ambient-loco
+            // feature). EXRAIL's remote/explicit commands (XFWD/XREV/XFON/
+            // XFOFF) exist exactly for this — no SETLOCO involved.
             IntrinsicCall::LocoForward { device, speed } => {
                 let loco_id = self.read_loco_id(exprs, *device);
-                let speed_val = eval_int_i64(exprs, *speed);
-                let speed = match speed_val
-                    .and_then(|s| u8::try_from(s).ok())
-                    .and_then(Speed::new)
-                {
-                    Some(s) => s,
-                    None => {
-                        self.errors.push(LowerError::new(
-                            LowerErrorKind::FieldError,
-                            exprs[*speed].span,
-                        ));
-                        Speed::new_checked(0)
-                    }
-                };
-                ExrailStmt::ExplicitLoco(ExplicitLocoCommand::Fwd { loco_id, speed })
+                let speed = self.eval_speed(exprs, *speed);
+                vec![ExrailStmt::RemoteLoco(RemoteLocoCommand::Fwd { loco_id, speed })]
             }
             IntrinsicCall::LocoReverse { device, speed } => {
                 let loco_id = self.read_loco_id(exprs, *device);
-                let speed_val = eval_int_i64(exprs, *speed);
-                let speed = match speed_val
-                    .and_then(|s| u8::try_from(s).ok())
-                    .and_then(Speed::new)
-                {
-                    Some(s) => s,
-                    None => {
-                        self.errors.push(LowerError::new(
-                            LowerErrorKind::FieldError,
-                            exprs[*speed].span,
-                        ));
-                        Speed::new_checked(0)
-                    }
-                };
-                ExrailStmt::ExplicitLoco(ExplicitLocoCommand::Rev { loco_id, speed })
-            }
-            IntrinsicCall::LocoStop { device } => {
-                let loco_id = self.read_loco_id(exprs, *device);
-                ExrailStmt::ExplicitLoco(ExplicitLocoCommand::Stop { loco_id })
-            }
-            IntrinsicCall::LocoSetSpeed { device, speed } => {
-                let loco_id = self.read_loco_id(exprs, *device);
-                let speed_val = eval_int_i64(exprs, *speed);
-                let speed = match speed_val
-                    .and_then(|s| u8::try_from(s).ok())
-                    .and_then(Speed::new)
-                {
-                    Some(s) => s,
-                    None => {
-                        self.errors.push(LowerError::new(
-                            LowerErrorKind::FieldError,
-                            exprs[*speed].span,
-                        ));
-                        Speed::new_checked(0)
-                    }
-                };
-                ExrailStmt::ExplicitLoco(ExplicitLocoCommand::SetSpeed {
-                    loco_id,
-                    speed,
-                })
+                let speed = self.eval_speed(exprs, *speed);
+                vec![ExrailStmt::RemoteLoco(RemoteLocoCommand::Rev { loco_id, speed })]
             }
             IntrinsicCall::LocoFunctionOn { device, n } => {
                 let loco_id = self.read_loco_id(exprs, *device);
-                let fn_val = eval_int_i64(exprs, *n);
-                let func = match fn_val
-                    .and_then(|s| u8::try_from(s).ok())
-                    .and_then(FuncIdx::new)
-                {
-                    Some(f) => f,
-                    None => {
-                        self.errors.push(LowerError::new(
-                            LowerErrorKind::FieldError,
-                            exprs[*n].span,
-                        ));
-                        FuncIdx::new_checked(0)
-                    }
-                };
-                ExrailStmt::Function(FunctionCommand::On { loco_id, func })
+                let func = self.eval_func_idx(exprs, *n);
+                vec![ExrailStmt::RemoteLoco(RemoteLocoCommand::Fon { loco_id, func })]
             }
             IntrinsicCall::LocoFunctionOff { device, n } => {
                 let loco_id = self.read_loco_id(exprs, *device);
-                let fn_val = eval_int_i64(exprs, *n);
-                let func = match fn_val
-                    .and_then(|s| u8::try_from(s).ok())
-                    .and_then(FuncIdx::new)
-                {
-                    Some(f) => f,
+                let func = self.eval_func_idx(exprs, *n);
+                vec![ExrailStmt::RemoteLoco(RemoteLocoCommand::Foff { loco_id, func })]
+            }
+            // EXRAIL has no explicit-cab form for stop/set-speed (no XSTOP,
+            // no XSPEED — confirmed against SPEC.md §9.5's full opcode
+            // list). The only way to affect a specific cab's speed is
+            // SETLOCO(addr) + bare STOP/SPEED, which overwrites the task's
+            // current loco — and since tasks execute one opcode per `loop()`
+            // call with a full round-robin task switch in between (see
+            // RUNTIME.md §1.5/§6.7), there is no safe way to save-and-restore
+            // that state either (a STASH/PICKUP_STASH bracket around it can
+            // be interleaved by another concurrently-running task using the
+            // same stash slot). Rather than emit something that's silently
+            // racy under concurrency, this is unsupported.
+            IntrinsicCall::LocoStop { device } => {
+                self.errors.push(LowerError::new(
+                    LowerErrorKind::NotYetSupported,
+                    exprs[*device].span,
+                ).with_note(
+                    "loco.stop() on a device-bound loco is unsupported: EXRAIL has no explicit-cab form (no XSTOP) and the only alternative (SETLOCO+STOP) would clobber the task's current loco under concurrency",
+                ));
+                vec![]
+            }
+            IntrinsicCall::LocoSetSpeed { device, .. } => {
+                self.errors.push(LowerError::new(
+                    LowerErrorKind::NotYetSupported,
+                    exprs[*device].span,
+                ).with_note(
+                    "loco.set_speed() on a device-bound loco is unsupported: EXRAIL has no explicit-cab form (no XSPEED) and the only alternative (SETLOCO+SPEED) would clobber the task's current loco under concurrency",
+                ));
+                vec![]
+            }
+            IntrinsicCall::SensorAfter { device, ms } => {
+                let vpin = self.read_vpin(exprs, *device);
+                let ms_val = eval_int_i64(exprs, *ms);
+                let debounce_ms = match ms_val.and_then(|v| u32::try_from(v).ok()).and_then(DelayMs::new) {
+                    Some(d) => d,
                     None => {
                         self.errors.push(LowerError::new(
                             LowerErrorKind::FieldError,
-                            exprs[*n].span,
+                            exprs[*ms].span,
                         ));
-                        FuncIdx::new_checked(0)
+                        DelayMs::new_checked(0)
                     }
                 };
-                ExrailStmt::Function(FunctionCommand::Off { loco_id, func })
+                vec![ExrailStmt::Wait(WaitCommand::After { vpin, debounce_ms: Some(debounce_ms) })]
             }
             _ => unreachable!("condition-method IntrinsicCall not yet wired to EXRAIL lowering")
+        }
+    }
+
+    fn eval_speed(&mut self, exprs: &IdVec<HirExpr>, expr_id: Id<HirExpr>) -> Speed {
+        let speed_val = eval_int_i64(exprs, expr_id);
+        match speed_val.and_then(|s| u8::try_from(s).ok()).and_then(Speed::new) {
+            Some(s) => s,
+            None => {
+                self.errors.push(LowerError::new(
+                    LowerErrorKind::FieldError,
+                    exprs[expr_id].span,
+                ));
+                Speed::new_checked(0)
+            }
+        }
+    }
+
+    fn eval_func_idx(&mut self, exprs: &IdVec<HirExpr>, expr_id: Id<HirExpr>) -> FuncIdx {
+        let fn_val = eval_int_i64(exprs, expr_id);
+        match fn_val.and_then(|s| u8::try_from(s).ok()).and_then(FuncIdx::new) {
+            Some(f) => f,
+            None => {
+                self.errors.push(LowerError::new(
+                    LowerErrorKind::FieldError,
+                    exprs[expr_id].span,
+                ));
+                FuncIdx::new_checked(0)
+            }
         }
     }
 }

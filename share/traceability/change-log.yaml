@@ -1,0 +1,194 @@
+# Change-Impact Log
+# Records implementation changes and their potential report impacts.
+# Canonical traceability remains in report-to-code.yaml.
+#
+# This log is consumed during major report revisions to identify which sections
+# need review or updating.
+#
+# Format version: 1
+
+changes:
+  - id: "change-2026-0722-001"
+    date: "2026-07-22"
+    summary: "Close all P0 EXRAIL gaps (AT/AFTER, Loco opcodes, launch/fork/send) and fix silent wrong-device bug in specialization"
+    author: "agent"
+
+    affected_files:
+      - path: "loco-core/src/codegen/lower/expr.rs"
+        relationship: "direct"
+      - path: "loco-core/src/codegen/lower/ctx.rs"
+        relationship: "direct"
+      - path: "loco-core/src/codegen/ir.rs"
+        relationship: "direct"
+      - path: "loco-core/src/codegen/render/statements.rs"
+        relationship: "direct"
+      - path: "loco-core/src/optimizer/passes/specialize.rs"
+        relationship: "direct"
+      - path: "loco-core/src/semantic/check/builder.rs"
+        relationship: "supporting"
+      - path: "loco-core/src/semantic/env/builtins.rs"
+        relationship: "supporting"
+      - path: "loco-core/src/semantic/ir/program.rs"
+        relationship: "supporting"
+      - path: "loco-core/src/semantic/ir/ty.rs"
+        relationship: "supporting"
+      - path: "loco-core/src/semantic/ir/value.rs"
+        relationship: "supporting"
+      - path: "loco-core/src/codegen/lower/mod.rs"
+        relationship: "verification"
+
+    concepts_affected:
+      - "EXRAIL loco control opcodes (SETLOCO/FWD/REV/STOP/SPEED/FON/FOFF)"
+      - "monomorphization / specialization of device-typed proc parameters"
+      - "sensor blocking waits (AT/AFTER)"
+      - "concurrent task spawning (launch/fork/send)"
+
+    implementation_areas:
+      - "codegen/lower"
+      - "codegen/ir"
+      - "codegen/render"
+      - "optimizer/passes/specialize"
+      - "semantic/env/builtins"
+      - "semantic/ir"
+
+    tests:
+      - path: "loco-core/src/codegen/lower/mod.rs"
+        kind: "inline"
+        count: 9
+      - path: "loco-core/src/optimizer/passes/specialize.rs"
+        kind: "inline"
+        count: 1
+
+    behavior_changes:
+      - "loco.forward()/reverse()/function_on()/function_off() now emit real explicit-cab EXRAIL (XFWD/XREV/XFON/XFOFF) instead of fabricated LOCO(id).FWD()-style dot-syntax that could not compile as an Arduino sketch"
+      - "loco.stop()/loco.set_speed() on a device-bound loco are now a compile error (LowerErrorKind::NotYetSupported) instead of silently emitting code: EXRAIL has no explicit-cab form for stop/speed (no XSTOP/XSPEED), and the only fallback (SETLOCO+bare STOP/SPEED) is unsafely racy under concurrency since tasks execute one opcode per loop() call with a full round-robin switch in between (see RUNTIME.md §1.5/§6.7) — there's no way to save/restore the task's current-loco state safely across that. Tracked as a new P1 gap pending an ambient-loco-context language feature (LOCO_CONTEXT.md)."
+      - "a proc call passing a device-typed argument now resolves to the caller's actual device; previously it silently defaulted to device id 1 with no diagnostic (affected any proc with a device parameter, including launch/fork/send targets)"
+      - "sensor.at() added as a same-opcode alias of sensor.wait() (both emit AT(vpin)); sensor.after(ms) added, emits AFTER(vpin, ms) with debounce"
+      - "launch proc() now emits START(seq) instead of synchronous CALL(seq); fork proc() emits START_SHARED(seq)"
+      - "send <loco-or-addr> proc() now emits SENDLOCO(loco_id, seq) instead of dropping the loco reference and falling back to CALL"
+
+    potentially_affected_sections:
+      - id: "report.ch04.lowering"
+        reason: "EXRAIL lowering stage (IntrinsicCall→EXRAIL mapping, LowerCtx) changed for six Loco intrinsics, launch/fork/send, and two new sensor intrinsics"
+        confidence: "definite"
+      - id: "report.ch04.optimization"
+        reason: "Specialization pass's key-computation logic changed to key on device-typed BindRef args, not just literal Const"
+        confidence: "definite"
+        notes: "If report describes specialization as Const-args-only, that description is now stale."
+      - id: "report.ch05.limitations"
+        reason: "Report's Known Limitations section reportedly lists P0 blocking gaps (loco rendering, AT, concurrency, dispatch) as open — all closed by this change. New limitation added: loco.stop()/set_speed() unsupported on device-bound locos (no EXRAIL explicit-cab form exists, and no safe workaround under the cooperative task model)."
+        confidence: "definite"
+        notes: "Update or remove the P0 gap list; add the new stop/set_speed limitation if the report enumerates known limitations."
+      - id: "report.ch06.future-work"
+        reason: "Future Work section reportedly lists P0 gap resolution as future work — now done"
+        confidence: "definite"
+      - id: "report.ch05.unit-tests"
+        reason: "7 new inline tests added across codegen::lower and optimizer::passes::specialize"
+        confidence: "likely"
+        notes: "Update test-count table if report enumerates counts per module."
+      - id: "report.appendix.exrail"
+        reason: "EXRAIL command reference / device control section directly affected by the opcode-correctness fix"
+        confidence: "likely"
+      - id: "report.ch03.rail-language"
+        reason: "sensor.at()/after() are new Rail-level device methods"
+        confidence: "possible"
+
+    notes: |
+      This batch closes GAP_REGISTER.md's entire P0 list plus two related
+      correctness bugs from COMPILER_REVIEW.md (§5.1 fabricated Loco
+      dot-syntax, §4.2 dead inline pass causing silent wrong-device control).
+      Full writeup of what changed and why is in GAP_REGISTER.md's
+      "Recently Closed (2026-07-22 session)" table and COMPILER_REVIEW.md's
+      §5.1/§4.2 [FIXED 2026-07-22] annotations — read those before revising
+      the report, they have the technical detail (exact opcodes per SPEC.md
+      §9.5/§7.5/§7.6/§7.11, and why AT/wait() turned out to already be the
+      same EXRAIL opcode rather than a separate missing feature).
+
+      §5.1's fix went through two iterations in this same session: the first
+      pass used SETLOCO+bare commands for all six Loco methods, which was
+      itself wrong (a device-bound loco is an *explicit* reference and
+      SETLOCO overwrites shared task state — the same bug class as the
+      original finding, just subtler). Corrected to use the real explicit-cab
+      opcodes (XFWD/XREV/XFON/XFOFF) for the four methods that have one, and
+      made stop()/set_speed() a compile error for the two that don't (no
+      XSTOP/XSPEED exist in EXRAIL, and no safe save/restore is possible
+      under the cooperative one-opcode-per-loop()-call task model — see
+      RUNTIME.md §1.5/§6.7). This is now tracked as a new P1 gap in
+      GAP_REGISTER.md pending the LOCO_CONTEXT.md ambient-context language
+      feature. If the report's history/changelog mentions the first
+      (SETLOCO+bare) version of this fix, that intermediate state was never
+      the final shipped behavior — only the XFWD/XREV/XFON/XFOFF +
+      unsupported-stop/set_speed version exists in the codebase.
+
+      Also worth noting for whoever revises the report: `loco-core/tests/e2e/`
+      (working.rs, compatibility.rs, helpers.rs) does not compile and is not
+      part of any Cargo test target today (no `tests/e2e.rs` entry point;
+      references a `codegen::exrail`/`semantic::session` API that predates
+      the current `codegen::ir`/`codegen::render`/`compile.rs` structure).
+      If the report describes an e2e test suite, that description is stale —
+      all new tests in this change went into inline `#[cfg(test)]` modules
+      instead, per CLAUDE.md's own stated preference.
+    git_branch: "report-restructuring"
+#
+# Example entry (uncomment to see structure):
+#
+# - id: "change-2026-0722-001"
+#   date: "2026-07-22"
+#   summary: "Implement constant folding optimization pass"
+#   author: "agent-or-user-name"
+#
+#   # Changed files and semantic regions
+#   affected_files:
+#     - path: "loco-core/src/optimizer/passes/const_fold.rs"
+#       relationship: "direct"  # direct, supporting, conceptual, verification
+#
+#   # High-level semantic concepts affected by this change
+#   concepts_affected:
+#     - "constant folding optimization"
+#     - "optimizer fixed-point loop"
+#     - "expression simplification"
+#
+#   # Implementation concepts (from semantic IR / AST level)
+#   # These help identify which systems were touched
+#   implementation_areas:
+#     - "optimizer/passes"
+#     - "semantic/ir"
+#
+#   # Tests added or modified
+#   tests:
+#     - path: "loco-core/src/optimizer/passes/const_fold.rs"
+#       kind: "inline"
+#       count: 8
+#     - path: "loco-core/tests/e2e/working.rs"
+#       kind: "e2e"
+#       added: true
+#
+#   # Behavior changes (breaking or non-breaking)
+#   behavior_changes:
+#     - "constant integer expressions now folded at compile time"
+#     - "generated EXRAIL binaries may be slightly smaller"
+#
+#   # Report sections that may be affected
+#   # Reference existing report.*.* IDs from report-to-code.yaml
+#   potentially_affected_sections:
+#     - id: "report.ch04.optimization"
+#       reason: "Optimization section describes constant folding directly"
+#       confidence: "definite"  # definite, likely, possible
+#       notes: "Report claims constant folding exists; verify example output matches."
+#
+#   # When the report section was last reviewed against this change
+#   report_review_status:
+#     - section_id: "report.ch04.optimization"
+#       reviewed: false
+#       reviewed_date: null
+#       reviewer: null
+#
+#   # Additional notes for writing agents
+#   notes: |
+#     The constant folding pass was fully implemented and tested.
+#     The report §4.8 describes the algorithm at a high level.
+#     Consider updating the code example if the folding output differs.
+#
+#   # Git reference (for traceability back to code)
+#   git_commit: null  # filled in by commit post-hook if available
+#   git_branch: "feature/const-fold"

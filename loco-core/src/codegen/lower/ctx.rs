@@ -130,6 +130,16 @@ impl<'a> LowerCtx<'a> {
                 .get(def)
                 .copied()
                 .unwrap_or_else(|| LocoId::new_checked(1)),
+            // A bare literal DCC address, e.g. `send 42 foo();`.
+            HirExprKind::Const(Value::Int(addr)) => {
+                u16::try_from(*addr).ok().and_then(LocoId::new).unwrap_or_else(|| {
+                    self.errors.push(LowerError::new(
+                        LowerErrorKind::FieldError,
+                        exprs[device].span,
+                    ));
+                    LocoId::new_checked(1)
+                })
+            }
             _ => {
                 self.errors.push(LowerError::new(
                     LowerErrorKind::UnresolvedDevice,

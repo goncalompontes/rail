@@ -272,9 +272,9 @@ pub enum ExplicitLocoCommand {
 
 #[derive(Debug, Clone)]
 pub enum FunctionCommand {
-    On { loco_id: LocoId, func: FuncIdx },
-    Off { loco_id: LocoId, func: FuncIdx },
-    Toggle { loco_id: LocoId, func: FuncIdx },
+    On { func: FuncIdx },
+    Off { func: FuncIdx },
+    Toggle { func: FuncIdx },
 }
 
 // ── Remote loco commands (cab control) ───────────────────
@@ -336,6 +336,10 @@ pub enum ControlFlowCommand {
     Return,
     Follow { sequence_id: SequenceId },
     Start { sequence_id: SequenceId },
+    /// `START_SHARED(seq_id)` — new task sharing the current task's loco.
+    StartShared { sequence_id: SequenceId },
+    /// `SENDLOCO(cab, seq_id)` — new task bound to an explicit cab address.
+    SendLoco { loco_id: LocoId, sequence_id: SequenceId },
     EndTask,
     Pause,
     Resume,

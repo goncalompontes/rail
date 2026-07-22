@@ -82,6 +82,7 @@ mod tests {
     use crate::semantic::ir::program::{
         HirBlock, HirExpr, HirExprKind, HirProc, HirProgram, HirStmt, HirTerminator,
     };
+    use crate::core::id::Id;
     use crate::core::id_map::IdMap;
     use crate::semantic::ir::value::{InitBody, IntrinsicCall, Value};
     use crate::core::id_vec::IdVec;
@@ -311,6 +312,386 @@ mod tests {
                         assert_eq!(turnout_id.get(), 1, "expected TurnoutId 1");
                     }
                     other => panic!("expected Throw, got {:?}", other),
+                }
+            }
+            other => panic!("expected Sequence, got {:?}", other),
+        }
+    }
+
+    fn lower_loco_intrinsic(
+        make_call: impl FnOnce(Id<HirExpr>, &mut IdVec<HirExpr>) -> HirExprKind,
+    ) -> Result<ExrailProgram, Vec<LowerError>> {
+        let mut store = DefStore::new();
+        let device_id = store.insert_device(DeviceDef {
+            kind: DeviceKind::Loco,
+            fields: SmolVec::new(),
+            methods: SmolVec::new(),
+            pin_requirements: Vec::new(),
+        });
+
+        let mut init_exprs = IdVec::new();
+        let init_root = init_exprs.insert(HirExpr {
+            kind: HirExprKind::Const(Value::Device {
+                def: device_id,
+                fields: vec![Value::Int(3)].into(),
+            }),
+            ty: Ty::Device(device_id),
+            span: (0..0).into(),
+        });
+        let bind_id = store.insert_bind(BindDef(Ty::Device(device_id)));
+        let mut init_bodies = IdMap::new();
+        init_bodies.insert(bind_id, InitBody { exprs: init_exprs, root: init_root });
+
+        let mut body_exprs = IdVec::new();
+        let device_expr = body_exprs.insert(HirExpr {
+            kind: HirExprKind::Const(Value::Device {
+                def: device_id,
+                fields: vec![Value::Int(3)].into(),
+            }),
+            ty: Ty::Device(device_id),
+            span: (0..0).into(),
+        });
+        let call_kind = make_call(device_expr, &mut body_exprs);
+        let call_expr = body_exprs.insert(HirExpr {
+            kind: call_kind,
+            ty: Ty::Unit,
+            span: (0..0).into(),
+        });
+        let proc_body = HirBlock {
+            exprs: body_exprs,
+            stmts: vec![HirStmt::Expr(call_expr)],
+            terminator: HirTerminator::Unit,
+        };
+        let mut proc_bodies = IdMap::new();
+        let proc_id = store.insert_proc(ProcDef {
+            kind: ProcKind::Proc,
+            name: crate::shared::interner::intern("test_proc"),
+            params: SmolVec::new(),
+            param_ids: SmolVec::new(),
+            ret: Some(Ty::Unit),
+        });
+        proc_bodies.insert(proc_id, HirProc { kind: ProcKind::Proc, params: SmolVec::new(), body: proc_body });
+
+        let program = HirProgram { store, proc_bodies, startup_proc: None, init_bodies };
+        let allocation = AllocationResult { boards: vec![], errors: vec![], next_free_vpin: 0, pins: vec![] };
+        program.lower_to_exrail(&allocation)
+    }
+
+    #[test]
+    fn lower_loco_forward_emits_xfwd_no_setloco() {
+        let exrail = lower_loco_intrinsic(|device, exprs| {
+            let speed = exprs.insert(HirExpr {
+                kind: HirExprKind::Const(Value::Int(80)),
+                ty: Ty::Int,
+                span: (0..0).into(),
+            });
+            HirExprKind::IntrinsicCall(IntrinsicCall::LocoForward { device, speed })
+        })
+        .expect("lower_to_exrail should succeed");
+
+        // items: [Roster definition, Sequence]
+        match &exrail.items[1] {
+            ExrailItem::Sequence(ExrailSequence::Sequence { block, .. }) => {
+                assert_eq!(block.stmts.len(), 1, "expected a single XFWD, got {:?}", block.stmts);
+                match &block.stmts[0] {
+                    ExrailStmt::RemoteLoco(RemoteLocoCommand::Fwd { loco_id, speed }) => {
+                        assert_eq!(loco_id.get(), 3, "expected XFWD(3, ...)");
+                        assert_eq!(speed.get(), 80, "expected XFWD(3, 80)");
+                    }
+                    other => panic!("expected RemoteLoco::Fwd, got {:?}", other),
+                }
+            }
+            other => panic!("expected Sequence, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn lower_loco_function_on_emits_xfon() {
+        let exrail = lower_loco_intrinsic(|device, exprs| {
+            let n = exprs.insert(HirExpr {
+                kind: HirExprKind::Const(Value::Int(2)),
+                ty: Ty::Int,
+                span: (0..0).into(),
+            });
+            HirExprKind::IntrinsicCall(IntrinsicCall::LocoFunctionOn { device, n })
+        })
+        .expect("lower_to_exrail should succeed");
+
+        match &exrail.items[1] {
+            ExrailItem::Sequence(ExrailSequence::Sequence { block, .. }) => {
+                assert_eq!(block.stmts.len(), 1);
+                match &block.stmts[0] {
+                    ExrailStmt::RemoteLoco(RemoteLocoCommand::Fon { loco_id, func }) => {
+                        assert_eq!(loco_id.get(), 3, "expected XFON(3, ...)");
+                        assert_eq!(func.get(), 2, "expected XFON(3, 2)");
+                    }
+                    other => panic!("expected RemoteLoco::Fon, got {:?}", other),
+                }
+            }
+            other => panic!("expected Sequence, got {:?}", other),
+        }
+    }
+
+    /// `stop()`/`set_speed()` on a device-bound (explicit) loco have no
+    /// EXRAIL explicit-cab form (no XSTOP/XSPEED) and are unsupported —
+    /// see the comment on `IntrinsicCall::LocoStop`'s lowering arm.
+    #[test]
+    fn lower_loco_stop_is_unsupported() {
+        let result = lower_loco_intrinsic(|device, _exprs| {
+            HirExprKind::IntrinsicCall(IntrinsicCall::LocoStop { device })
+        });
+        let errors = result.expect_err("loco.stop() on a device binding should error");
+        assert!(
+            matches!(errors[0].kind, LowerErrorKind::NotYetSupported),
+            "expected NotYetSupported, got {:?}",
+            errors[0].kind
+        );
+    }
+
+    #[test]
+    fn lower_loco_set_speed_is_unsupported() {
+        let result = lower_loco_intrinsic(|device, exprs| {
+            let speed = exprs.insert(HirExpr {
+                kind: HirExprKind::Const(Value::Int(50)),
+                ty: Ty::Int,
+                span: (0..0).into(),
+            });
+            HirExprKind::IntrinsicCall(IntrinsicCall::LocoSetSpeed { device, speed })
+        });
+        let errors = result.expect_err("loco.set_speed() on a device binding should error");
+        assert!(
+            matches!(errors[0].kind, LowerErrorKind::NotYetSupported),
+            "expected NotYetSupported, got {:?}",
+            errors[0].kind
+        );
+    }
+
+    /// Build a proc body with a single sensor-device intrinsic call, and
+    /// return the lowered EXRAIL program. Shared by the `at`/`after` tests.
+    fn lower_sensor_intrinsic(
+        vpin: i64,
+        make_call: impl FnOnce(Id<HirExpr>, &mut IdVec<HirExpr>) -> HirExprKind,
+    ) -> ExrailProgram {
+        let mut store = DefStore::new();
+        let device_id = store.insert_device(DeviceDef {
+            kind: DeviceKind::Sensor,
+            fields: SmolVec::new(),
+            methods: SmolVec::new(),
+            pin_requirements: Vec::new(),
+        });
+
+        let mut init_exprs = IdVec::new();
+        let init_root = init_exprs.insert(HirExpr {
+            kind: HirExprKind::Const(Value::Device {
+                def: device_id,
+                fields: vec![Value::Int(vpin)].into(),
+            }),
+            ty: Ty::Device(device_id),
+            span: (0..0).into(),
+        });
+        let bind_id = store.insert_bind(BindDef(Ty::Device(device_id)));
+        let mut init_bodies = IdMap::new();
+        init_bodies.insert(bind_id, InitBody { exprs: init_exprs, root: init_root });
+
+        let mut body_exprs = IdVec::new();
+        let device_expr = body_exprs.insert(HirExpr {
+            kind: HirExprKind::Const(Value::Device {
+                def: device_id,
+                fields: vec![Value::Int(vpin)].into(),
+            }),
+            ty: Ty::Device(device_id),
+            span: (0..0).into(),
+        });
+        let call_kind = make_call(device_expr, &mut body_exprs);
+        let call_expr = body_exprs.insert(HirExpr {
+            kind: call_kind,
+            ty: Ty::Unit,
+            span: (0..0).into(),
+        });
+        let proc_body = HirBlock {
+            exprs: body_exprs,
+            stmts: vec![HirStmt::Expr(call_expr)],
+            terminator: HirTerminator::Unit,
+        };
+        let mut proc_bodies = IdMap::new();
+        let proc_id = store.insert_proc(ProcDef {
+            kind: ProcKind::Proc,
+            name: crate::shared::interner::intern("test_proc"),
+            params: SmolVec::new(),
+            param_ids: SmolVec::new(),
+            ret: Some(Ty::Unit),
+        });
+        proc_bodies.insert(proc_id, HirProc { kind: ProcKind::Proc, params: SmolVec::new(), body: proc_body });
+
+        let program = HirProgram { store, proc_bodies, startup_proc: None, init_bodies };
+        let allocation = AllocationResult { boards: vec![], errors: vec![], next_free_vpin: 0, pins: vec![] };
+        program.lower_to_exrail(&allocation).expect("lower_to_exrail should succeed")
+    }
+
+    #[test]
+    fn lower_sensor_at_emits_at() {
+        let exrail = lower_sensor_intrinsic(7, |device, _exprs| {
+            HirExprKind::IntrinsicCall(IntrinsicCall::SensorAt { device })
+        });
+        assert_eq!(exrail.items.len(), 1, "sensors emit no definition item");
+        match &exrail.items[0] {
+            ExrailItem::Sequence(ExrailSequence::Sequence { block, .. }) => {
+                assert_eq!(block.stmts.len(), 1);
+                match &block.stmts[0] {
+                    ExrailStmt::Wait(WaitCommand::At { vpin }) => {
+                        assert_eq!(vpin.get(), 7, "expected AT(7)");
+                    }
+                    other => panic!("expected Wait::At, got {:?}", other),
+                }
+            }
+            other => panic!("expected Sequence, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn lower_sensor_after_emits_after_with_debounce() {
+        let exrail = lower_sensor_intrinsic(7, |device, exprs| {
+            let ms = exprs.insert(HirExpr {
+                kind: HirExprKind::Const(Value::Int(500)),
+                ty: Ty::Int,
+                span: (0..0).into(),
+            });
+            HirExprKind::IntrinsicCall(IntrinsicCall::SensorAfter { device, ms })
+        });
+        assert_eq!(exrail.items.len(), 1, "sensors emit no definition item");
+        match &exrail.items[0] {
+            ExrailItem::Sequence(ExrailSequence::Sequence { block, .. }) => {
+                assert_eq!(block.stmts.len(), 1);
+                match &block.stmts[0] {
+                    ExrailStmt::Wait(WaitCommand::After { vpin, debounce_ms: Some(ms) }) => {
+                        assert_eq!(vpin.get(), 7, "expected AFTER(7, ...)");
+                        assert_eq!(ms.get(), 500, "expected AFTER(7, 500)");
+                    }
+                    other => panic!("expected Wait::After, got {:?}", other),
+                }
+            }
+            other => panic!("expected Sequence, got {:?}", other),
+        }
+    }
+
+    /// Build a program with an empty `proc target()` and a `proc main()`
+    /// whose single statement is produced by `make_main_stmt`, given the
+    /// `Call` expr id referencing `target` (with the given `args`) and the
+    /// main proc's expr pool to allocate further nodes into. Returns the
+    /// lowered `ExrailProgram`; `target`'s sequence is always item 0 and
+    /// `main`'s is item 1 (insertion order == lowering order).
+    fn lower_launch_fork_send(
+        args: Vec<Id<HirExpr>>,
+        make_main_stmt: impl FnOnce(Id<HirExpr>, &mut IdVec<HirExpr>) -> HirStmt,
+    ) -> ExrailProgram {
+        let mut store = DefStore::new();
+        let target_id = store.insert_proc(ProcDef {
+            kind: ProcKind::Proc,
+            name: crate::shared::interner::intern("target"),
+            params: SmolVec::new(),
+            param_ids: SmolVec::new(),
+            ret: Some(Ty::Unit),
+        });
+        let target_body = HirProc {
+            kind: ProcKind::Proc,
+            params: SmolVec::new(),
+            body: HirBlock { exprs: IdVec::new(), stmts: vec![], terminator: HirTerminator::Unit },
+        };
+
+        let mut main_exprs = IdVec::new();
+        let call_expr = main_exprs.insert(HirExpr {
+            kind: HirExprKind::Call { callee: target_id, args: args.into() },
+            ty: Ty::Unit,
+            span: (0..0).into(),
+        });
+        let main_stmt = make_main_stmt(call_expr, &mut main_exprs);
+
+        let main_id = store.insert_proc(ProcDef {
+            kind: ProcKind::Proc,
+            name: crate::shared::interner::intern("main"),
+            params: SmolVec::new(),
+            param_ids: SmolVec::new(),
+            ret: Some(Ty::Unit),
+        });
+
+        let mut proc_bodies = IdMap::new();
+        proc_bodies.insert(target_id, target_body);
+        proc_bodies.insert(
+            main_id,
+            HirProc {
+                kind: ProcKind::Proc,
+                params: SmolVec::new(),
+                body: HirBlock {
+                    exprs: main_exprs,
+                    stmts: vec![main_stmt],
+                    terminator: HirTerminator::Unit,
+                },
+            },
+        );
+
+        let program = HirProgram { store, proc_bodies, startup_proc: None, init_bodies: IdMap::new() };
+        let allocation = AllocationResult { boards: vec![], errors: vec![], next_free_vpin: 0, pins: vec![] };
+        program.lower_to_exrail(&allocation).expect("lower_to_exrail should succeed")
+    }
+
+    #[test]
+    fn lower_launch_emits_start() {
+        let exrail = lower_launch_fork_send(vec![], |call_expr, _exprs| {
+            HirStmt::Launch { call: call_expr }
+        });
+        // items[0] = target's SEQUENCE(1), items[1] = main's SEQUENCE(2)
+        match &exrail.items[1] {
+            ExrailItem::Sequence(ExrailSequence::Sequence { block, .. }) => {
+                assert_eq!(block.stmts.len(), 1);
+                match &block.stmts[0] {
+                    ExrailStmt::ControlFlow(ControlFlowCommand::Start { sequence_id }) => {
+                        assert_eq!(sequence_id.get(), 1, "expected START(1) targeting target's seq");
+                    }
+                    other => panic!("expected ControlFlow::Start, got {:?}", other),
+                }
+            }
+            other => panic!("expected Sequence, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn lower_fork_emits_start_shared() {
+        let exrail = lower_launch_fork_send(vec![], |call_expr, _exprs| {
+            HirStmt::Fork { call: call_expr }
+        });
+        match &exrail.items[1] {
+            ExrailItem::Sequence(ExrailSequence::Sequence { block, .. }) => {
+                assert_eq!(block.stmts.len(), 1);
+                match &block.stmts[0] {
+                    ExrailStmt::ControlFlow(ControlFlowCommand::StartShared { sequence_id }) => {
+                        assert_eq!(sequence_id.get(), 1, "expected START_SHARED(1)");
+                    }
+                    other => panic!("expected ControlFlow::StartShared, got {:?}", other),
+                }
+            }
+            other => panic!("expected Sequence, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn lower_send_explicit_addr_emits_sendloco() {
+        let exrail = lower_launch_fork_send(vec![], |call_expr, exprs| {
+            let loco_expr = exprs.insert(HirExpr {
+                kind: HirExprKind::Const(Value::Int(42)),
+                ty: Ty::Int,
+                span: (0..0).into(),
+            });
+            HirStmt::Send { loco: loco_expr, call: call_expr }
+        });
+        match &exrail.items[1] {
+            ExrailItem::Sequence(ExrailSequence::Sequence { block, .. }) => {
+                assert_eq!(block.stmts.len(), 1);
+                match &block.stmts[0] {
+                    ExrailStmt::ControlFlow(ControlFlowCommand::SendLoco { loco_id, sequence_id }) => {
+                        assert_eq!(loco_id.get(), 42, "expected SENDLOCO(42, ...)");
+                        assert_eq!(sequence_id.get(), 1, "expected SENDLOCO(42, 1)");
+                    }
+                    other => panic!("expected ControlFlow::SendLoco, got {:?}", other),
                 }
             }
             other => panic!("expected Sequence, got {:?}", other),
