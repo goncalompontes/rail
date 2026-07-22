@@ -86,10 +86,20 @@ where
                 },
             );
 
-    let nested_block = braced(stmt.clone().repeated().collect::<Vec<_>>()).map_with(
-        |stmts, e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
+    // Same shape as the outer `Block: { stmt* tail? }` grammar (see
+    // below) — a nested block statement needs its own tail slot too,
+    // otherwise a block used as a non-final statement (e.g. `{ 42 } true;`)
+    // can never carry a value-producing last line.
+    let nested_block = braced(
+        stmt.clone()
+            .repeated()
+            .collect::<Vec<_>>()
+            .then(expr_parser.clone().or_not()),
+    )
+    .map_with(
+        |(stmts, tail), e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
             let arena = e.state().arena;
-            Stmt::Block(Block::new(arena, arena.alloc_slice_clone(&stmts), None))
+            Stmt::Block(Block::new(arena, arena.alloc_slice_clone(&stmts), tail))
         },
     );
 
@@ -237,6 +247,37 @@ mod tests {
         parse_block_ok("{ { } }", |block, _| {
             assert_eq!(block.stmts.len(), 1);
             assert!(matches!(&block.stmts[0], Stmt::Block(b) if b.stmts.is_empty()));
+        });
+    }
+
+    /// §1.2 regression: a nested block statement (not the enclosing
+    /// block's own tail) must be able to carry its own tail value —
+    /// previously `nested_block` hardcoded `tail: None`, so `{ 42 } true;`
+    /// failed to parse at all.
+    #[test]
+    fn nested_block_with_tail_then_another_statement() {
+        parse_block_ok("{ { 42 } true; }", |block, _| {
+            assert_eq!(block.stmts.len(), 2, "expected 2 statements, got {:?}", block.stmts);
+            match &block.stmts[0] {
+                Stmt::Block(b) => {
+                    assert!(b.stmts.is_empty());
+                    let tail = b.tail.as_ref().unwrap_or_else(|| panic!("expected inner block to have a tail, got {:?}", b.tail));
+                    assert!(
+                        matches!(*tail.kind, ExprKind::Lit(Literal::Int(42))),
+                        "expected inner block's tail to be 42, got {:?}",
+                        tail.kind
+                    );
+                }
+                other => panic!("expected Stmt::Block, got {other:?}"),
+            }
+            match &block.stmts[1] {
+                Stmt::Expr(e) => assert!(
+                    matches!(*e.kind, ExprKind::Lit(Literal::Bool(true))),
+                    "expected second statement to be `true;`, got {:?}",
+                    e.kind
+                ),
+                other => panic!("expected Stmt::Expr, got {other:?}"),
+            }
         });
     }
 

@@ -37,7 +37,13 @@ impl<'a> LowerCtx<'a> {
             // definition macro. Populate maps but emit no definition.
             if dev.kind == DeviceKind::Sensor {
                 let vpin = extract_vpin(&fields[0], &mut self.errors, root.span);
-                let id = SensorId::new_checked(vpin.get());
+                // A device's own identity pin is always non-negative
+                // (allocator-assigned) — negative VPINs (inverted read)
+                // are only meaningful as an intrinsic argument, not here.
+                let id = SensorId::new_checked(u16::try_from(vpin.get()).unwrap_or_else(|_| {
+                    self.errors.push(LowerError::new(LowerErrorKind::FieldError, root.span));
+                    0
+                }));
                 self.sensor_map.insert(*def, id);
                 self.bind_sensor_map.insert(bind_id, id);
                 continue;
@@ -155,7 +161,10 @@ impl<'a> LowerCtx<'a> {
                     let amber = extract_angle(&fields[2], &mut self.errors, root.span);
                     let green = extract_angle(&fields[3], &mut self.errors, root.span);
                     // Pin-based servo signals use VPIN as the identifier.
-                    let id = SignalId::new_checked(vpin.get());
+                    let id = SignalId::new_checked(u16::try_from(vpin.get()).unwrap_or_else(|_| {
+                        self.errors.push(LowerError::new(LowerErrorKind::FieldError, root.span));
+                        0
+                    }));
                     self.signal_map.insert(*def, id);
                     self.bind_signal_map.insert(bind_id, id);
                     ExrailItem::Definition(ExrailDefinition::ServoSignal {
@@ -168,7 +177,10 @@ impl<'a> LowerCtx<'a> {
                     // Pin-based signals use the red VPIN as the identifier
                     // in EXRAIL commands (IFRED/IFAMBER/etc. address the
                     // signal by its red pin per SPEC.md).
-                    let id = SignalId::new_checked(red.get());
+                    let id = SignalId::new_checked(u16::try_from(red.get()).unwrap_or_else(|_| {
+                        self.errors.push(LowerError::new(LowerErrorKind::FieldError, root.span));
+                        0
+                    }));
                     self.signal_map.insert(*def, id);
                     self.bind_signal_map.insert(bind_id, id);
                     ExrailItem::Definition(ExrailDefinition::Signal { id, red, amber, green })
@@ -245,7 +257,7 @@ fn extract_vpin(
     span: SimpleSpan,
 ) -> VPin {
     match value {
-        Value::Int(n) => match u16::try_from(*n) {
+        Value::Int(n) => match i16::try_from(*n) {
             Ok(v) => VPin::new(v).unwrap_or_else(|| {
                 errors.push(LowerError::new(LowerErrorKind::FieldError, span));
                 VPin::new_checked(0)

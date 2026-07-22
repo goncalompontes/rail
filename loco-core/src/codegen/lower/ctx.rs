@@ -191,7 +191,7 @@ impl<'a> LowerCtx<'a> {
         device: Id<HirExpr>,
     ) -> VPin {
         let (vpin, already_errored) = match fields.first() {
-            Some(Value::Int(n)) => (u16::try_from(*n).ok().and_then(VPin::new), false),
+            Some(Value::Int(n)) => (i16::try_from(*n).ok().and_then(VPin::new), false),
             Some(Value::UnallocatedPin) => {
                 self.errors.push(LowerError::new(
                     LowerErrorKind::UnallocatedPin,

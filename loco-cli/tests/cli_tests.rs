@@ -153,3 +153,11 @@ fn test_build_no_hardware_config() {
         "myAutomation.h should be created"
     );
 }
+
+// Note: `config board add`/`config instance add` are interactive
+// (dialoguer::Input/Select), and dialoguer refuses to run at all when
+// stdin isn't an actual TTY ("IO error: not a terminal") — piped-stdin
+// subprocess testing isn't viable without a pty-emulation dependency this
+// crate doesn't have. §6.1/§6.2's fixes are unit-tested directly instead,
+// against the pure Result-returning helpers in
+// loco-cli/src/commands/config.rs (`parse_count`, `push_into_array_of_tables`).

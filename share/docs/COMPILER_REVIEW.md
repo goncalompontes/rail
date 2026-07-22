@@ -27,22 +27,24 @@ If you fix nothing else, these make the compiler currently unable to do its one 
 **Files covered:** `lexer.rs`, `ast.rs`, `parser/mod.rs`, `combinator/{mod,expr,util,import,program,stmt,actor,binding}.rs`, plus cross-checks into `resolve.rs`.
 **Not reached:** `combinator/{composite,proc,route,automation,startup,types}.rs`, all of `pretty/*.rs` (the pretty-printer round-trip check was not performed at all — flagged as a real gap in coverage, not a finding).
 
-### 1.1 BUG (high) — constructor field values silently truncate for any identifier-led expression
+### 1.1 [FIXED 2026-07-22] BUG (high) — constructor field values silently truncate for any identifier-led expression
 
-`combinator/binding.rs:32-56` (`field_init_parser`). The `ref_value` alternative (bare identifier) is tried before `expr_value`, and `choice` takes the first alternative that succeeds rather than the longest match. Since `ref_value` has no lookahead to check the identifier isn't the start of something longer, **any field value that starts with an identifier and is more than just that identifier fails to parse**:
+**Fix:** `field_init_parser`'s `ref_value` alternative (`combinator/binding.rs`) now requires a negative lookahead — the identifier is only accepted as a bare reference if it is *not* followed by a token that could continue it into a longer expression (`(`, `.`, `::`, `+`, `-`, `=`, `!=`, `<`, `>`, `<=`, `>=`, `and`, `or`). First attempt used `.and_is(other.not())`, which compiled but didn't work: chumsky 0.13's `and_is` reruns its second parser from the *same starting position* as the first (confirmed by reading `AndIs::go` in chumsky's source — it rewinds before trying the second parser), so it can't express "and the next token isn't X." Switched to `.then_ignore(choice(...).not())`, which runs the lookahead immediately after the identifier is consumed and is a genuine zero-width negative lookahead. This token list must stay in sync with `pratt_parser`'s operator set in `expr.rs` — noted in a code comment. Regression tests (new `#[cfg(test)] mod tests` in `binding.rs`): `field_value_call`, `field_value_field_access`, `field_value_qualified_path`, `field_value_binary_add`, `field_value_binary_eq`, `field_value_method_call`, plus `field_value_bare_ident_is_still_ref` and `field_value_bare_literal_still_works` confirming the original bare-reference/bare-literal cases still parse correctly.
+
+Original finding: `combinator/binding.rs:32-56` (`field_init_parser`). The `ref_value` alternative (bare identifier) is tried before `expr_value`, and `choice` takes the first alternative that succeeds rather than the longest match. Since `ref_value` had no lookahead to check the identifier isn't the start of something longer, **any field value that starts with an identifier and is more than just that identifier failed to parse**:
 
 - `new Sensor { addr: get_addr() }` — fails on `LeftParen`
 - `new Sensor { addr: other.addr }` — fails on `Dot`
 - `new Sensor { addr: modx::CONST }` — fails on `PathSep`
 - `new Sensor { addr: x + 1 }` — fails on `Plus`
 
-Only expressions starting with a non-identifier token (literals, `if`, `(`, `{`) or a bare name reach `expr_value`. This is much narrower than `FieldValue::Expr`'s doc comment ("an arbitrary expression") implies, and it silently breaks exactly the field values that read most naturally in this domain (`x.y`, `f()`, `path::CONST`).
+Only expressions starting with a non-identifier token (literals, `if`, `(`, `{`) or a bare name reached `expr_value`. This was much narrower than `FieldValue::Expr`'s doc comment ("an arbitrary expression") implies, and silently broke exactly the field values that read most naturally in this domain (`x.y`, `f()`, `path::CONST`).
 
-**Fix direction:** reorder `expr_value` before `ref_value`, or add a lookahead assertion to `ref_value` that the next token isn't a postfix/binary continuation.
+### 1.2 [FIXED 2026-07-22] BUG (high) — bare nested block can only discard a tail value in final position
 
-### 1.2 BUG (high) — bare nested block can only discard a tail value in final position
+**Fix:** `nested_block` (`combinator/stmt.rs`) now parses an optional trailing tail expression after its statement list, matching `block_parser`'s shape, instead of hardcoding `tail: None`. `{ 42 } true;` inside a proc body now parses as two statements: an inner `Stmt::Block` with `tail == Some(42)`, followed by `Stmt::Expr(true)`. Regression test: `nested_block_with_tail_then_another_statement`.
 
-`combinator/stmt.rs:89-94` (`nested_block`) hardcodes `tail: None` — unlike `block_parser` (used everywhere else), it has no slot for a trailing tail expression. So `{ 42 } true;` inside a proc body fails to parse: `nested_block` can't match `{ 42 }` (its `stmt.repeated()` requires every line to be a full statement), and `expr_stmt` parses `{ 42 }` as a block-*expression* but then requires an immediate `;`, which isn't there (next token is `true`). A block-as-statement is only usable when it's the *last* statement of its enclosing block or contains no tail value — invisible from the grammar docs, and untested (the one `nested_block` test uses an empty inner block).
+Original finding: `combinator/stmt.rs:89-94` (`nested_block`) hardcoded `tail: None` — unlike `block_parser` (used everywhere else), it had no slot for a trailing tail expression. So `{ 42 } true;` inside a proc body failed to parse: `nested_block` couldn't match `{ 42 }` (its `stmt.repeated()` required every line to be a full statement), and `expr_stmt` parsed `{ 42 }` as a block-*expression* but then required an immediate `;`, which wasn't there (next token was `true`). A block-as-statement was only usable when it was the *last* statement of its enclosing block or contained no tail value — invisible from the grammar docs, and untested (the one `nested_block` test used an empty inner block).
 
 ### 1.3 BUG (medium-high) — unary operator nesting is asymmetric: `not -x` parses, `-not x` doesn't
 
@@ -174,9 +176,11 @@ Confirmed with two more repros beyond the original two: two identically-named to
 
 `check/namespace.rs`, `lookup_type_path`'s `segments.len() > 1` branch is a literal stub (`// Multi-segment type resolution would go here (future); None`). This is more basic than §2.4 (which is about single-segment `Selected` imports leaking wildcard visibility) — **any** qualified type reference (`x: other_module::SomeComposite`) fails today, regardless of import kind. Not found in `GAP_REGISTER.md` — worth adding.
 
-### 2.13 BUG — folder imports can never support qualified proc calls into their contents
+### 2.13 [FIXED 2026-07-22] BUG — folder imports can never support qualified proc calls into their contents
 
-`check/namespace.rs`, `resolve_proc`'s multi-segment branch filters imports with `let ModuleKind::File(imported) = &modules[*imported_id] else { continue; }` — an import that resolves to a **Folder** module (e.g. `import sub` where `sub/` is a directory of `.rail` files — `env/imports.rs` happily resolves this with no error) is silently skipped by every qualified lookup through it. Confirmed live: `import sub` (folder) + `sub/helper.rail` with `pub proc bar()`, referenced as `sub::helper::bar()` → fails with `"cannot find \`sub\` in this scope"`, even though `sub` is genuinely imported and `bar` is `pub`. No project layout that groups `.rail` files into subdirectories can currently use qualified calls into them.
+**Fix:** `Namespace.imports` (`check/namespace.rs`) now carries the import's bound name alongside its `ImportKind` (`HashMap<ModuleId, (Spur, ImportKind)>`, was `HashMap<ModuleId, ImportKind>`), populated by `resolve_imports` (`env/imports.rs`) using the last path segment of the `import` statement. `resolve_proc`'s multi-segment branch now matches on this bound name first, then delegates to a new recursive helper, `resolve_through_module`, which handles both module kinds: for `ModuleKind::File`, it bottoms out directly (checking `Visibility::Private` the same way the original single-segment logic did) or recurses through the file's own imports for re-export chains; for `ModuleKind::Folder`, it peels one more path segment via `children` and recurses. Each recursion step consumes exactly one path segment, so it terminates at arbitrary folder-nesting depth — `sub::helper::bar()` and `sub::deeper::helper::bar()` both now resolve. Regression test: `qualified_call_through_folder_import_resolves` (`check/namespace.rs`).
+
+Original finding: `check/namespace.rs`, `resolve_proc`'s multi-segment branch filtered imports with `let ModuleKind::File(imported) = &modules[*imported_id] else { continue; }` — an import that resolved to a **Folder** module (e.g. `import sub` where `sub/` is a directory of `.rail` files — `env/imports.rs` happily resolves this with no error) was silently skipped by every qualified lookup through it. Confirmed live: `import sub` (folder) + `sub/helper.rail` with `pub proc bar()`, referenced as `sub::helper::bar()` → failed with `"cannot find \`sub\` in this scope"`, even though `sub` was genuinely imported and `bar` was `pub`. No project layout that grouped `.rail` files into subdirectories could use qualified calls into them.
 
 ### 2.14 Anti-pattern — qualified-path module matching is by file-stem string equality, not resolved `ModuleId`
 
@@ -189,7 +193,7 @@ Confirmed with two more repros beyond the original two: two identically-named to
 ### Open questions
 - §2.10 (was §2.1/§2.2): should duplicate/colliding top-level names be a clean diagnostic-then-skip, or is some other recovery intended? Either way, the current "diagnose but still crash" behavior needs the `define()` gate described above regardless of policy.
 - §2.5: is `Visibility::Private` meant to be enforced yet, or is it aspirational (like `#[intrinsic]` and `stdlib.rs`)? If aspirational, it should be documented as such rather than half-implemented.
-- §2.13: is folder-level `import` meant to recursively expose every file within it for qualified calls, or is the intended design "one `import` per `.rail` file, folders are just organizational"? If the latter, this isn't a bug but should be documented — a user writing `import subfolder` currently gets a "cannot find" error indistinguishable from a typo.
+- §2.13: [RESOLVED 2026-07-22] answered by implementation — folder-level `import` now recursively exposes qualified calls into its contents (`sub::helper::bar()`), to arbitrary nesting depth.
 
 ---
 
@@ -218,9 +222,11 @@ proc f() {
 
 `typechecker.rs`'s `infer_binary` fallback arms (lines ~336-372) check `lhs` and `rhs` independently, pushing a separate `BinaryOpType` error per side. `s1.is_red() and s2.is_green()` (Rail uses `and`/`or` keywords, not `&&`/`||`) produces **two** identical "cannot be applied to types `Condition` and `Condition`" errors instead of one, and neither explains that `Bool` specifically was required. Directly answers the question of what happens when `Ty::Condition` values are combined: it errors (doesn't miscompile), but poorly.
 
-### 3.4 Anti-pattern bordering on bug — device method names hand-duplicated across three tables with no consistency check
+### 3.4 [FIXED 2026-07-22] Anti-pattern bordering on bug — device method names hand-duplicated across three tables with no consistency check
 
-`env/builtins.rs:25-77` (`DEVICE_TYPES`), `semantic/ir/ty.rs:178-200` (`DeviceMethod::from_name`), `codegen/lower/expr.rs:187-312` (lowering match arms) must all agree by hand. A name present in the first table but missing from the second is silently skipped by `infer_method_call` (no `ResolvedKind` inserted, no error) and later panics in `HirBuilder::build_expr_kind:381` (`panic!("MethodCall must resolve to MethodCall or DeviceMethodCall")`). All 18 current names line up, so this isn't live today — but it's one unreviewed edit away from a three-files-removed crash. (§3.1 is this same failure mode, already realized via the third table.)
+**Fix:** added `every_device_type_method_name_has_a_device_method` (`env/builtins.rs`), which iterates every method name in `DEVICE_TYPES` and asserts `DeviceMethod::from_name` has a matching arm, with a failure message pointing at the exact silent-drop-then-panic failure mode described below. This won't catch a name added to `codegen/lower/expr.rs`'s match arms but missing from the other two tables (the third leg of the triangle) — a genuine reverse-direction test would need its own hand-maintained name list, which defeats the purpose — but it does catch the specific, previously-undetected failure class this finding described (`DEVICE_TYPES` and `DeviceMethod::from_name` drifting apart), turning a three-files-removed crash into a same-PR test failure for that case. All 18 current names pass.
+
+Original finding: `env/builtins.rs:25-77` (`DEVICE_TYPES`), `semantic/ir/ty.rs:178-200` (`DeviceMethod::from_name`), `codegen/lower/expr.rs:187-312` (lowering match arms) must all agree by hand. A name present in the first table but missing from the second was silently skipped by `infer_method_call` (no `ResolvedKind` inserted, no error) and later panicked in `HirBuilder::build_expr_kind:381` (`panic!("MethodCall must resolve to MethodCall or DeviceMethodCall")`). All 18 current names lined up, so this wasn't live — but it was one unreviewed edit away from a three-files-removed crash. (§3.1 was this same failure mode, already realized via the third table.)
 
 ### 3.5 Anti-pattern — type-level acceptance guaranteed to fail two stages later with a worse error
 
@@ -375,11 +381,15 @@ Same finding as [§3.1](#31-fixed-2026-07-22-bug--reachable-panic-condition-meth
 
 `render/definitions.rs:32-34` emits `ROSTER(id, address, "name")` (numeric 2nd arg). Real grammar is `ROSTER(loco_id, string_literal, string_literal)` — two *string* arguments, no numeric address (the id itself is the address), and a required 3rd string this renderer omits entirely.
 
-### 5.7 BUG — `VPin` newtype can't represent every VPIN EXRAIL allows, and silently produces the wrong one at the boundary
+### 5.7 [FIXED 2026-07-22] BUG — `VPin` newtype can't represent every VPIN EXRAIL allows, and silently produces the wrong one at the boundary
 
-`codegen/types.rs:80`: `checked_int!(VPin, u16, 65535, ...)`.
-- Cannot represent negative VPINs (inverted-sensor-read semantics per `SPEC.md §4.3`) at all — `lower/device.rs`/`lower/ctx.rs` both do `u16::try_from`, which fails for any negative value, so the inverted-read feature is unreachable by construction.
-- Accepts 32768-65535, which aren't valid EXRAIL VPINs (the real type is `int16_t`, max 32767) — a VPin in that range renders as a plain positive decimal, but the real `V()` macro casts to `int16_t` first, silently wrapping it to a *negative* value at the C++ level — an unintended inverted-read sensor, produced with no warning. `codegen/hw/allocator.rs`'s `u16` allocation counter only errors at 65536, not 32768, so this is reachable given a large-enough hardware config, not just theoretical.
+**Fix:** `VPin` (`codegen/types.rs`) changed from `checked_int!(VPin, u16, 65535, ...)` to `checked_int!(VPin, i16, 32767, ...)`, matching the real EXRAIL `int16_t` range exactly (full domain, no in-range value rejected). `codegen/hw/allocator.rs`'s Phase 1/Phase 2 VPIN allocation loops now check `next_vpin.checked_add(pin_count) <= 32767` **before** pushing a board, not after — a check-after-push ordering (my own first attempt) could let the last board pushed before an overflow have a range extending past 32767, so the check now gates the push itself. Three call sites broken by the type change (`SensorId::new_checked(vpin.get())`/`SignalId::new_checked(...)` in `codegen/lower/device.rs`, expecting `u16`) now go through `u16::try_from(...).unwrap_or_else(|_| { push a LowerError; use 0 })` — reasoning that a device's own identity pin is always allocator-assigned (non-negative) in practice, so a negative value there indicates a real bug worth reporting rather than a case to silently wrap. `read_vpin_from_fields` (`codegen/lower/ctx.rs`) similarly switched from `u16::try_from` to `i16::try_from`. Regression tests: `vpin_represents_negative_values`, `vpin_accepts_full_i16_range`, `vpin_rejects_nothing_in_i16_range` (`codegen/types.rs`); existing allocator test `max_realistic_allocation_has_no_overlapping_vpin_ranges` updated for the new ceiling (128×255=32640 boards, was 255×255=65025); new test `vpin_overflow_triggers_at_32767_not_65535` confirms the ceiling moved.
+
+**Known remaining boundary, out of scope for this fix:** there's currently no Rail-level syntax to author a negative pin at all — every `Ty::Pin` field is allocator-managed and always non-negative — so full inverted-read support (a user actually writing a negative VPIN) would need `SensorId`/`SignalId` to become signed too, which is a deeper feature than this range-correctness fix. `VPin` itself can now represent the value; a device's own identity-pin derivation still can't consume one.
+
+Original finding: `codegen/types.rs:80`: `checked_int!(VPin, u16, 65535, ...)`.
+- Could not represent negative VPINs (inverted-sensor-read semantics per `SPEC.md §4.3`) at all — `lower/device.rs`/`lower/ctx.rs` both did `u16::try_from`, which failed for any negative value, so the inverted-read feature was unreachable by construction.
+- Accepted 32768-65535, which aren't valid EXRAIL VPINs (the real type is `int16_t`, max 32767) — a VPin in that range rendered as a plain positive decimal, but the real `V()` macro casts to `int16_t` first, silently wrapping it to a *negative* value at the C++ level — an unintended inverted-read sensor, produced with no warning. `codegen/hw/allocator.rs`'s `u16` allocation counter only errored at 65536, not 32768, so this was reachable given a large-enough hardware config, not just theoretical.
 
 ### 5.8 [FIXED 2026-07-22] BUG — `POM` given the same explicit-ID-in-wrong-macro treatment as loco movement
 
@@ -405,13 +415,19 @@ None of `PRINT`/`SERIAL`/`BROADCAST`/`LCD`/`SCREEN`/`MESSAGE`/`PARSE`/`WITHROTTL
 
 **Files covered:** `compile.rs`, `core/{id,id_vec,id_map}.rs`, `shared/{diagnostic,interner}.rs`, `error.rs`, `unit.rs`, `loco-cli/src/{main,commands/{init,check,build,config}}.rs`.
 
-### 6.1 BUG — reachable panic on malformed `hardware.toml`
+### 6.1 [FIXED 2026-07-22] BUG — reachable panic on malformed `hardware.toml`
 
-`loco-cli/src/commands/config.rs:159-163,234-238`. `doc["board"].or_insert(...).as_array_of_tables_mut().unwrap()` panics if `board`/`instance` already exists as a non-array-of-tables TOML item (an easy hand-edit typo: `[board]` instead of `[[board]]`). `railc config board add` then panics with a raw Rust message instead of a diagnostic. Zero test coverage exists for `config.rs` at all.
+**Fix:** extracted the `doc[key].or_insert(...).as_array_of_tables_mut()...push(...)` logic into a pure helper, `push_into_array_of_tables(doc, array_key, entry) -> Result<(), String>` (`config.rs`), used by both `cmd_board_add`'s `[[board]]` insert and `cmd_instance_add`'s `[[instance]]` insert. On a malformed section it now returns a descriptive `Err` instead of panicking; both call sites handle it with the file's existing `eprintln!("{} {e}", ...); process::exit(1);` idiom, so the CLI still exits non-zero but with a clean message instead of a raw Rust panic. Being a pure `Result`-returning function (no I/O), it's directly unit-testable — unlike the interactive `dialoguer`-based flow around it (see test-coverage note below). Regression tests (`config.rs`, new `#[cfg(test)] mod tests`): `push_into_array_of_tables_creates_array_when_absent`, `push_into_array_of_tables_appends_to_existing_array`, `push_into_array_of_tables_errors_on_malformed_section`.
 
-### 6.2 BUG — invalid numeric CLI input silently coerced to a default, not rejected
+Original finding: `loco-cli/src/commands/config.rs:159-163,234-238`. `doc["board"].or_insert(...).as_array_of_tables_mut().unwrap()` panicked if `board`/`instance` already existed as a non-array-of-tables TOML item (an easy hand-edit typo: `[board]` instead of `[[board]]`). `railc config board add` then panicked with a raw Rust message instead of a diagnostic. Zero test coverage existed for `config.rs` at all.
 
-`config.rs:155,228`: `pin_count.parse().unwrap_or(16)` / `count_input.parse().unwrap_or(1)` silently replace unparseable input with a default and write it to disk with no warning — a mistyped value is silently ignored, and the user has no way to know their input wasn't honored.
+### 6.2 [FIXED 2026-07-22] BUG — invalid numeric CLI input silently coerced to a default, not rejected
+
+**Fix:** extracted a pure helper, `parse_count(field_label, input) -> Result<i64, String>` (`config.rs`), used for both pin-count (`cmd_board_add`) and instance-count (`cmd_instance_add`) parsing. Unparseable input now returns a descriptive `Err` (naming the field and the raw input), handled at each call site with `eprintln!`+`process::exit(1)` instead of silently substituting a default and writing it to disk. Regression tests: `parse_count_accepts_valid_number`, `parse_count_rejects_non_numeric_input`.
+
+**Test-coverage note:** `config board add`/`config instance add` are interactive (`dialoguer::Input`/`Select`), and `dialoguer` refuses to run at all when stdin isn't a real TTY ("IO error: not a terminal") — confirmed by writing piped-stdin subprocess tests in `cli_tests.rs` and observing both scenarios (malformed TOML, invalid numeric input) fail identically at the very first prompt, unrelated to the fix's correctness. Full end-to-end CLI coverage of these two commands isn't viable without a pty-emulation dependency this crate doesn't have — §6.1/§6.2 are instead unit-tested directly against the pure, `Result`-returning helpers above, which is why the fix was structured as an extraction rather than an inline change.
+
+Original finding: `config.rs:155,228`: `pin_count.parse().unwrap_or(16)` / `count_input.parse().unwrap_or(1)` silently replaced unparseable input with a default and wrote it to disk with no warning — a mistyped value was silently ignored, and the user had no way to know their input wasn't honored.
 
 ### 6.3 Anti-pattern — `CompileErrorKind`'s `Display` dumps raw `Debug` output for the most common real-world error case
 
@@ -449,9 +465,9 @@ A user who misconfigures a board/instance has no CLI-driven way to fix it short 
 
 Contrary to its module doc in `lib.rs`, `unit.rs` is 8 lines of comments exporting nothing, referenced nowhere in the workspace. Should either be removed or clearly marked as scaffolding for a future milestone.
 
-### 6.12 GAP — no test coverage for the `config` or `init` CLI subcommands
+### 6.12 [PARTIALLY FIXED 2026-07-22] GAP — no test coverage for the `config` or `init` CLI subcommands
 
-`loco-cli/tests/cli_tests.rs` covers only `check`/`build` — §6.1's panic and §6.2's silent-default bug are both untested and would ship unnoticed.
+`loco-cli/tests/cli_tests.rs` still covers only `check`/`build` — the interactive `config`/`init` commands remain untestable end-to-end (see the test-coverage note under §6.2). As of the §6.1/§6.2 fix, the pure logic those commands rely on (`parse_count`, `push_into_array_of_tables` in `config.rs`) is unit-tested directly, so the two specific bugs originally called out here no longer ship unnoticed — but subcommand-level integration coverage is still absent.
 
 ### Ruled out
 - No non-exhaustive `match` risk found in `core/id*.rs`; the typed-ID guarantee looked properly enforced everywhere checked.

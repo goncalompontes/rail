@@ -24,6 +24,30 @@ pub fn run(args: &ConfigArgs) {
     }
 }
 
+/// Parse a user-entered count (pin count / instance count) as `i64`.
+/// Pure and testable — no I/O, no process exit.
+fn parse_count(field_label: &str, input: &str) -> Result<i64, String> {
+    input
+        .parse::<i64>()
+        .map_err(|e| format!("invalid {field_label} '{input}': {e}"))
+}
+
+/// Push `entry` into `doc[array_key]`, creating the array-of-tables if
+/// absent. Errors (rather than panicking) if `array_key` already exists
+/// as some other TOML item shape, e.g. a hand-written `[board]` table
+/// instead of the expected `[[board]]` array-of-tables.
+fn push_into_array_of_tables(doc: &mut DocumentMut, array_key: &str, entry: toml_edit::Table) -> Result<(), String> {
+    let item = doc[array_key].or_insert(Item::ArrayOfTables(toml_edit::ArrayOfTables::new()));
+    let Some(array) = item.as_array_of_tables_mut() else {
+        return Err(format!(
+            "hardware.toml has a malformed [{array_key}] section (expected [[{array_key}]] array-of-tables, \
+             found a different TOML item); fix or remove it manually and retry."
+        ));
+    };
+    array.push(entry);
+    Ok(())
+}
+
 fn find_project_dir() -> PathBuf {
     let mut current = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     loop {
@@ -152,15 +176,13 @@ fn cmd_board_add(hw_path: &Path) {
     pin_table.insert("kind", Value::from(
         kind_list.iter().map(|k| Value::from(k.as_str())).collect::<toml_edit::Array>()
     ));
-    let count_val: i64 = pin_count.parse().unwrap_or(16);
+    let count_val = parse_count("pin count", &pin_count)
+        .unwrap_or_else(|e| { eprintln!("{} {e}", "error:".red().bold()); process::exit(1); });
     pin_table.insert("count", Value::from(count_val));
     board["pins"] = value(pin_table);
 
-    doc["board"]
-        .or_insert(Item::ArrayOfTables(toml_edit::ArrayOfTables::new()))
-        .as_array_of_tables_mut()
-        .unwrap()
-        .push(board);
+    push_into_array_of_tables(&mut doc, "board", board)
+        .unwrap_or_else(|e| { eprintln!("{} {e}", "error:".red().bold()); process::exit(1); });
 
     fs::write(hw_path, doc.to_string())
         .unwrap_or_else(|e| { eprintln!("{} Error writing: {e}", "error:".red().bold()); process::exit(1); });
@@ -225,20 +247,63 @@ fn cmd_instance_add(hw_path: &Path) {
 
     let mut instance = toml_edit::Table::new();
     instance["type"] = value(&type_name);
-    let count_val: i64 = count_input.parse().unwrap_or(1);
+    let count_val = parse_count("instance count", &count_input)
+        .unwrap_or_else(|e| { eprintln!("{} {e}", "error:".red().bold()); process::exit(1); });
     instance["count"] = value(count_val);
     if !address.is_empty() {
         instance["address"] = value(&address);
     }
 
-    doc["instance"]
-        .or_insert(Item::ArrayOfTables(toml_edit::ArrayOfTables::new()))
-        .as_array_of_tables_mut()
-        .unwrap()
-        .push(instance);
+    push_into_array_of_tables(&mut doc, "instance", instance)
+        .unwrap_or_else(|e| { eprintln!("{} {e}", "error:".red().bold()); process::exit(1); });
 
     fs::write(hw_path, doc.to_string())
         .unwrap_or_else(|e| { eprintln!("{} Error writing: {e}", "error:".red().bold()); process::exit(1); });
 
     println!("{} Added board instance `{}` (count: {})", "✓".green(), type_name, count_input);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{parse_count, push_into_array_of_tables};
+    use toml_edit::DocumentMut;
+
+    #[test]
+    fn parse_count_accepts_valid_number() {
+        assert_eq!(parse_count("pin count", "16"), Ok(16));
+    }
+
+    #[test]
+    fn parse_count_rejects_non_numeric_input() {
+        let err = parse_count("pin count", "sixteen").unwrap_err();
+        assert!(err.contains("invalid pin count 'sixteen'"), "error was: {err}");
+    }
+
+    #[test]
+    fn push_into_array_of_tables_creates_array_when_absent() {
+        let mut doc: DocumentMut = "".parse().unwrap();
+        let mut entry = toml_edit::Table::new();
+        entry["name"] = toml_edit::value("boardA");
+        push_into_array_of_tables(&mut doc, "board", entry).expect("should succeed on empty doc");
+        assert!(doc["board"].as_array_of_tables().is_some());
+        assert_eq!(doc["board"].as_array_of_tables().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn push_into_array_of_tables_appends_to_existing_array() {
+        let mut doc: DocumentMut = "[[board]]\nname = \"boardA\"\n".parse().unwrap();
+        let mut entry = toml_edit::Table::new();
+        entry["name"] = toml_edit::value("boardB");
+        push_into_array_of_tables(&mut doc, "board", entry).expect("should succeed");
+        assert_eq!(doc["board"].as_array_of_tables().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn push_into_array_of_tables_errors_on_malformed_section() {
+        // `[board]` (a single table), not `[[board]]` (array-of-tables).
+        let mut doc: DocumentMut = "[board]\nname = \"boardA\"\n".parse().unwrap();
+        let entry = toml_edit::Table::new();
+        let err = push_into_array_of_tables(&mut doc, "board", entry).unwrap_err();
+        assert!(err.contains("malformed [board] section"), "error was: {err}");
+    }
 }

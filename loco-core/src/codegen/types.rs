@@ -77,7 +77,7 @@ checked_int!(LocoId, u16, 32767, "Loco ID / DCC address 1–32767.");
 checked_int!(SensorId, u16, 32767, "Sensor ID 1+.");
 
 // ── Virtual pin: 0+ (0–255 reserved for RESERVE/FREE/LATCH) ─
-checked_int!(VPin, u16, 65535, "Virtual pin number. IDs 0–255 are reserved for RESERVE/FREE/LATCH.");
+checked_int!(VPin, i16, 32767, "Virtual pin number, -32768..32767 (real EXRAIL VPINs are int16_t). IDs 0–255 are reserved for RESERVE/FREE/LATCH. Negative values mean an inverted sensor read.");
 
 // ── Block ID: 0–255 (RESERVE/FREE namespace) ──────────────
 checked_int!(BlockId, u8, 255, "Block ID 0–255 (RESERVE/FREE namespace).");
@@ -134,3 +134,40 @@ checked_int!(RouteId, u16, 32767, "Route ID 1–32767.");
 
 // ── Turntable ID: 1+ ─────────────────────────────────────
 checked_int!(TurntableId, u16, 32767, "Turntable ID 1+.");
+
+#[cfg(test)]
+mod tests {
+    use super::VPin;
+
+    /// §5.7 regression: `VPin` used to be `u16` (0..=65535), making
+    /// negative VPINs (real EXRAIL's inverted-sensor-read encoding)
+    /// unrepresentable, and silently accepting 32768..=65535 (not valid
+    /// EXRAIL — the real type is `int16_t`, which those values wrap
+    /// negative in the generated C++ with no warning). Now `i16`, matching
+    /// the real range exactly.
+    #[test]
+    fn vpin_represents_negative_values() {
+        let v = VPin::new(-5).expect("negative VPINs (inverted read) must be representable");
+        assert_eq!(v.get(), -5);
+        assert_eq!(v.to_string(), "-5", "must render as a signed decimal, not wrap positive");
+    }
+
+    #[test]
+    fn vpin_accepts_full_i16_range() {
+        assert!(VPin::new(32767).is_some(), "32767 is the real EXRAIL VPIN max");
+        assert!(VPin::new(i16::MIN).is_some(), "i16::MIN is representable");
+    }
+
+    #[test]
+    fn vpin_rejects_nothing_in_i16_range() {
+        // Unlike most checked_int! types, VPin's valid range is the FULL
+        // i16 domain (max == i16::MAX) — there is no in-range value that
+        // should be rejected, and no way to construct an out-of-range
+        // i16 to begin with. This test exists mainly to document that
+        // invariant explicitly, since it's easy to assume (wrongly) that
+        // negative values need special-casing in the macro.
+        for n in [i16::MIN, -1, 0, 1, 32767] {
+            assert!(VPin::new(n).is_some(), "VPin::new({n}) should always succeed");
+        }
+    }
+}

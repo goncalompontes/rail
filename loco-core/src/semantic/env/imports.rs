@@ -26,6 +26,7 @@ impl<'prog> Env<'prog> {
             ModuleId<'prog>,
             SimpleSpan,
             Option<ModuleId<'prog>>,
+            Spur,
             ImportKind<'prog>,
         )> = Vec::new();
 
@@ -39,11 +40,13 @@ impl<'prog> Env<'prog> {
                     ProgramItem::Import(ImportDecl::Wildcard { path, span }) => {
                         let segs: Vec<Spur> = path.segments.iter().map(|s| s.name).collect();
                         let target = self.resolve_path_by_segments(&segs);
-                        resolved.push((id, *span, target, ImportKind::Wildcard));
+                        let bound_name = *segs.last().expect("import path has at least one segment");
+                        resolved.push((id, *span, target, bound_name, ImportKind::Wildcard));
                     }
                     ProgramItem::Import(ImportDecl::Selected { path, names }) => {
                         let segs: Vec<Spur> = path.segments.iter().map(|s| s.name).collect();
                         let target = self.resolve_path_by_segments(&segs);
+                        let bound_name = *segs.last().expect("import path has at least one segment");
 
                         // Check visibility of each imported name via namespace lookup.
                         if let Some(target_id) = target
@@ -66,7 +69,7 @@ impl<'prog> Env<'prog> {
                             }
                         }
 
-                        resolved.push((id, path.span, target, ImportKind::Selected(names)));
+                        resolved.push((id, path.span, target, bound_name, ImportKind::Selected(names)));
                     }
                     _ => {}
                 }
@@ -74,13 +77,13 @@ impl<'prog> Env<'prog> {
         }
 
         // Second pass: apply imports (write to each module's namespace)
-        for (importer_id, span, target, kind) in &resolved {
+        for (importer_id, span, target, bound_name, kind) in &resolved {
             match target {
                 Some(target_id) => {
                     let ModuleKind::File(file) = self.modules.get_mut(importer_id) else {
                         continue;
                     };
-                    file.namespace.insert_import(*target_id, *kind);
+                    file.namespace.insert_import(*target_id, *bound_name, *kind);
                 }
                 None => {
                     emit_span(diags, *span, "module not found in import path");

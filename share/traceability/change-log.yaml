@@ -8,6 +8,139 @@
 # Format version: 1
 
 changes:
+  - id: "change-2026-0722-004"
+    date: "2026-07-22"
+    summary: "Fix remaining confirmed-live COMPILER_REVIEW.md findings: parser field-value/nested-block bugs, folder-import qualified calls, device-method table consistency test, VPin i16 range correction, CLI panic/silent-default fixes"
+    author: "agent"
+
+    affected_files:
+      - path: "loco-core/src/parser/combinator/binding.rs"
+        relationship: "direct"
+      - path: "loco-core/src/parser/combinator/stmt.rs"
+        relationship: "direct"
+      - path: "loco-core/src/semantic/check/namespace.rs"
+        relationship: "direct"
+      - path: "loco-core/src/semantic/env/imports.rs"
+        relationship: "direct"
+      - path: "loco-core/src/semantic/env/builtins.rs"
+        relationship: "direct"
+      - path: "loco-core/src/codegen/types.rs"
+        relationship: "direct"
+      - path: "loco-core/src/codegen/lower/device.rs"
+        relationship: "direct"
+      - path: "loco-core/src/codegen/lower/ctx.rs"
+        relationship: "direct"
+      - path: "loco-core/src/codegen/hw/allocator.rs"
+        relationship: "direct"
+      - path: "loco-cli/src/commands/config.rs"
+        relationship: "direct"
+      - path: "loco-cli/tests/cli_tests.rs"
+        relationship: "supporting"
+
+    concepts_affected:
+      - "parser field-value and nested-block-tail correctness"
+      - "folder-scoped import resolution for qualified procedure calls"
+      - "device-method table consistency (DEVICE_TYPES vs. DeviceMethod::from_name)"
+      - "VPIN range correctness (signed int16_t semantics, inverted-sensor-read encoding)"
+      - "CLI hardware.toml editing robustness (malformed TOML, invalid numeric input)"
+
+    implementation_areas:
+      - "parser/combinator"
+      - "semantic/check/namespace"
+      - "semantic/env/imports"
+      - "semantic/env/builtins"
+      - "codegen/types"
+      - "codegen/lower/device"
+      - "codegen/lower/ctx"
+      - "codegen/hw/allocator"
+      - "loco-cli/commands/config"
+
+    tests:
+      - path: "loco-core/src/parser/combinator/binding.rs"
+        kind: "inline"
+        count: 8
+      - path: "loco-core/src/parser/combinator/stmt.rs"
+        kind: "inline"
+        count: 1
+      - path: "loco-core/src/semantic/check/namespace.rs"
+        kind: "inline"
+        count: 1
+      - path: "loco-core/src/semantic/env/builtins.rs"
+        kind: "inline"
+        count: 1
+      - path: "loco-core/src/codegen/types.rs"
+        kind: "inline"
+        count: 3
+      - path: "loco-core/src/codegen/hw/allocator.rs"
+        kind: "inline"
+        count: 1
+      - path: "loco-cli/src/commands/config.rs"
+        kind: "inline"
+        count: 5
+
+    behavior_changes:
+      - "constructor field values that start with an identifier but continue into a call, field access, qualified path, or binary expression (e.g. new Sensor { addr: get_addr() }, other.addr, modx::CONST, x + 1) now parse correctly instead of silently truncating to just the leading identifier"
+      - "a bare nested block ({ 42 } true;) can now carry a non-final tail value instead of only being usable as the last statement of its enclosing block"
+      - "qualified procedure calls into a folder-imported module's contents (e.g. import sub; ... sub::helper::bar()) now resolve correctly, to arbitrary folder-nesting depth, instead of failing with a 'cannot find in this scope' error"
+      - "VPin is now i16 (-32768..32767, matching real EXRAIL int16_t VPINs) instead of u16 (0..65535) — negative VPINs (inverted-sensor-read encoding) are now representable at the type level, and the allocator's overflow ceiling moved from 65535 to the correct 32767"
+      - "railc config board add / config instance add no longer panic with a raw Rust message on a malformed hardware.toml (e.g. hand-edited [board] instead of [[board]]) — they now print a clean error and exit 1"
+      - "railc config board add / config instance add no longer silently substitute a default (16 / 1) for an unparseable pin-count or instance-count input — they now print a clean error and exit 1"
+
+    potentially_affected_sections:
+      - id: "report.ch03.rail-language"
+        reason: "constructor field-value grammar and nested-block tail-expression semantics both corrected — any report example relying on the old (broken) parsing behavior needs review"
+        confidence: "likely"
+      - id: "report.ch04.name-resolution"
+        reason: "folder-scoped imports now support qualified calls into their contents, a previously-unsupported project layout"
+        confidence: "definite"
+      - id: "report.ch04.hw-allocation"
+        reason: "VPin range corrected from u16 to i16 (32767 ceiling, not 65535) — affects any report claim about VPIN capacity or allocation limits"
+        confidence: "definite"
+      - id: "report.ch05.cli-usage"
+        reason: "config board add / config instance add error-handling behavior changed from panic/silent-default to clean error+exit"
+        confidence: "likely"
+      - id: "report.ch05.unit-tests"
+        reason: "20 new inline tests added across binding.rs, stmt.rs, namespace.rs, builtins.rs, types.rs, allocator.rs, config.rs"
+        confidence: "likely"
+
+    notes: |
+      This batch closes 7 of the confirmed-live findings identified but not
+      yet fixed by change-2026-0722-003: §1.1 (field-value truncation), §1.2
+      (nested-block tail), §2.13 (folder-import qualified calls), §3.4
+      (device-method table consistency test), §5.7 (VPin range), §6.1/§6.2
+      (CLI panic/silent-default). Full technical writeup is in
+      COMPILER_REVIEW.md's per-section [FIXED 2026-07-22] annotations.
+
+      Notable implementation details for whoever revises the report:
+      (1) §1.1's fix required discovering that chumsky 0.13's `and_is`
+      combinator reruns its second parser from the same starting position as
+      the first (not from where the first parser ended), making it unusable
+      for "next token isn't X" lookaheads — `.then_ignore(other.not())` is
+      the correct idiom, documented in a code comment in binding.rs for
+      future maintainers.
+      (2) §5.7's VPin fix surfaced a real architectural boundary, not just a
+      range bug: there is currently no Rail-level syntax to author a
+      negative VPIN at all (every Ty::Pin field is allocator-managed and
+      always non-negative), so full inverted-read support would additionally
+      require SensorId/SignalId to become signed — out of scope here and
+      left as a documented, not silently-claimed-fixed, limitation.
+      (3) §6.1/§6.2's CLI fixes could not be covered by true end-to-end
+      integration tests: dialoguer::Input::interact_text() hard-requires a
+      real TTY and refuses piped stdin entirely ("IO error: not a
+      terminal"), confirmed by writing and then removing two failing
+      subprocess tests. The fix was instead structured as an extraction of
+      the core logic into pure, Result-returning helpers
+      (parse_count, push_into_array_of_tables) that are unit-tested
+      directly — this is why config.rs's diff is larger than a minimal
+      inline fix would have been.
+
+      Not part of this batch's scope: §1.3 (unary operator nesting
+      asymmetry), §2.14 (qualified-path HashMap-ordering fragility), §3.3/
+      §3.5 (type-checker anti-patterns), §5.9 (no string escaping in the
+      renderer), §6.10-6.12 (CLI config Remove/Edit gap, unit.rs placeholder,
+      remaining config/init integration-test gap for non-panic paths).
+    git_branch: "report-restructuring"
+
   - id: "change-2026-0722-003"
     date: "2026-07-22"
     summary: "Fix remaining COMPILER_REVIEW.md findings: EXRAIL opcode correctness (SIGNAL/ROSTER/opcode sweep), pretty-printer round-trip, name-resolution gaps, HW-allocation error handling"

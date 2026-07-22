@@ -109,16 +109,24 @@ pub fn allocate(config: &HardwareConfig) -> AllocationResult {
                 continue;
             }
 
-            boards.push(AllocatedBoard {
-                type_name: inst.type_name.clone(),
-                address: addr,
-                pins: board_type.pins.clone(),
-                vpin_offset: next_vpin,
-            });
+            // Real EXRAIL VPINs are int16_t (max 32767, per VPin's own
+            // range) — validate *this* board's whole range fits before
+            // pushing it, not just that the next offset would be in range
+            // (checking only the next offset would let a board's own
+            // range run past 32767 while still "fitting" by that weaker
+            // check).
             match next_vpin.checked_add(board_type.pins.count as u16) {
-                Some(v) => next_vpin = v,
-                None => {
-                    errors.push("VPIN overflow: too many boards allocated".into());
+                Some(v) if v <= 32767 => {
+                    boards.push(AllocatedBoard {
+                        type_name: inst.type_name.clone(),
+                        address: addr,
+                        pins: board_type.pins.clone(),
+                        vpin_offset: next_vpin,
+                    });
+                    next_vpin = v;
+                }
+                _ => {
+                    errors.push("VPIN overflow: too many boards allocated (VPIN range is 0–32767)".into());
                     // next_vpin can't advance further — stop allocating
                     // entirely (across all remaining instances too), or
                     // every later board would be handed this same stale
@@ -156,17 +164,19 @@ pub fn allocate(config: &HardwareConfig) -> AllocationResult {
         }
 
         for &addr in available.iter().take(actual_count as usize) {
-            claimed.insert(addr);
-            boards.push(AllocatedBoard {
-                type_name: inst.type_name.clone(),
-                address: addr,
-                pins: board_type.pins.clone(),
-                vpin_offset: next_vpin,
-            });
             match next_vpin.checked_add(board_type.pins.count as u16) {
-                Some(v) => next_vpin = v,
-                None => {
-                    errors.push("VPIN overflow: too many boards allocated".into());
+                Some(v) if v <= 32767 => {
+                    claimed.insert(addr);
+                    boards.push(AllocatedBoard {
+                        type_name: inst.type_name.clone(),
+                        address: addr,
+                        pins: board_type.pins.clone(),
+                        vpin_offset: next_vpin,
+                    });
+                    next_vpin = v;
+                }
+                _ => {
+                    errors.push("VPIN overflow: too many boards allocated (VPIN range is 0–32767)".into());
                     break 'phase2;
                 }
             }
@@ -305,32 +315,80 @@ mod tests {
     /// check, confirming the `break` fix doesn't false-positive there.
     #[test]
     fn max_realistic_allocation_has_no_overlapping_vpin_ranges() {
+        // 128 boards x 255 pins = 32640, just under the real EXRAIL VPIN
+        // ceiling of 32767 (VPins are int16_t, per §5.7's fix) — the
+        // largest allocation that should succeed cleanly.
         let config = HardwareConfig {
             board: vec![BoardType {
                 name: "Big".into(),
                 description: None,
-                // 0x00..=0xFE (255 addresses) — avoids the *separate*,
-                // already-tracked §4.6 bug where a full 256-address range
-                // truncates `available.len() as u8` to 0; unrelated to
-                // this test's target (§4.6b).
-                address_range: AddressRange { start: 0x00, end: 0xFE },
+                address_range: AddressRange { start: 0x00, end: 0x7F }, // 128 addresses
                 pins: PinCapabilities { kind: vec![PinKind::DigitalOut], count: 255 },
             }],
             instance: vec![BoardInstance {
                 type_name: "Big".into(),
-                count: 255, // u8::MAX, but capped by 255 available addresses
+                count: 128,
                 address: None,
             }],
         };
         let result = allocate(&config);
         assert!(result.errors.is_empty(), "unexpected errors: {:?}", result.errors);
-        assert_eq!(result.boards.len(), 255);
+        assert_eq!(result.boards.len(), 128);
+        assert!(result.next_free_vpin <= 32767, "got {}", result.next_free_vpin);
         // No two boards should claim overlapping VPIN ranges.
         let mut ranges: Vec<(u16, u16)> = result
             .boards
             .iter()
             .map(|b| (b.vpin_offset, b.vpin_offset + b.pins.count as u16))
             .collect();
+        ranges.sort();
+        for i in 1..ranges.len() {
+            assert!(
+                ranges[i - 1].1 <= ranges[i].0,
+                "overlapping VPIN ranges: {:?} and {:?}",
+                ranges[i - 1],
+                ranges[i]
+            );
+        }
+    }
+
+    /// §4.6b/§5.7: overflow must now trigger at the real VPIN ceiling
+    /// (32767), not the old u16::MAX (65535) — and must not double-
+    /// allocate: every board that *was* placed keeps a valid, non-
+    /// overlapping range, and no board is placed past the ceiling.
+    #[test]
+    fn vpin_overflow_triggers_at_32767_not_65535() {
+        let config = HardwareConfig {
+            board: vec![BoardType {
+                name: "Big".into(),
+                description: None,
+                // 0x00..=0xFE (255 addresses, not the full 256 — avoids
+                // the separate, already-tracked §4.6 truncation bug).
+                address_range: AddressRange { start: 0x00, end: 0xFE },
+                pins: PinCapabilities { kind: vec![PinKind::DigitalOut], count: 255 },
+            }],
+            instance: vec![BoardInstance {
+                type_name: "Big".into(),
+                count: 129, // 129 * 255 = 32895 > 32767, well within the 255 available addresses
+                address: None,
+            }],
+        };
+        let result = allocate(&config);
+        assert!(
+            result.errors.iter().any(|e| e.contains("VPIN overflow")),
+            "expected a VPIN overflow error, got: {:?}",
+            result.errors
+        );
+        // Every board actually placed must still have a fully in-range,
+        // non-overlapping VPIN allocation.
+        let mut ranges: Vec<(u16, u16)> = result
+            .boards
+            .iter()
+            .map(|b| (b.vpin_offset, b.vpin_offset + b.pins.count as u16))
+            .collect();
+        for &(_, end) in &ranges {
+            assert!(end <= 32768, "board range end {end} exceeds VPIN ceiling");
+        }
         ranges.sort();
         for i in 1..ranges.len() {
             assert!(

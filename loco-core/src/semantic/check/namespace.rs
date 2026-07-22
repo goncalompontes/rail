@@ -14,7 +14,14 @@ use crate::semantic::ir::ty::{ProcDef, Ty};
 pub struct Namespace<'prog> {
     types: HashMap<Spur, Ty>,
     procs: HashMap<Spur, (Id<ProcDef>, ast::Visibility)>,
-    imports: HashMap<ModuleId<'prog>, ImportKind<'prog>>,
+    /// Keyed by the imported module's `ModuleId`; the `Spur` is the name
+    /// the import was bound under (the last segment of the import path,
+    /// e.g. `sub` for `import sub` or `import sub::*`). A `File` module
+    /// self-identifies via `rel_path`'s stem, but a `Folder` module has no
+    /// path of its own — this is the only way to know what name a folder
+    /// import was referenced by, needed for qualified calls into it
+    /// (`sub::helper::bar()`).
+    imports: HashMap<ModuleId<'prog>, (Spur, ImportKind<'prog>)>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -65,8 +72,8 @@ impl<'prog> Namespace<'prog> {
         self.procs.get(&name).map(|(_, vis)| *vis)
     }
 
-    pub fn insert_import(&mut self, module_id: ModuleId<'prog>, kind: ImportKind<'prog>) {
-        self.imports.insert(module_id, kind);
+    pub fn insert_import(&mut self, module_id: ModuleId<'prog>, name: Spur, kind: ImportKind<'prog>) {
+        self.imports.insert(module_id, (name, kind));
     }
 
     /// Resolve a possibly multi-segment path to a proc ID.
@@ -86,7 +93,7 @@ impl<'prog> Namespace<'prog> {
                 return Some(*id);
             }
             // Then check each import
-            for (imported_id, kind) in &self.imports {
+            for (imported_id, (_bound_name, kind)) in &self.imports {
                 let ModuleKind::File(imported) = &modules[*imported_id] else {
                     continue;
                 };
@@ -115,41 +122,22 @@ impl<'prog> Namespace<'prog> {
             }
             None
         } else if segments.len() >= 2 {
-            // Multi-segment: first segment is the imported module name
+            // Multi-segment: first segment is the name the import was
+            // bound under — could be a `File` (module re-export chains)
+            // or a `Folder` (a directory of `.rail` files), so descend via
+            // the shared `resolve_through_module` helper, which handles
+            // both and recurses to arbitrary depth.
             let module_name = segments[0];
-            // Find which import maps to this name
-            for (imported_id, _kind) in &self.imports {
-                let ModuleKind::File(imported) = &modules[*imported_id] else {
+            for (imported_id, (bound_name, _kind)) in &self.imports {
+                if *bound_name != module_name {
                     continue;
-                };
-                // Check if imported module's file stem matches module_name
-                let stem = imported
-                    .rel_path
-                    .file_stem()
-                    .map(|s| s.to_string_lossy().to_string())
-                    .unwrap_or_default();
-                if interner::resolve(module_name) == stem {
-                    let remaining = PathIdent {
-                        segments: &path.segments[1..],
-                        span: path.span,
-                        id: path.segments[1].id,
-                    };
-                    // Direct qualified call (`module::proc()`) — check
-                    // visibility here explicitly, since the single-segment
-                    // branch below is also used for genuinely-local
-                    // same-module lookups (where Private is fine) and
-                    // can't tell the two contexts apart on its own.
-                    if remaining.segments.len() == 1 {
-                        let name = remaining.segments[0].name;
-                        return imported.namespace.lookup_proc(name).copied().filter(|_| {
-                            imported.namespace.lookup_proc_visibility(name)
-                                != Some(ast::Visibility::Private)
-                        });
-                    }
-                    return imported
-                        .namespace
-                        .resolve_proc(&remaining, modules, root_id);
                 }
+                let remaining = PathIdent {
+                    segments: &path.segments[1..],
+                    span: path.span,
+                    id: path.segments[1].id,
+                };
+                return resolve_through_module(*imported_id, &remaining, modules, root_id);
             }
             None
         } else {
@@ -171,7 +159,7 @@ impl<'prog> Namespace<'prog> {
                 return Some(ty);
             }
             // Check imports
-            for (imported_id, kind) in &self.imports {
+            for (imported_id, (_bound_name, kind)) in &self.imports {
                 let ModuleKind::File(imported) = &modules[*imported_id] else {
                     continue;
                 };
@@ -195,6 +183,55 @@ impl<'prog> Namespace<'prog> {
             let _module_name = segments[0];
             // Multi-segment type resolution would go here (future)
             None
+        }
+    }
+}
+
+/// Resolve `remaining` (a path with its first, module-selecting segment
+/// already peeled off) starting from `module_id`. Handles both `File`
+/// modules (bottoms out directly, or recurses through the file's own
+/// imports for re-export chains) and `Folder` modules (peels one more
+/// segment via `children` and recurses) — this is what lets a qualified
+/// call reach into an imported folder's contents
+/// (`sub::helper::bar()`, `sub::helper::deeper::bar()`, ...) to arbitrary
+/// depth: each step consumes exactly one path segment, so recursion always
+/// terminates.
+fn resolve_through_module<'prog>(
+    module_id: ModuleId<'prog>,
+    remaining: &PathIdent<'prog>,
+    modules: &IdVec<ModuleKind<'prog>>,
+    root_id: ModuleId<'prog>,
+) -> Option<Id<ProcDef>> {
+    match &modules[module_id] {
+        ModuleKind::File(imported) => {
+            if remaining.segments.len() == 1 {
+                // Direct qualified call (`module::proc()`) — check
+                // visibility here explicitly, since a same-module local
+                // lookup (where Private is fine) can't be distinguished
+                // from an external qualified access any other way.
+                let name = remaining.segments[0].name;
+                imported.namespace.lookup_proc(name).copied().filter(|_| {
+                    imported.namespace.lookup_proc_visibility(name) != Some(ast::Visibility::Private)
+                })
+            } else {
+                imported.namespace.resolve_proc(remaining, modules, root_id)
+            }
+        }
+        ModuleKind::Folder(folder) => {
+            let next_name = remaining.segments[0].name;
+            let next_id = *folder.children.get(&next_name)?;
+            if remaining.segments.len() == 1 {
+                // e.g. `sub::helper` with no further segment — a module
+                // reference, not a proc call.
+                None
+            } else {
+                let next_remaining = PathIdent {
+                    segments: &remaining.segments[1..],
+                    span: remaining.span,
+                    id: remaining.segments[1].id,
+                };
+                resolve_through_module(next_id, &next_remaining, modules, root_id)
+            }
         }
     }
 }
@@ -236,6 +273,31 @@ mod tests {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.path);
         }
+    }
+
+    /// §2.13 regression: a qualified call must be able to reach into a
+    /// folder import's contents (`sub::helper::bar()`, `sub` being a
+    /// directory of `.rail` files, not a single file) — previously
+    /// silently unresolvable no matter how the target was imported.
+    #[test]
+    fn qualified_call_through_folder_import_resolves() {
+        let dir = TestDir::new();
+        std::fs::create_dir_all(dir.path().join("sub"))
+            .unwrap_or_else(|e| panic!("failed to create sub dir: {e}"));
+        std::fs::write(dir.path().join("sub/helper.rail"), "pub proc bar() {}\n")
+            .unwrap_or_else(|e| panic!("failed to write sub/helper.rail: {e}"));
+        dir.write_file(
+            "test.rail",
+            "import sub\n\nproc f() {\n    sub::helper::bar();\n}\n",
+        );
+
+        let arena = Bump::new();
+        Env::build(dir.path(), &arena).unwrap_or_else(|diags| {
+            panic!(
+                "sub::helper::bar() should resolve through the folder import, got: {:?}",
+                diags.iter().map(|d| &d.message).collect::<Vec<_>>()
+            );
+        });
     }
 
     /// §2.5 regression: a `Private` proc must be unreachable through a

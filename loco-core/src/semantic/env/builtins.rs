@@ -200,6 +200,36 @@ mod tests {
     use crate::semantic::check::store::DefStore;
     use crate::semantic::ir::ty::DeviceKind;
 
+    /// §3.4 regression: every method name declared in `DEVICE_TYPES` must
+    /// have a matching `DeviceMethod::from_name` arm — a name present in
+    /// one table but not the other is silently dropped by
+    /// `infer_method_call` (no error) and only surfaces later as a panic
+    /// in `HirBuilder::build_expr_kind`. This test is the consistency
+    /// check that catches the mismatch immediately instead.
+    #[test]
+    fn every_device_type_method_name_has_a_device_method() {
+        use crate::semantic::ir::ty::DeviceMethod;
+        for (type_name, _kind, _fields, methods, _pin_reqs) in DEVICE_TYPES {
+            for (method_name, _params) in *methods {
+                assert!(
+                    DeviceMethod::from_name(method_name).is_some(),
+                    "DEVICE_TYPES has method `{method_name}` on `{type_name}` with no \
+                     matching DeviceMethod::from_name arm in semantic/ir/ty.rs — \
+                     infer_method_call will silently drop it and builder.rs will \
+                     later panic",
+                );
+            }
+        }
+    }
+
+    // Deliberately no reverse-direction test (from_name -> DEVICE_TYPES):
+    // DeviceMethod's match arms aren't enumerable without either a crate
+    // dependency (strum) or a third hand-maintained name list, which would
+    // just reintroduce the exact "two lists must stay in sync by hand"
+    // risk this test exists to close. The forward direction above is the
+    // one that actually causes the silent-drop-then-panic bug; the reverse
+    // direction is at worst dead code, not a crash risk.
+
     #[test]
     fn device_type_table_has_five_entries() {
         assert_eq!(DEVICE_TYPES.len(), 5);
