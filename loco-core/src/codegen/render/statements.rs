@@ -35,7 +35,7 @@ pub fn render_sequence(seq: &ExrailSequence, w: &mut impl Write) -> std::io::Res
     Ok(())
 }
 
-fn render_block(block: &ExrailBlock, depth: usize, w: &mut impl Write) -> std::io::Result<()> {
+pub(super) fn render_block(block: &ExrailBlock, depth: usize, w: &mut impl Write) -> std::io::Result<()> {
     for stmt in &block.stmts {
         render_stmt(stmt, depth, w)?;
     }

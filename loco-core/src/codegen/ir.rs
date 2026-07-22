@@ -36,15 +36,9 @@ pub struct ExrailProgram {
 pub enum ExrailItem {
     Definition(ExrailDefinition),
     Sequence(ExrailSequence),
-    EventHandler(EventTrigger),
+    EventHandler { trigger: EventTrigger, block: ExrailBlock },
     Hal(HalDeclaration),
     HalIgnoreDefaults,
-}
-
-#[derive(Debug, Clone)]
-pub struct EventHandler {
-    pub trigger: EventTrigger,
-    pub handler: SequenceId,
 }
 
 /// A HAL board declaration.

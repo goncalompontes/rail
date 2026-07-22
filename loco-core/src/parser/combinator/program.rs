@@ -10,6 +10,7 @@ use crate::{
 use super::automation::automation_def_parser;
 use super::binding::binding_decl_parser;
 use super::composite::composite_def_parser;
+use super::event_handler::event_handler_parser;
 use super::import::import_parser;
 use super::proc::proc_def_parser;
 use super::route::route_def_parser;
@@ -32,6 +33,7 @@ where
         automation_def_parser(expr_parser.clone()).map(ProgramItem::Automation),
         binding_decl_parser(expr_parser.clone()).map(ProgramItem::Binding),
         composite_def_parser(expr_parser.clone()).map(ProgramItem::Composite),
+        event_handler_parser(expr_parser.clone()).map(ProgramItem::EventHandler),
         import_parser().map_with(
             |import, e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump, Ctx>>| {
                 ProgramItem::Import(e.state().arena.alloc(import))
@@ -276,6 +278,36 @@ mod tests {
     fn startup_with_body() {
         let source = "startup { 42; true; }";
         parse_ok(source);
+    }
+
+    // ── Event handler ────────────────────────────────────
+
+    #[test]
+    fn event_handler_empty_body() {
+        parse_ok("on sensor.is_active() { }");
+    }
+
+    #[test]
+    fn event_handler_with_body() {
+        parse_ok("on sensor.is_active() { sensor.is_active(); }");
+    }
+
+    #[test]
+    fn event_handler_produces_program_item_event_handler() {
+        use crate::parser::ast::ProgramItem;
+
+        let arena = Bump::new();
+        let source = "on sensor.is_active() { }";
+        let tokens: Vec<_> = lex(source).map(|(tok, _)| tok).collect();
+        let mut state = ParseState::new(&arena);
+
+        let program = program_parser()
+            .parse_with_state(tokens.as_slice(), &mut state)
+            .into_result()
+            .unwrap_or_else(|e| panic!("parse failed for {source:?}: {e:?}"));
+
+        assert_eq!(program.items.len(), 1);
+        assert!(matches!(program.items[0], ProgramItem::EventHandler(_)));
     }
 
     // ── Route ────────────────────────────────────────────

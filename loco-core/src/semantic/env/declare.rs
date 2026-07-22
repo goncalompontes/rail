@@ -91,6 +91,13 @@ impl<'prog> Env<'prog> {
                                 .insert_proc(name, id, ast::Visibility::Public);
                         }
                     }
+                    ProgramItem::EventHandler(decl) => {
+                        // No duplicate-detection needed — unlike `startup`,
+                        // multiple event handlers per file are expected and
+                        // legal.
+                        let id = self.store.allocate_proc();
+                        module.event_handlers.insert(decl.id, id);
+                    }
                     ProgramItem::Startup(_block) => {
                         if module.startup_proc.is_some() {
                             // `Block` carries no span of its own, so this
@@ -154,6 +161,18 @@ impl<'prog> Env<'prog> {
                             let proc_def = ProcDef {
                                 kind: ProcKind::Proc,
                                 name: interner::intern("__startup"),
+                                params: SmolVec::new(),
+                                param_ids: SmolVec::new(),
+                                ret: None,
+                            };
+                            self.store.define_proc(proc_id, proc_def);
+                        }
+                    }
+                    ProgramItem::EventHandler(decl) => {
+                        if let Some(proc_id) = module.event_handlers.get(&decl.id) {
+                            let proc_def = ProcDef {
+                                kind: ProcKind::Proc,
+                                name: interner::intern("__on"),
                                 params: SmolVec::new(),
                                 param_ids: SmolVec::new(),
                                 ret: None,

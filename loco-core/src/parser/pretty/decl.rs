@@ -271,6 +271,12 @@ impl<S> DisplayWith for ProgramItem<'_, S> {
             }
             ProgramItem::Binding(binding) => binding.fmt_with(f, ctx),
             ProgramItem::Composite(composite) => composite.fmt_with(f, ctx),
+            ProgramItem::EventHandler(decl) => {
+                f.write_str("on ")?;
+                decl.condition.fmt_with(f, ctx)?;
+                f.write_str(" ")?;
+                decl.body.fmt_with(f, ctx)
+            }
             ProgramItem::Import(import) => import.fmt_with(f, ctx),
             ProgramItem::Proc(proc_def) => proc_def.fmt_with(f, ctx),
             ProgramItem::Route(def) => {

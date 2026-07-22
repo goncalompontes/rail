@@ -159,67 +159,10 @@ pub struct CompDef {
 
 // ── Device methods ────────────────────────────────────
 
-/// A method callable on a device type.
-/// Each variant maps to an EXRAIL hardware instruction.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DeviceMethod {
-    // Turnout
-    TurnoutThrow,
-    TurnoutClose,
-    // Signal
-    SignalRed,
-    SignalGreen,
-    SignalAmber,
-    SignalIsRed,
-    SignalIsGreen,
-    SignalIsAmber,
-    // Sensor
-    SensorWait,
-    SensorIsActive,
-    SensorAt,
-    SensorAfter,
-    // Turnout condition
-    TurnoutIsClosed,
-    TurnoutIsThrown,
-    // Loco
-    LocoForward,
-    LocoReverse,
-    LocoStop,
-    LocoSetSpeed,
-    LocoFunctionOn,
-    LocoFunctionOff,
-}
-
-impl DeviceMethod {
-    /// Look up a `DeviceMethod` by its Rail source name.
-    /// Returns `None` if the name doesn't match any device method.
-    #[must_use]
-    pub fn from_name(name: &str) -> Option<Self> {
-        match name {
-            "throw" => Some(Self::TurnoutThrow),
-            "close" => Some(Self::TurnoutClose),
-            "red" => Some(Self::SignalRed),
-            "green" => Some(Self::SignalGreen),
-            "amber" => Some(Self::SignalAmber),
-            "is_red" => Some(Self::SignalIsRed),
-            "is_green" => Some(Self::SignalIsGreen),
-            "is_amber" => Some(Self::SignalIsAmber),
-            "wait" => Some(Self::SensorWait),
-            "is_active" => Some(Self::SensorIsActive),
-            "at" => Some(Self::SensorAt),
-            "after" => Some(Self::SensorAfter),
-            "is_closed" => Some(Self::TurnoutIsClosed),
-            "is_thrown" => Some(Self::TurnoutIsThrown),
-            "forward" => Some(Self::LocoForward),
-            "reverse" => Some(Self::LocoReverse),
-            "stop" => Some(Self::LocoStop),
-            "set_speed" => Some(Self::LocoSetSpeed),
-            "function_on" => Some(Self::LocoFunctionOn),
-            "function_off" => Some(Self::LocoFunctionOff),
-            _ => None,
-        }
-    }
-}
+/// A method callable on a device type. Defined in `device_method.rs`
+/// alongside `IntrinsicCall`, generated from one shared table so the two
+/// can never drift apart — re-exported here to keep this crate path stable.
+pub use crate::semantic::ir::device_method::DeviceMethod;
 
 #[cfg(test)]
 mod tests {

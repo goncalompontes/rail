@@ -32,7 +32,7 @@ The lexer (powered by `logos`) recognizes:
 actor     automation  composite  const   do     else
 false     for         if         impl    import  layout
 let       new         not        on      or     and
-pin       proc        pub        start   startup  state
+proc      pub         start      startup  state
 true
 ```
 
@@ -282,6 +282,29 @@ startup {
 **Semantics:**
 - The startup block runs once at boot. It is represented as `ProgramItem::Startup(&Block)`.
 - Startup blocks are top-level items, not wrapped in a separate struct.
+
+### 4.7 Event Handler
+
+```
+EventHandlerDecl = "on" Expr Block
+```
+
+```rail
+let s = new sensor {}
+let t = new turnout {}
+
+on s.is_active() {
+    t.throw();
+}
+```
+
+**Semantics:**
+- Represented as `ProgramItem::EventHandler(&EventHandlerDecl)`, a top-level item (like `startup`), not nested inside a proc.
+- `condition` is parsed as an arbitrary expression — the grammar doesn't restrict its shape. It must type-check to `Ty::Condition`, enforced at typecheck time rather than by the grammar (same mechanism `if`'s condition uses, but stricter: `if` also accepts `Bool`, an event handler's trigger does not).
+- Concretely, `condition` must be exactly one of the six condition-returning device methods: `signal.is_red()`, `signal.is_green()`, `signal.is_amber()`, `turnout.is_closed()`, `turnout.is_thrown()`, or `sensor.is_active()`. This mirrors real EXRAIL: every `ON*` trigger macro (`ONRED`, `ONCLOSE`, `ONSENSOR`, etc.) is bound to one specific, fixed vpin/id — never a compound boolean expression — so the condition can't be an arbitrary `and`/`or` combination the way an `if` condition conceptually could be.
+- Compiles to a real EXRAIL event handler: `ONRED`/`ONAMBER`/`ONGREEN`/`ONCLOSE`/`ONTHROW`/`ONSENSOR`, followed by the lowered body, followed by `DONE`.
+- Multiple event handlers per file are legal (unlike `startup`, which is a compile error if duplicated).
+- Time/clock/bitmap/block-enter/LCC-style triggers (the other 16 of EXRAIL's 22 `ON*` macros) have no Rail-level syntax yet — see `GAP_REGISTER.md`.
 
 ---
 
@@ -692,6 +715,9 @@ FieldValue    = Ident | "new" Type "(" [Expr {"," Expr}] ")"
 (* ─── Startup ─── *)
 StartupBlock  = "startup" Block
 
+(* ─── Event Handler ─── *)
+EventHandlerDecl = "on" Expr Block
+
 (* ─── Statements ─── *)
 Block         = "{" { Stmt } "}"
 Stmt          = LetBinding | NestedBlock | ExprStmt
@@ -748,7 +774,6 @@ Comment       = "//" { any-character-except-newline }
 - [ ] `for` loops (keyword lexed, no parser)
 - [ ] `automation` blocks (keyword lexed, no parser)
 - [ ] `layout { }` container (keyword lexed, no parser)
-- [ ] `pin` declarations (keyword lexed, no parser — pin allocation is via `@allocated` annotation)
 - [ ] Nested composites
 - [ ] Actor → EXRAIL codegen
 - [ ] Inter-actor communication (bitmap flags)
@@ -1185,9 +1210,8 @@ layout         keyword (unused in current grammar)
 let            keyword
 new            keyword
 not            keyword (unary operator)
-on             keyword
+on             keyword (event handler trigger: `on <condition> { }`)
 or             keyword (binary operator)
-pin            keyword (unused in current grammar)
 proc           keyword
 pub            keyword
 route          keyword
@@ -1352,7 +1376,7 @@ The semantic document describes an **older** design that differs from the curren
 | Feature | Old Design | Current Implementation |
 |---------|-----------|----------------------|
 | Program root | `layout MyLayout { ... }` | Flat file: `program ::= item*` |
-| Pin declarations | `pin name = 22` | Removed — pins in `new Device(pin)` only |
+| Pin declarations | `pin name = 22` | Removed — pins in `new Device(pin)` only; the `pin` keyword itself was removed from the lexer (2026-07-22), having been dead since this design changed |
 | `fn` keyword | `fn flash(...)` | `proc flash(...)` |
 | `var` + while loops | `var i = 0; while (i < n)` | Removed — `let` bindings only, no `while` |
 | `impl` blocks | `impl CrossingGate { fn ... }` | Parsable but unused |

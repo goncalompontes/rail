@@ -787,12 +787,46 @@ impl<'bump, S> AutomationDef<'bump, S> {
     }
 }
 
+/// an event handler: `on <condition> { body }`.
+///
+/// `condition` must type-check to `Ty::Condition` (one of the six
+/// device-condition methods, e.g. `signal.is_red()`) — enforced at
+/// typecheck time, not by the grammar, since the trigger is syntactically
+/// just an arbitrary expression. compiles to a real EXRAIL `ON*` handler
+/// (e.g. `ONRED(id) { body } DONE`).
+#[derive(Debug, Clone)]
+pub struct EventHandlerDecl<'bump, S = SimpleSpan> {
+    pub condition: Expr<'bump, S>,
+    pub body: &'bump Block<'bump, S>,
+    pub span: S,
+    pub id: NodeId,
+}
+
+impl<'bump, S> EventHandlerDecl<'bump, S> {
+    /// Allocates a new event handler declaration into the arena.
+    pub fn new(
+        arena: &'bump Bump,
+        condition: Expr<'bump, S>,
+        body: &'bump Block<'bump, S>,
+        span: S,
+        id: NodeId,
+    ) -> &'bump Self {
+        arena.alloc(EventHandlerDecl {
+            condition,
+            body,
+            span,
+            id,
+        })
+    }
+}
+
 /// a top-level item in a rail program.
 #[derive(Debug, Clone)]
 pub enum ProgramItem<'bump, S = SimpleSpan> {
     Automation(&'bump AutomationDef<'bump, S>),
     Binding(&'bump BindingDecl<'bump, S>),
     Composite(&'bump CompositeDef<'bump, S>),
+    EventHandler(&'bump EventHandlerDecl<'bump, S>),
     Import(&'bump ImportDecl<'bump, S>),
     Proc(&'bump ProcDef<'bump, S>),
     Route(&'bump RouteDef<'bump, S>),

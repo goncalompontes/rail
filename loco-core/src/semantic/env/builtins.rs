@@ -333,6 +333,7 @@ mod tests {
             binds: HashMap::new(),
             proc_refs: HashMap::new(),
             startup_proc: None,
+            event_handlers: HashMap::new(),
             duplicate_items: std::collections::HashSet::new(),
         }));
 

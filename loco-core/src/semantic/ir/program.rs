@@ -141,6 +141,21 @@ pub struct HirProgram {
     /// Typed init expressions for top-level `let x = new TypeName(args)` bindings,
     /// indexed by `Id<BindDef>`.
     pub init_bodies: IdMap<BindDef, super::value::InitBody>,
+    /// Event handlers (`on <condition> { body }`) — each pairs the proc id
+    /// holding the handler's body (in `proc_bodies`, same as `startup_proc`)
+    /// with the trigger condition expression, resolved into an
+    /// `EventTrigger` at lowering time.
+    pub event_handlers: Vec<HirEventHandler>,
+}
+
+/// One `on <condition> { body }` declaration: the proc id holding the
+/// lowered body, and the id of the trigger condition expression (an
+/// `IntrinsicCall` device-condition-method call, resolved into an
+/// `EventTrigger` during lowering — see `codegen/lower/events.rs`).
+#[derive(Debug, Clone, Copy)]
+pub struct HirEventHandler {
+    pub proc_id: Id<ProcDef>,
+    pub condition: Id<HirExpr>,
 }
 
 // ── Statement children helpers ────────────────────────────
@@ -187,39 +202,7 @@ impl IdVec<HirExpr> {
                 }
             }
             HirExprKind::IntrinsicCall(ic) => {
-                match ic {
-                    IntrinsicCall::TurnoutThrow { device }
-                    | IntrinsicCall::TurnoutClose { device }
-                    | IntrinsicCall::SignalRed { device }
-                    | IntrinsicCall::SignalGreen { device }
-                    | IntrinsicCall::SignalAmber { device }
-                    | IntrinsicCall::SignalIsRed { device }
-                    | IntrinsicCall::SignalIsGreen { device }
-                    | IntrinsicCall::SignalIsAmber { device }
-                    | IntrinsicCall::SensorWait { device }
-                    | IntrinsicCall::SensorIsActive { device }
-                    | IntrinsicCall::TurnoutIsClosed { device }
-                    | IntrinsicCall::TurnoutIsThrown { device }
-                    | IntrinsicCall::LocoStop { device }
-                    | IntrinsicCall::SensorAt { device } => {
-                        visit(self, *device);
-                    }
-                    IntrinsicCall::LocoForward { device, speed }
-                    | IntrinsicCall::LocoReverse { device, speed }
-                    | IntrinsicCall::LocoSetSpeed { device, speed } => {
-                        visit(self, *device);
-                        visit(self, *speed);
-                    }
-                    IntrinsicCall::LocoFunctionOn { device, n }
-                    | IntrinsicCall::LocoFunctionOff { device, n } => {
-                        visit(self, *device);
-                        visit(self, *n);
-                    }
-                    IntrinsicCall::SensorAfter { device, ms } => {
-                        visit(self, *device);
-                        visit(self, *ms);
-                    }
-                }
+                ic.for_each_child(|child| visit(self, child));
             }
             HirExprKind::Block(hir_block) => {
                 fn foreach(
@@ -294,37 +277,11 @@ impl IdVec<HirExpr> {
                 }
             }
             HirExprKind::IntrinsicCall(ic) => {
-                // Collect IDs first to avoid borrow conflicts
-                let ids: Vec<Id<HirExpr>> = match &ic {
-                    IntrinsicCall::TurnoutThrow { device }
-                    | IntrinsicCall::TurnoutClose { device }
-                    | IntrinsicCall::SignalRed { device }
-                    | IntrinsicCall::SignalGreen { device }
-                    | IntrinsicCall::SignalAmber { device }
-                    | IntrinsicCall::SignalIsRed { device }
-                    | IntrinsicCall::SignalIsGreen { device }
-                    | IntrinsicCall::SignalIsAmber { device }
-                    | IntrinsicCall::SensorWait { device }
-                    | IntrinsicCall::SensorIsActive { device }
-                    | IntrinsicCall::TurnoutIsClosed { device }
-                    | IntrinsicCall::TurnoutIsThrown { device }
-                    | IntrinsicCall::LocoStop { device }
-                    | IntrinsicCall::SensorAt { device } => {
-                        vec![*device]
-                    }
-                    IntrinsicCall::LocoForward { device, speed }
-                    | IntrinsicCall::LocoReverse { device, speed }
-                    | IntrinsicCall::LocoSetSpeed { device, speed } => {
-                        vec![*device, *speed]
-                    }
-                    IntrinsicCall::LocoFunctionOn { device, n }
-                    | IntrinsicCall::LocoFunctionOff { device, n } => {
-                        vec![*device, *n]
-                    }
-                    IntrinsicCall::SensorAfter { device, ms } => {
-                        vec![*device, *ms]
-                    }
-                };
+                // Collect IDs first to avoid borrow conflicts (`visit` takes
+                // `&mut self` further down, so we can't call it from inside
+                // a closure borrowing `ic` from `self`).
+                let mut ids = Vec::new();
+                ic.for_each_child(|id| ids.push(id));
                 for child_id in ids {
                     visit(self, child_id);
                 }

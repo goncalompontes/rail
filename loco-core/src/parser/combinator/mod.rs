@@ -13,6 +13,7 @@ pub mod actor;
 pub mod automation;
 pub mod binding;
 pub mod composite;
+pub mod event_handler;
 pub mod import;
 pub mod proc;
 pub mod program;

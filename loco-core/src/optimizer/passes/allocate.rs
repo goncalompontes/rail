@@ -230,6 +230,7 @@ mod tests {
             proc_bodies: IdMap::new(),
             startup_proc: None,
             init_bodies,
+            event_handlers: Vec::new(),
         };
         (program, bind_id)
     }

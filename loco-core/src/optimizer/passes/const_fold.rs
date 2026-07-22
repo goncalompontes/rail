@@ -146,7 +146,7 @@ mod tests {
         });
         let mut proc_bodies = IdMap::new();
         proc_bodies.insert(proc_id, HirProc { kind: ProcKind::Proc, params: SmolVec::new(), body: proc_body });
-        let mut program = HirProgram { store, proc_bodies, startup_proc: None, init_bodies };
+        let mut program = HirProgram { store, proc_bodies, startup_proc: None, init_bodies, event_handlers: Vec::new() };
 
         let changed = apply(&mut program);
         assert!(changed);

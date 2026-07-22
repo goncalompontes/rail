@@ -405,6 +405,38 @@ mod tests {
         let _ = std::fs::remove_dir_all(&tmp);
     }
 
+    /// Part 3 end-to-end regression: a full `on <condition> { body }`
+    /// source string compiles clean through the entire pipeline (parse,
+    /// name resolution, typecheck, HIR, optimize, lower) and the rendered
+    /// output contains the real `ONSENSOR(...)` trigger, the body
+    /// statement, and `DONE` — not the old always-empty stub.
+    #[test]
+    fn compile_event_handler_end_to_end() {
+        let hw = test_hw_config();
+        let tmp = std::env::temp_dir().join("rail-cf-event-handler");
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        std::fs::write(
+            tmp.join("main.rail"),
+            "let s = new sensor {}\nlet t = new turnout {}\non s.is_active() { t.throw(); }\n",
+        ).unwrap();
+        let arena = Bump::new();
+        let out = match Session::new().compile(&tmp, &hw, &arena) {
+            Ok(out) => out,
+            Err(e) => panic!("compilation failed: {e:?}"),
+        };
+        let mut buf = Vec::new();
+        out.exrail.write(&mut buf).unwrap();
+        let output = String::from_utf8(buf).unwrap();
+        assert!(output.contains("ONSENSOR("), "expected ONSENSOR(...) trigger, got:\n{output}");
+        assert!(output.contains("THROW("), "expected the body's THROW(...) statement, got:\n{output}");
+        let on_pos = output.find("ONSENSOR(").unwrap();
+        let done_pos = output[on_pos..].find("DONE").map(|p| p + on_pos)
+            .expect("expected a DONE after the ONSENSOR trigger");
+        assert!(on_pos < done_pos, "expected ONSENSOR before its DONE, got:\n{output}");
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
     #[test]
     fn ex1_main_track_route() {
         let hw = test_hw_config();

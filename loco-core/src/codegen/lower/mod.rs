@@ -12,11 +12,13 @@
 //!
 //! - `ctx` — [`LowerCtx`] struct, constructor, ID allocation, device ID resolution
 //! - `device` — Device definition lowering (init bodies → [`ExrailDefinition`])
+//! - `events` — Event handler trigger resolution and lowering
 //! - `expr` — Expression, statement, block, and intrinsic-call lowering
 //! - `sequence` — Procedure/route/automation and startup sequence lowering
 
 pub mod ctx;
 pub mod device;
+pub mod events;
 pub mod expr;
 pub mod sequence;
 
@@ -55,6 +57,9 @@ impl HirProgram {
         if let Some(startup) = ctx.lower_startup() {
             items.push(startup);
         }
+
+        // Pass 1c: Event handlers
+        items.extend(ctx.lower_event_handlers());
 
         if ctx.errors.is_empty() {
             Ok(ExrailProgram { items })
@@ -118,6 +123,7 @@ mod tests {
             proc_bodies: IdMap::new(),
             startup_proc: None,
             init_bodies,
+            event_handlers: Vec::new(),
         };
 
         let allocation = AllocationResult {
@@ -175,6 +181,7 @@ mod tests {
             proc_bodies: IdMap::new(),
             startup_proc: None,
             init_bodies,
+            event_handlers: Vec::new(),
         };
 
         let allocation = AllocationResult {
@@ -278,6 +285,7 @@ mod tests {
             proc_bodies,
             startup_proc: None,
             init_bodies,
+            event_handlers: Vec::new(),
         };
 
         let allocation = AllocationResult {
@@ -368,7 +376,7 @@ mod tests {
         });
         proc_bodies.insert(proc_id, HirProc { kind: ProcKind::Proc, params: SmolVec::new(), body: proc_body });
 
-        let program = HirProgram { store, proc_bodies, startup_proc: None, init_bodies };
+        let program = HirProgram { store, proc_bodies, startup_proc: None, init_bodies, event_handlers: Vec::new() };
         let allocation = AllocationResult { boards: vec![], errors: vec![], next_free_vpin: 0, pins: vec![] };
         program.lower_to_exrail(&allocation)
     }
@@ -519,7 +527,7 @@ mod tests {
         });
         proc_bodies.insert(proc_id, HirProc { kind: ProcKind::Proc, params: SmolVec::new(), body: proc_body });
 
-        let program = HirProgram { store, proc_bodies, startup_proc: None, init_bodies };
+        let program = HirProgram { store, proc_bodies, startup_proc: None, init_bodies, event_handlers: Vec::new() };
         let allocation = AllocationResult { boards: vec![], errors: vec![], next_free_vpin: 0, pins: vec![] };
         program.lower_to_exrail(&allocation).expect("lower_to_exrail should succeed")
     }
@@ -625,7 +633,7 @@ mod tests {
             },
         );
 
-        let program = HirProgram { store, proc_bodies, startup_proc: None, init_bodies: IdMap::new() };
+        let program = HirProgram { store, proc_bodies, startup_proc: None, init_bodies: IdMap::new(), event_handlers: Vec::new() };
         let allocation = AllocationResult { boards: vec![], errors: vec![], next_free_vpin: 0, pins: vec![] };
         program.lower_to_exrail(&allocation).expect("lower_to_exrail should succeed")
     }
@@ -742,6 +750,7 @@ mod tests {
             proc_bodies,
             startup_proc: None,
             init_bodies: IdMap::new(),
+            event_handlers: Vec::new(),
         };
         let allocation = AllocationResult {
             boards: vec![],
@@ -830,7 +839,7 @@ mod tests {
             ret: Some(Ty::Unit),
         });
         proc_bodies.insert(proc_id, HirProc { kind: ProcKind::Proc, params: SmolVec::new(), body: proc_body });
-        let program = HirProgram { store, proc_bodies, startup_proc: None, init_bodies };
+        let program = HirProgram { store, proc_bodies, startup_proc: None, init_bodies, event_handlers: Vec::new() };
         let allocation = AllocationResult { boards: vec![], errors: vec![], next_free_vpin: 0, pins: vec![] };
         let result = program.lower_to_exrail(&allocation);
         assert!(result.is_ok(), "lower_to_exrail failed: {:?}", result.err());
@@ -915,7 +924,7 @@ mod tests {
             ret: Some(Ty::Unit),
         });
         proc_bodies.insert(proc_id, HirProc { kind: ProcKind::Proc, params: SmolVec::new(), body: proc_body });
-        let program = HirProgram { store, proc_bodies, startup_proc: None, init_bodies };
+        let program = HirProgram { store, proc_bodies, startup_proc: None, init_bodies, event_handlers: Vec::new() };
         let allocation = AllocationResult { boards: vec![], errors: vec![], next_free_vpin: 0, pins: vec![] };
         let result = program.lower_to_exrail(&allocation);
         assert!(result.is_ok());
@@ -1000,7 +1009,7 @@ mod tests {
             ret: Some(Ty::Unit),
         });
         proc_bodies.insert(proc_id, HirProc { kind: ProcKind::Proc, params: SmolVec::new(), body: proc_body });
-        let program = HirProgram { store, proc_bodies, startup_proc: None, init_bodies };
+        let program = HirProgram { store, proc_bodies, startup_proc: None, init_bodies, event_handlers: Vec::new() };
         let allocation = AllocationResult { boards: vec![], errors: vec![], next_free_vpin: 0, pins: vec![] };
         let result = program.lower_to_exrail(&allocation);
         assert!(result.is_ok());
@@ -1028,6 +1037,7 @@ mod tests {
             proc_bodies: IdMap::new(),
             startup_proc: None,
             init_bodies: IdMap::new(),
+            event_handlers: Vec::new(),
         };
         let allocation = AllocationResult {
             boards: vec![],

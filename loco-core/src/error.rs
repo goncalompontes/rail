@@ -125,6 +125,11 @@ pub enum CompileErrorKind {
     /// `.is_red()`, `.is_active()`) was used somewhere other than directly
     /// as an `if` condition.
     ConditionOutsideIf,
+    /// An event handler's trigger (`on <condition> { ... }`) was not one
+    /// of the six condition-returning device methods.
+    EventTriggerNotCondition {
+        found: Ty,
+    },
     /// The branches of an `if` expression have incompatible types.
     IfBranchMismatch {
         then_ty: Ty,
@@ -220,6 +225,14 @@ impl std::fmt::Display for CompileErrorKind {
             }
             CompileErrorKind::ConditionOutsideIf => {
                 write!(f, "a device condition (e.g. `.is_red()`, `.is_active()`) can only be used directly as an `if` condition")
+            }
+            CompileErrorKind::EventTriggerNotCondition { found } => {
+                write!(
+                    f,
+                    "event handler trigger must be one of `signal.is_red()`, `signal.is_green()`, \
+                     `signal.is_amber()`, `turnout.is_closed()`, `turnout.is_thrown()`, or \
+                     `sensor.is_active()` — found `{found:?}`"
+                )
             }
             CompileErrorKind::IfBranchMismatch { then_ty, else_ty } => {
                 write!(f, "if branches have incompatible types: `{then_ty:?}` and `{else_ty:?}`")

@@ -35,6 +35,21 @@ pub struct LowerCtx<'a> {
     pub errors: Vec<LowerError>,
 }
 
+/// The result of resolving a device-condition-method call to the id it
+/// identifies — shared between `if`-condition resolution
+/// (`codegen/lower/expr.rs`'s `resolve_if_condition`) and event-handler
+/// trigger resolution (`codegen/lower/events.rs`'s `resolve_event_trigger`)
+/// via `LowerCtx::resolve_device_condition`, so the actual "read the id
+/// off the HIR device expr" logic lives in exactly one place.
+pub(super) enum DeviceCondition {
+    Red(SignalId),
+    Amber(SignalId),
+    Green(SignalId),
+    Closed(TurnoutId),
+    Thrown(TurnoutId),
+    Active(VPin),
+}
+
 impl<'a> LowerCtx<'a> {
     pub fn new(program: &'a HirProgram, allocation: &'a AllocationResult) -> Self {
         Self {

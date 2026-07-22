@@ -13,12 +13,11 @@ use crate::core::id_map::IdMap;
 use crate::core::id_vec::IdVec;
 use crate::error::ResolvedKind;
 use crate::semantic::ir::program::{
-    HirBlock, HirExpr, HirExprKind, HirProc, HirProgram, HirStmt, HirTerminator,
+    HirBlock, HirEventHandler, HirExpr, HirExprKind, HirProc, HirProgram, HirStmt, HirTerminator,
 };
 use crate::semantic::ir::ty::{BindDef, BindId, CompDef, ProcDef, Ty};
 use crate::semantic::ir::value::{InitBody, IntrinsicCall, Value};
 use crate::semantic::check::module_tree::{FileModule, ModuleId, ModuleKind};
-use crate::semantic::ir::ty::DeviceMethod;
 use crate::semantic::check::store::DefStore;
 
 /// Builds `HirProgram` from the type checker's results.
@@ -57,6 +56,7 @@ impl<'a, 'prog> HirBuilder<'a, 'prog> {
         let mut proc_bodies = IdMap::new();
         let mut init_bodies = IdMap::new();
         let mut startup_proc = None;
+        let mut event_handlers = Vec::new();
         let file_ids: Vec<ModuleId<'prog>> = self
             .modules
             .ids()
@@ -105,6 +105,13 @@ impl<'a, 'prog> HirBuilder<'a, 'prog> {
                             startup_proc = Some(proc_id);
                         }
                     }
+                    ProgramItem::EventHandler(decl) => {
+                        if let Some(&proc_id) = module.event_handlers.get(&decl.id) {
+                            let (phir, condition) = self.build_event_handler(module, proc_id, decl);
+                            proc_bodies.insert(proc_id, phir);
+                            event_handlers.push(HirEventHandler { proc_id, condition });
+                        }
+                    }
                     ProgramItem::Composite(def) => {
                         // Lower composite method bodies to HIR.
                         if let Some(Ty::Composite(comp_id)) =
@@ -138,6 +145,7 @@ impl<'a, 'prog> HirBuilder<'a, 'prog> {
             proc_bodies,
             startup_proc,
             init_bodies,
+            event_handlers,
         }
     }
 
@@ -178,6 +186,32 @@ impl<'a, 'prog> HirBuilder<'a, 'prog> {
         }
     }
 
+    /// Build a ProcHir for an event handler's body, plus the id of its
+    /// trigger condition expression — built into the *same* expression
+    /// pool as the body (see `build_block_into`), so lowering can resolve
+    /// the condition by looking it up in the returned `HirProc.body.exprs`.
+    fn build_event_handler(
+        &self,
+        module: &FileModule<'prog>,
+        proc_id: Id<ProcDef>,
+        decl: &ast::EventHandlerDecl<'prog>,
+    ) -> (HirProc, Id<HirExpr>) {
+        let kind = self.store.proc(proc_id).kind;
+        let mut exprs = IdVec::new();
+        let condition_id = self.build_expr(&module.binds, &mut exprs, &decl.condition);
+        let (stmts, terminator) = self.build_block_into(&module.binds, &mut exprs, decl.body);
+        let phir = HirProc {
+            kind,
+            params: SmolVec::new(),
+            body: HirBlock {
+                exprs,
+                stmts,
+                terminator,
+            },
+        };
+        (phir, condition_id)
+    }
+
     // ── Block / Stmt building ───────────────────────────
 
     /// Build a typed HirBlock from an AST block.
@@ -187,14 +221,33 @@ impl<'a, 'prog> HirBuilder<'a, 'prog> {
     /// `binds` is the module's binding resolution map (NodeId → BindId).
     fn build_block(&self, binds: &HashMap<NodeId, BindId>, block: &ast::Block<'prog>) -> HirBlock {
         let mut exprs = IdVec::new();
+        let (stmts, terminator) = self.build_block_into(binds, &mut exprs, block);
+        HirBlock {
+            exprs,
+            stmts,
+            terminator,
+        }
+    }
+
+    /// Same as `build_block`, but builds into an already-existing
+    /// expression pool rather than allocating its own — used by event
+    /// handlers, whose trigger condition must share one pool with the
+    /// handler body (so lowering can look the condition's `Id<HirExpr>`
+    /// up in `hir_proc.body.exprs`, exactly like `if` conditions).
+    fn build_block_into(
+        &self,
+        binds: &HashMap<NodeId, BindId>,
+        exprs: &mut IdVec<HirExpr>,
+        block: &ast::Block<'prog>,
+    ) -> (Vec<HirStmt>, HirTerminator) {
         let stmts: Vec<HirStmt> = block
             .stmts
             .iter()
             .map(|stmt| match stmt {
-                Stmt::Expr(expr) => HirStmt::Expr(self.build_expr(binds, &mut exprs, &expr)),
+                Stmt::Expr(expr) => HirStmt::Expr(self.build_expr(binds, exprs, &expr)),
                 Stmt::Block(b) => HirStmt::Block(self.build_block(binds, b)),
                 Stmt::Binding { name, value, .. } => {
-                    let value_id = self.build_expr(binds, &mut exprs, &value);
+                    let value_id = self.build_expr(binds, exprs, &value);
                     let ty = self.nodes.get(&value.id).copied().unwrap_or(Ty::Error);
                     HirStmt::Binding {
                         id: binds[&name.id],
@@ -203,26 +256,22 @@ impl<'a, 'prog> HirBuilder<'a, 'prog> {
                     }
                 }
                 Stmt::Launch { call, .. } => HirStmt::Launch {
-                    call: self.build_expr(binds, &mut exprs, &call),
+                    call: self.build_expr(binds, exprs, &call),
                 },
                 Stmt::Fork { call, .. } => HirStmt::Fork {
-                    call: self.build_expr(binds, &mut exprs, &call),
+                    call: self.build_expr(binds, exprs, &call),
                 },
                 Stmt::Send { loco, call, .. } => HirStmt::Send {
-                    loco: self.build_expr(binds, &mut exprs, &loco),
-                    call: self.build_expr(binds, &mut exprs, &call),
+                    loco: self.build_expr(binds, exprs, &loco),
+                    call: self.build_expr(binds, exprs, &call),
                 },
             })
             .collect();
         let terminator = match &block.tail {
-            Some(tail) => HirTerminator::Expr(self.build_expr(binds, &mut exprs, tail)),
+            Some(tail) => HirTerminator::Expr(self.build_expr(binds, exprs, tail)),
             None => HirTerminator::Unit,
         };
-        HirBlock {
-            exprs,
-            stmts,
-            terminator,
-        }
+        (stmts, terminator)
     }
 
     /// Build a single HirExpr from an AST expression node.
@@ -311,75 +360,7 @@ impl<'a, 'prog> HirBuilder<'a, 'prog> {
 
                 match self.resolved.get(&expr_id) {
                     Some(ResolvedKind::DeviceMethodCall(dm)) => {
-                        let ic = match dm {
-                            DeviceMethod::TurnoutThrow => IntrinsicCall::TurnoutThrow {
-                                device: receiver_id,
-                            },
-                            DeviceMethod::TurnoutClose => IntrinsicCall::TurnoutClose {
-                                device: receiver_id,
-                            },
-                            DeviceMethod::SignalRed => IntrinsicCall::SignalRed {
-                                device: receiver_id,
-                            },
-                            DeviceMethod::SignalGreen => IntrinsicCall::SignalGreen {
-                                device: receiver_id,
-                            },
-                            DeviceMethod::SignalAmber => IntrinsicCall::SignalAmber {
-                                device: receiver_id,
-                            },
-                            DeviceMethod::SensorWait => IntrinsicCall::SensorWait {
-                                device: receiver_id,
-                            },
-                            DeviceMethod::SensorAt => IntrinsicCall::SensorAt {
-                                device: receiver_id,
-                            },
-                            DeviceMethod::SensorAfter => IntrinsicCall::SensorAfter {
-                                device: receiver_id,
-                                ms: all_args[1],
-                            },
-                            DeviceMethod::LocoForward => IntrinsicCall::LocoForward {
-                                device: receiver_id,
-                                speed: all_args[1],
-                            },
-                            DeviceMethod::LocoReverse => IntrinsicCall::LocoReverse {
-                                device: receiver_id,
-                                speed: all_args[1],
-                            },
-                            DeviceMethod::LocoStop => IntrinsicCall::LocoStop {
-                                device: receiver_id,
-                            },
-                            DeviceMethod::LocoSetSpeed => IntrinsicCall::LocoSetSpeed {
-                                device: receiver_id,
-                                speed: all_args[1],
-                            },
-                            DeviceMethod::LocoFunctionOn => IntrinsicCall::LocoFunctionOn {
-                                device: receiver_id,
-                                n: all_args[1],
-                            },
-                            DeviceMethod::LocoFunctionOff => IntrinsicCall::LocoFunctionOff {
-                                device: receiver_id,
-                                n: all_args[1],
-                            },
-                            DeviceMethod::SignalIsRed => IntrinsicCall::SignalIsRed {
-                                device: receiver_id,
-                            },
-                            DeviceMethod::SignalIsGreen => IntrinsicCall::SignalIsGreen {
-                                device: receiver_id,
-                            },
-                            DeviceMethod::SignalIsAmber => IntrinsicCall::SignalIsAmber {
-                                device: receiver_id,
-                            },
-                            DeviceMethod::SensorIsActive => IntrinsicCall::SensorIsActive {
-                                device: receiver_id,
-                            },
-                            DeviceMethod::TurnoutIsClosed => IntrinsicCall::TurnoutIsClosed {
-                                device: receiver_id,
-                            },
-                            DeviceMethod::TurnoutIsThrown => IntrinsicCall::TurnoutIsThrown {
-                                device: receiver_id,
-                            },
-                        };
-                        HirExprKind::IntrinsicCall(ic)
+                        HirExprKind::IntrinsicCall(IntrinsicCall::from_method(*dm, receiver_id, &all_args[1..]))
                     }
                     Some(ResolvedKind::MethodCall(method_id)) => HirExprKind::Call {
                         callee: *method_id,

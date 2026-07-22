@@ -51,7 +51,7 @@ impl ExrailProgram {
                 }
                 ExrailItem::Definition(def) => definitions::render_definition(def, w)?,
                 ExrailItem::Sequence(seq) => statements::render_sequence(seq, w)?,
-                ExrailItem::EventHandler(handler) => events::render_event_handler(handler, w)?,
+                ExrailItem::EventHandler { trigger, block } => events::render_event_handler(trigger, block, w)?,
             }
         }
 
@@ -144,13 +144,39 @@ mod tests {
     #[test]
     fn render_event_handler() {
         let program = ExrailProgram {
-            items: vec![ExrailItem::EventHandler(EventTrigger::OnChange { vpin: VPin::new_checked(1) })],
+            items: vec![ExrailItem::EventHandler {
+                trigger: EventTrigger::OnChange { vpin: VPin::new_checked(1) },
+                block: ExrailBlock { stmts: vec![] },
+            }],
         };
         let mut buf = Vec::new();
         program.write(&mut buf).unwrap();
         let output = String::from_utf8(buf).unwrap();
         assert!(output.contains("ONCHANGE(1)"));
         assert!(output.contains("DONE"));
+    }
+
+    /// Part 3 regression: an event handler's block must render its
+    /// statements before `DONE`, not the old always-empty stub.
+    #[test]
+    fn render_event_handler_with_nonempty_block() {
+        let program = ExrailProgram {
+            items: vec![ExrailItem::EventHandler {
+                trigger: EventTrigger::OnSensor { vpin: VPin::new_checked(5) },
+                block: ExrailBlock {
+                    stmts: vec![ExrailStmt::Turnout(TurnoutCommand::Throw {
+                        turnout_id: TurnoutId::new_checked(1),
+                    })],
+                },
+            }],
+        };
+        let mut buf = Vec::new();
+        program.write(&mut buf).unwrap();
+        let output = String::from_utf8(buf).unwrap();
+        assert!(output.contains("ONSENSOR(5)"), "got: {output}");
+        let throw_pos = output.find("THROW(1)").expect("expected THROW(1) in output");
+        let done_pos = output.rfind("DONE").expect("expected DONE in output");
+        assert!(throw_pos < done_pos, "expected THROW before DONE, got: {output}");
     }
 
     #[test]
@@ -515,7 +541,10 @@ mod tests {
     #[test]
     fn render_ontime_correct_arity() {
         let program = ExrailProgram {
-            items: vec![ExrailItem::EventHandler(EventTrigger::OnTime { minute_of_day: 480 })],
+            items: vec![ExrailItem::EventHandler {
+                trigger: EventTrigger::OnTime { minute_of_day: 480 },
+                block: ExrailBlock { stmts: vec![] },
+            }],
         };
         let mut buf = Vec::new();
         program.write(&mut buf).unwrap();
@@ -526,7 +555,10 @@ mod tests {
     #[test]
     fn render_onclocktime_correct_arity() {
         let program = ExrailProgram {
-            items: vec![ExrailItem::EventHandler(EventTrigger::OnClockTime { hours: 8, minutes: 0 })],
+            items: vec![ExrailItem::EventHandler {
+                trigger: EventTrigger::OnClockTime { hours: 8, minutes: 0 },
+                block: ExrailBlock { stmts: vec![] },
+            }],
         };
         let mut buf = Vec::new();
         program.write(&mut buf).unwrap();

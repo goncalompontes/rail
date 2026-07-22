@@ -8,6 +8,142 @@
 # Format version: 1
 
 changes:
+  - id: "change-2026-0722-006"
+    date: "2026-07-22"
+    summary: "Consolidate DeviceMethod/IntrinsicCall into one macro-generated source of truth; implement real event handlers (on <condition> { body }) for the 6 condition-returning device methods"
+    author: "agent"
+
+    affected_files:
+      - path: "loco-core/src/semantic/ir/device_method.rs"
+        relationship: "direct"
+      - path: "loco-core/src/semantic/ir/ty.rs"
+        relationship: "direct"
+      - path: "loco-core/src/semantic/ir/value.rs"
+        relationship: "direct"
+      - path: "loco-core/src/semantic/ir/program.rs"
+        relationship: "direct"
+      - path: "loco-core/src/semantic/check/builder.rs"
+        relationship: "direct"
+      - path: "loco-core/src/codegen/lower/expr.rs"
+        relationship: "direct"
+      - path: "loco-core/src/codegen/lower/ctx.rs"
+        relationship: "direct"
+      - path: "loco-core/src/codegen/lower/events.rs"
+        relationship: "direct"
+      - path: "loco-core/src/codegen/lower/sequence.rs"
+        relationship: "direct"
+      - path: "loco-core/src/codegen/ir.rs"
+        relationship: "direct"
+      - path: "loco-core/src/codegen/render/events.rs"
+        relationship: "direct"
+      - path: "loco-core/src/codegen/render/statements.rs"
+        relationship: "supporting"
+      - path: "loco-core/src/parser/ast.rs"
+        relationship: "direct"
+      - path: "loco-core/src/parser/combinator/event_handler.rs"
+        relationship: "direct"
+      - path: "loco-core/src/parser/combinator/program.rs"
+        relationship: "direct"
+      - path: "loco-core/src/parser/pretty/decl.rs"
+        relationship: "supporting"
+      - path: "loco-core/src/semantic/env/declare.rs"
+        relationship: "direct"
+      - path: "loco-core/src/semantic/check/resolve.rs"
+        relationship: "direct"
+      - path: "loco-core/src/semantic/check/typechecker.rs"
+        relationship: "direct"
+      - path: "loco-core/src/semantic/check/module_tree.rs"
+        relationship: "direct"
+      - path: "loco-core/src/error.rs"
+        relationship: "direct"
+
+    concepts_affected:
+      - "device-method identity (single macro-generated source of truth for DeviceMethod/IntrinsicCall)"
+      - "event handlers (on <condition> { body } — new Rail syntax, full pipeline support)"
+      - "device-condition resolution (shared helper between if-conditions and event triggers)"
+
+    implementation_areas:
+      - "semantic/ir/device_method (new)"
+      - "semantic/check/builder"
+      - "codegen/lower/events (new)"
+      - "codegen/lower/expr"
+      - "codegen/render/events"
+      - "parser/combinator/event_handler (new)"
+      - "semantic/env/declare"
+      - "semantic/check/resolve"
+      - "semantic/check/typechecker"
+
+    tests:
+      - path: "loco-core/src/semantic/ir/device_method.rs"
+        kind: "inline"
+        count: 8
+      - path: "loco-core/src/parser/combinator/program.rs"
+        kind: "inline"
+        count: 3
+      - path: "loco-core/src/semantic/check/typechecker.rs"
+        kind: "inline"
+        count: 3
+      - path: "loco-core/src/codegen/render/mod.rs"
+        kind: "inline"
+        count: 1
+      - path: "loco-core/src/compile.rs"
+        kind: "inline"
+        count: 1
+
+    behavior_changes:
+      - "DeviceMethod and IntrinsicCall are now generated from one macro_rules! table (semantic/ir/device_method.rs) instead of two independently hand-maintained enums that had to mirror each other name-for-name — the DeviceMethod -> IntrinsicCall construction match in builder.rs (previously 20 hand-written arms) is now a single generic call"
+      - "codegen/lower/expr.rs's lower_intrinsic_call no longer has a wildcard fallback for condition-typed device methods — the match is now fully exhaustive over IntrinsicCall's macro-generated variant set, so adding a 21st device method without updating this match is a compile error, not a silent gap"
+      - "new Rail syntax: `on <condition> { body }` — the trigger must be exactly one of signal.is_red/is_green/is_amber(), turnout.is_closed/is_thrown(), or sensor.is_active(); compiles to a real ONRED/ONAMBER/ONGREEN/ONCLOSE/ONTHROW/ONSENSOR handler with a real lowered body, replacing the previous always-stubbed `// TODO: handler body` + DONE output"
+      - "ExrailItem::EventHandler now carries an inline ExrailBlock body (was trigger-only, with no way to represent a body at all); the separate unused EventHandler{trigger, handler: SequenceId} struct was deleted"
+
+    potentially_affected_sections:
+      - id: "report.ch03.rail-language"
+        reason: "new on <condition> { } grammar — the language reference needs this new top-level construct documented"
+        confidence: "definite"
+      - id: "report.ch04.hir"
+        reason: "DeviceMethod/IntrinsicCall consolidation and the new HirEventHandler struct"
+        confidence: "definite"
+      - id: "report.ch04.rendering"
+        reason: "event handlers now render real bodies instead of a stub; ExrailItem::EventHandler's IR shape changed"
+        confidence: "definite"
+      - id: "report.ch05.unit-tests"
+        reason: "16 new inline tests added across device_method.rs, program.rs, typechecker.rs, render/mod.rs, compile.rs"
+        confidence: "likely"
+
+    notes: |
+      This closes the remaining Part 3 item from this session's multi-part
+      plan (event handlers with Condition triggers), plus a related ask
+      the user raised mid-session: review and reduce the duplicate enums
+      representing EXRAIL device-method operations across the pipeline
+      (DEVICE_TYPES, DeviceMethod, IntrinsicCall, IfCondition/EventTrigger
+      each independently named the same ~20 operations — COMPILER_REVIEW.md
+      §3.4's "three hand-maintained tables" framing, previously only
+      partially guarded by a test explicitly declining to close the third
+      leg).
+
+      Design note worth flagging: the user explicitly rejected a first
+      draft that collapsed IntrinsicCall's 20 variants into a single
+      struct with `arg: Option<Id<HirExpr>>`, on the grounds that this
+      would make it possible to construct e.g. TurnoutThrow with a bogus
+      extra argument — trading away real structural correctness for
+      deduplication. The shipped design instead generates DeviceMethod and
+      IntrinsicCall from one `macro_rules!` table, so each IntrinsicCall
+      variant keeps its own exact, correctly-typed field set (impossible
+      to construct with the wrong arity), while still being a single
+      source of truth (the two enums cannot drift apart, and adding an
+      operation means editing one table row instead of hand-writing two
+      matching enums plus a construction match). This is the reason the
+      final design is a macro rather than a simpler generic payload type
+      — worth understanding before touching `device_method.rs` again.
+
+      Scope note for whoever revises the report or extends event handlers
+      further: only the 6 condition-returning device methods can be used
+      as an `on` trigger, mapping 1:1 to 6 of EventTrigger's 22 variants.
+      The other 16 (time/clock/bitmap/block-enter/LCC/etc.) have no Rail
+      syntax to construct them — tracked as a new P2 gap in
+      GAP_REGISTER.md, not a bug in this change.
+    git_branch: "report-restructuring"
+
   - id: "change-2026-0722-005"
     date: "2026-07-22"
     summary: "Fix remaining bugs/anti-patterns from COMPILER_REVIEW.md: unary operator nesting asymmetry, duplicate binary-op diagnostics, device/composite equality type-check gap, unescaped renderer strings, duplicate import-binding-name nondeterminism"

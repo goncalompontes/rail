@@ -31,6 +31,16 @@ pub struct FileModule<'prog> {
     pub binds: HashMap<NodeId, Id<BindDef>>,
     pub proc_refs: HashMap<NodeId, Id<ProcDef>>,
     pub startup_proc: Option<Id<ProcDef>>,
+    /// Event handler declarations' allocated proc ids, keyed by the
+    /// `EventHandlerDecl`'s `NodeId`. A dedicated field rather than reusing
+    /// `proc_refs` — `Resolve::resolve` rebuilds `proc_refs` from scratch
+    /// (it tracks proc-name references resolved *within* expressions, a
+    /// different concern from declaration-time proc allocation), so
+    /// anything stored there by `declare()` would be silently wiped out
+    /// once name resolution runs. Unlike `startup_proc`, this is a map
+    /// rather than a single `Option` since multiple event handlers per
+    /// file are expected and legal.
+    pub event_handlers: HashMap<NodeId, Id<ProcDef>>,
     /// Positional indices (into `program.items`) of top-level items that
     /// `declare()` found to be duplicates of an earlier item. `define()`
     /// skips these — without this, a duplicate name still resolves (to the

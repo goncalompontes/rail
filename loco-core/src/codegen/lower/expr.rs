@@ -7,7 +7,7 @@ use crate::error::{LowerError, LowerErrorKind};
 use crate::semantic::ir::program::{HirBlock, HirExpr, HirExprKind, HirStmt, HirTerminator};
 use crate::semantic::ir::value::{IntrinsicCall, Value};
 
-use super::ctx::LowerCtx;
+use super::ctx::{DeviceCondition, LowerCtx};
 
 // ── Block / Stmt / Expr lowering ─────────────────────────
 
@@ -189,30 +189,39 @@ impl<'a> LowerCtx<'a> {
         exprs: &IdVec<HirExpr>,
         cond: Id<HirExpr>,
     ) -> Option<IfCondition> {
-        match &exprs[cond].kind {
-            HirExprKind::IntrinsicCall(ic) => match ic {
-                IntrinsicCall::SignalIsRed { device } => {
-                    Some(IfCondition::Red { signal_id: self.read_signal_id(exprs, *device) })
-                }
-                IntrinsicCall::SignalIsGreen { device } => {
-                    Some(IfCondition::Green { signal_id: self.read_signal_id(exprs, *device) })
-                }
-                IntrinsicCall::SignalIsAmber { device } => {
-                    Some(IfCondition::Amber { signal_id: self.read_signal_id(exprs, *device) })
-                }
-                IntrinsicCall::TurnoutIsClosed { device } => {
-                    Some(IfCondition::Closed { turnout_id: self.read_turnout_id(exprs, *device) })
-                }
-                IntrinsicCall::TurnoutIsThrown { device } => {
-                    Some(IfCondition::Thrown { turnout_id: self.read_turnout_id(exprs, *device) })
-                }
-                IntrinsicCall::SensorIsActive { device } => {
-                    Some(IfCondition::Active { vpin: self.read_vpin(exprs, *device) })
-                }
-                _ => None,
-            },
-            _ => None,
-        }
+        Some(match self.resolve_device_condition(exprs, cond)? {
+            DeviceCondition::Red(signal_id) => IfCondition::Red { signal_id },
+            DeviceCondition::Amber(signal_id) => IfCondition::Amber { signal_id },
+            DeviceCondition::Green(signal_id) => IfCondition::Green { signal_id },
+            DeviceCondition::Closed(turnout_id) => IfCondition::Closed { turnout_id },
+            DeviceCondition::Thrown(turnout_id) => IfCondition::Thrown { turnout_id },
+            DeviceCondition::Active(vpin) => IfCondition::Active { vpin },
+        })
+    }
+
+    /// Resolves a device-condition-method call expr (`signal.is_red()`,
+    /// `sensor.is_active()`, etc.) to the id it identifies — the shared
+    /// "read the id off the HIR device expr" logic used by both `if`
+    /// conditions (`resolve_if_condition`, above) and event-handler
+    /// triggers (`resolve_event_trigger`, `codegen/lower/events.rs`), so
+    /// the two can't independently drift out of sync with each other.
+    pub(super) fn resolve_device_condition(
+        &mut self,
+        exprs: &IdVec<HirExpr>,
+        cond: Id<HirExpr>,
+    ) -> Option<DeviceCondition> {
+        let HirExprKind::IntrinsicCall(ic) = &exprs[cond].kind else {
+            return None;
+        };
+        Some(match ic {
+            IntrinsicCall::SignalIsRed { device } => DeviceCondition::Red(self.read_signal_id(exprs, *device)),
+            IntrinsicCall::SignalIsGreen { device } => DeviceCondition::Green(self.read_signal_id(exprs, *device)),
+            IntrinsicCall::SignalIsAmber { device } => DeviceCondition::Amber(self.read_signal_id(exprs, *device)),
+            IntrinsicCall::TurnoutIsClosed { device } => DeviceCondition::Closed(self.read_turnout_id(exprs, *device)),
+            IntrinsicCall::TurnoutIsThrown { device } => DeviceCondition::Thrown(self.read_turnout_id(exprs, *device)),
+            IntrinsicCall::SensorIsActive { device } => DeviceCondition::Active(self.read_vpin(exprs, *device)),
+            _ => return None,
+        })
     }
 
     // ── Intrinsic calls ──────────────────────────────────────
@@ -325,7 +334,23 @@ impl<'a> LowerCtx<'a> {
                 };
                 vec![ExrailStmt::Wait(WaitCommand::After { vpin, debounce_ms: Some(debounce_ms) })]
             }
-            _ => unreachable!("condition-method IntrinsicCall not yet wired to EXRAIL lowering")
+            // Condition-returning device methods never reach here — they're
+            // intercepted earlier by `resolve_device_condition` (device
+            // condition methods are only legal inside `if`/event-trigger
+            // position, enforced at typecheck time by `ConditionOutsideIf`).
+            // Spelled out explicitly (no wildcard) so that adding a 21st
+            // device method to `device_method.rs` without updating this
+            // match is a compile error, not a silent gap.
+            IntrinsicCall::SignalIsRed { .. }
+            | IntrinsicCall::SignalIsGreen { .. }
+            | IntrinsicCall::SignalIsAmber { .. }
+            | IntrinsicCall::TurnoutIsClosed { .. }
+            | IntrinsicCall::TurnoutIsThrown { .. }
+            | IntrinsicCall::SensorIsActive { .. } => unreachable!(
+                "condition device method {:?} should have been intercepted by \
+                 resolve_device_condition before reaching lower_intrinsic_call",
+                ic.method()
+            ),
         }
     }
 

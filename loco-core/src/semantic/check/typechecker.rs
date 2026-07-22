@@ -102,6 +102,7 @@ impl<'env, 'prog> TypeChecker<'env, 'prog> {
                 ProgramItem::Route(def) => Self::check_body_with_loco(&mut ctx, def.body),
                 ProgramItem::Automation(def) => Self::check_body_with_loco(&mut ctx, def.body),
                 ProgramItem::Startup(block) => Self::check_startup(&mut ctx, block),
+                ProgramItem::EventHandler(decl) => Self::check_event_handler(&mut ctx, decl),
                 ProgramItem::Composite(def) => {
                     for item in def.items {
                         if let ast::CompositeItem::Proc(method_def) = item {
@@ -152,6 +153,23 @@ impl<'env, 'prog> TypeChecker<'env, 'prog> {
 
     fn check_startup(ctx: &mut ModuleCtx<'_, 'prog>, block: &ast::Block<'prog>) {
         Self::infer_block(ctx, block);
+    }
+
+    /// An event handler's trigger must be exactly one of the six
+    /// condition-returning device methods (`signal.is_red()`,
+    /// `sensor.is_active()`, etc.) — deliberately stricter than `if`'s
+    /// gate (which also accepts `Bool`), matching real EXRAIL's
+    /// single-fixed-identity-opcode constraint: every `ON*` trigger macro
+    /// is bound to one specific vpin/id, never a compound expression.
+    fn check_event_handler(ctx: &mut ModuleCtx<'_, 'prog>, decl: &ast::EventHandlerDecl<'prog>) {
+        let cond_ty = Self::infer_expr(ctx, &decl.condition);
+        if cond_ty != Ty::Condition && !cond_ty.is_error() {
+            ctx.errors.push(CompileError::new(
+                CompileErrorKind::EventTriggerNotCondition { found: cond_ty },
+                decl.condition.span,
+            ));
+        }
+        Self::infer_block(ctx, decl.body);
     }
 
     fn check_binding(ctx: &mut ModuleCtx<'_, 'prog>, def: &ast::BindingDecl<'prog>) {
@@ -719,6 +737,36 @@ mod tests {
             "let s = new signal {}\nproc f() { if s.is_red() { } }",
         );
         assert_eq!(errors.len(), 0, "expected 0 errors, got: {errors:#?}");
+    }
+
+    #[test]
+    fn event_handler_with_condition_trigger_accepted() {
+        let errors = check_source("let s = new sensor {}\non s.is_active() { }");
+        assert_eq!(errors.len(), 0, "expected 0 errors, got: {errors:#?}");
+    }
+
+    #[test]
+    fn event_handler_with_bool_trigger_rejected() {
+        // Deliberately stricter than `if`: Bool is not accepted here, only
+        // the six condition-returning device methods.
+        let errors = check_source("on true { }");
+        assert_eq!(errors.len(), 1, "expected 1 error, got: {errors:#?}");
+        assert!(
+            matches!(errors[0].kind, CompileErrorKind::EventTriggerNotCondition { .. }),
+            "expected EventTriggerNotCondition, got: {:?}",
+            errors[0].kind
+        );
+    }
+
+    #[test]
+    fn event_handler_with_int_trigger_rejected() {
+        let errors = check_source("on 1 + 1 { }");
+        assert_eq!(errors.len(), 1, "expected 1 error, got: {errors:#?}");
+        assert!(
+            matches!(errors[0].kind, CompileErrorKind::EventTriggerNotCondition { .. }),
+            "expected EventTriggerNotCondition, got: {:?}",
+            errors[0].kind
+        );
     }
 
     #[test]

@@ -20,6 +20,12 @@ impl<'a> LowerCtx<'a> {
             if Some(proc_id) == self.program.startup_proc {
                 continue;
             }
+            // Skip event handler procs — handled separately by
+            // `lower_event_handlers`, since their body isn't a numbered
+            // sequence but an `ON*` handler block.
+            if self.program.event_handlers.iter().any(|h| h.proc_id == proc_id) {
+                continue;
+            }
             let Some(hir_proc) = self.program.proc_bodies.get(proc_id) else {
                 continue;
             };

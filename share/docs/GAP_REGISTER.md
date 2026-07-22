@@ -34,6 +34,7 @@
 | `AFTER(vpin, ms)` — non-blocking sensor with debounce | Done — `sensor.after(ms)` → `WaitCommand::After{vpin, debounce_ms}` |
 | `launch`/`fork` → `START`/`START_SHARED` lowering | Done — no longer falls through to synchronous `CALL` |
 | `send` → `SENDLOCO` lowering | Done — explicit address and device-binding forms both resolve; `START_SEND` dropped as out of scope (no distinct Rail syntax triggers it) |
+| Event handlers (`on <condition> { body }`) | Done for the 6 condition-returning device methods — `on signal.is_red() { ... }`-style triggers now compile to real `ONRED`/`ONAMBER`/`ONGREEN`/`ONCLOSE`/`ONTHROW`/`ONSENSOR` handlers with a real body (COMPILER_REVIEW.md §5.10). The other 16 `EventTrigger` variants (`ONTIME`/`ONCLOCKTIME`/`ONBITMAP`/`ONBLOCKENTER`/`ONLCC`/etc.) have no Rail-level trigger syntax yet — see the new P2 entry below. |
 
 ---
 
@@ -108,6 +109,13 @@ All P0 items above are closed as of the 2026-07-22 session. See
 - **Dependencies:** None (just add Condition type variants)
 - **ETA:** ~2 hours
 
+### P2: Non-condition event handler triggers (`ONTIME`, `ONCLOCKTIME`, `ONBITMAP`, `ONBLOCKENTER`/`ONBLOCKEXIT`, `ONLCC`, etc.)
+- **What:** `on <condition> { body }` (COMPILER_REVIEW.md §5.10, fixed 2026-07-22) only supports the 6 condition-returning device methods as triggers (`signal.is_red/is_green/is_amber()`, `turnout.is_closed/is_thrown()`, `sensor.is_active()`), mapping 1:1 to 6 of `codegen/ir.rs`'s 22 `EventTrigger` variants. The other 16 (time-of-day, clock-time, bitmap, block-enter/exit, LCC, rail-sync, accessory on/off, overload) have no Rail-level syntax to construct them at all — the `EventTrigger` IR shape already exists, but nothing in the parser/typechecker can produce one.
+- **EXRAIL:** `ONTIME(480) { ... } DONE`, `ONBLOCKENTER(3) { ... } DONE`, etc.
+- **Rail:** Needs dedicated trigger syntax/builtins per variant (e.g. a `clock_time(8, 0)` intrinsic usable as an `on` trigger) — real EXRAIL triggers are always a single fixed-identity opcode, never a compound boolean expression, so each would need its own trigger-expression form, not a generic mechanism.
+- **Dependencies:** None — additive to the existing `on` grammar/lowering.
+- **ETA:** ~1-2 hours per trigger family (time/clock, bitmap, block, LCC likely need separate small designs).
+
 ---
 
 ## 4. Utilities (P2-P3)
@@ -135,6 +143,6 @@ All P0 items above are closed as of the 2026-07-22 session. See
 |----------|-------|-------|
 | P0 | 0 | closed 2026-07-22 — see above |
 | P1 | 5 | loco.stop/set_speed on explicit locos, RESERVE/FREE, FOLLOW, AUTOSTART/SENDLOCO, ROUTE/AUTOMATION |
-| P2 | 4 | IF(vpin)/IFNOT, LATCH/UNLATCH, DELAYRANDOM, IFGTE/IFLT |
+| P2 | 5 | IF(vpin)/IFNOT, LATCH/UNLATCH, DELAYRANDOM, IFGTE/IFLT, non-condition event triggers |
 | P3 | 2 | ALIAS, ROSTER labels |
-| **Total** | **11** | |
+| **Total** | **12** | |

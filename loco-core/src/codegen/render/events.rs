@@ -1,10 +1,11 @@
 use std::io::Write;
 
 use super::super::ir::*;
+use super::statements::render_block;
 
-pub fn render_event_handler(handler: &EventTrigger, w: &mut impl Write) -> std::io::Result<()> {
+pub fn render_event_handler(trigger: &EventTrigger, block: &ExrailBlock, w: &mut impl Write) -> std::io::Result<()> {
     writeln!(w)?;
-    match handler {
+    match trigger {
         EventTrigger::OnChange { vpin } => writeln!(w, "ONCHANGE({})", vpin)?,
         EventTrigger::OnButton { vpin } => writeln!(w, "ONBUTTON({})", vpin)?,
         EventTrigger::OnClose { turnout_id } => writeln!(w, "ONCLOSE({})", turnout_id)?,
@@ -29,9 +30,7 @@ pub fn render_event_handler(handler: &EventTrigger, w: &mut impl Write) -> std::
         EventTrigger::OnAccOff { event_id } => writeln!(w, "ONACCOFF({})", event_id)?,
         EventTrigger::OnOverload { track_id } => writeln!(w, "ONOVERLOAD({})", track_id)?,
     }
-    // Event handlers don't have a body in the current lowering —
-    // this is a placeholder that emits DONE to close the block.
-    writeln!(w, "  // TODO: handler body")?;
+    render_block(block, 1, w)?;
     writeln!(w, "DONE")?;
     Ok(())
 }

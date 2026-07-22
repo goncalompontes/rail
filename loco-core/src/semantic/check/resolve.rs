@@ -85,6 +85,12 @@ impl<'a> Resolve<'a> {
                                 store, module, modules, &mut binds, &mut proc_refs, block,
                             )
                         }
+                        ProgramItem::EventHandler(decl) => {
+                            this.walk_expr(store, module, modules, &mut binds, &mut proc_refs, &decl.condition);
+                            this.walk_body_with_loco(
+                                store, module, modules, &mut binds, &mut proc_refs, decl.body,
+                            )
+                        }
                         _ => {}
                     }
                 }

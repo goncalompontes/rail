@@ -473,7 +473,7 @@ mod tests {
             },
         );
 
-        let mut program = HirProgram { store, proc_bodies, startup_proc: None, init_bodies };
+        let mut program = HirProgram { store, proc_bodies, startup_proc: None, init_bodies, event_handlers: Vec::new() };
         let mut ctx = MonoCtx::new();
         let changed = apply(&mut program, &mut ctx);
         assert!(changed, "expected specialize to rewrite device-arg calls");
