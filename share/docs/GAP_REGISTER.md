@@ -36,40 +36,7 @@
 | `sensor`/`signal` missing several real EXRAIL wait/pin methods | Fixed — `sensor` gained `latch()`/`unlatch()` (`LATCH`/`UNLATCH`) and `wait_gte(v)`/`wait_lt(v)`/`wait_timeout(ms)` (`ATGTE`/`ATLT`/`ATTIMEOUT`); `signal` gained a blocking `wait_red()` (`WAIT_WHILE_RED`) and per-pin `blink_red/amber/green(on_ms, off_ms)` / `fade_red/amber/green(value, ms)` (raw-VPIN `BLINK`/`FADE` on the signal's own red/amber/green pin, bypassing the `SIGNAL` macro's color semantics — signal has 3 real pins, unlike `dcc_signal`/`servo_signal`, which don't get these). |
 | New generic `pin` device type | Added — `set()`/`reset()`/`blink(on_ms,off_ms)`/`fade(value,ms)`/`servo(position,profile,duration)`/`latch()`/`unlatch()`, covering all 7 `PinCommand` variants for a raw VPIN not owned by any specific device (`let gate = new pin {}; gate.latch();`). `latch`/`unlatch` are shared with `sensor` via the same `DeviceMethod` variants (`DeviceMethod::from_name` is a flat, receiver-agnostic lookup, so the same method name can't map to two different variants depending on receiver type). |
 | 5 real bugs found by `examples/fuzz_exrail_ir.rs` (new IR-level fuzzer, real-firmware compile) — all had passed every existing unit test | Fixed — (1) the renderer unconditionally wrapped output in an `#ifndef myAutomation_h`/`#define`/`#endif` include guard; real CommandStation-EX deliberately `#include`s `myAutomation.h` multiple times with different macro definitions per pass (duplicate-sequence check, real code generation) — the guard made later passes see an empty file, which broke the build outright the moment a sequence used a macro not given a harmless definition in that pass (real DCC-EX example files have no guard either). (2) `ExrailDefinition::Sensor` rendered a fabricated `SENSOR(id, vpin)` macro — real EXRAIL has **no** sensor declaration macro at all (sensors are referenced directly by VPIN in `AT`/`AFTER`/`IF`); now renders the closest real equivalent, `JMRI_SENSOR(vpin)`. (3) `servo_profile_str` rendered uppercase profile names (`MEDIUM`) but `PCA9685::ProfileType`'s real enum is PascalCase (`Medium`) — every `servo_turnout`/`servo_signal`/`pin.servo()` compile with a non-Instant profile was silently broken. (4) `HalDriver::Pca9685Servo::macro_name()` returned the fabricated `Servo_PCA9685` — the real class is `PCA9685` — correcting a false verification claim in `share/docs/COMPILE_VERIFICATION.md` from earlier this session. (5) `TimingCommand::RandWait` (`delay_random`) rendered `RANDWAIT(min_ms, max_ms)` — `RANDWAIT` is only the internal opcode name (`OPCODE_RANDWAIT`) the real `DELAYRANDOM` macro's own expansion uses, never a user-facing macro; fixed to render `DELAYRANDOM`. |
-
-### New real bug found, not yet fixed: `latch()`/`unlatch()` violate real EXRAIL's `LATCH`/`UNLATCH` id range
-
-**Confirmed, not just "likely"** — a `cargo run --example fuzz_exrail_ir -- 10`
-run (10 random programs) got 4/10 real-firmware compiles passing; every
-one of the other 6 failed with exactly this same
-`static_assert(id>=0 && id<MAX_FLAGS, "Id out of valid range 0-255")`, no
-other failure mode. The fix below (a dedicated flag-id parameter/pool,
-distinct from device VPINs) would very likely take the fuzzer to 10/10 on
-its current representative-core coverage.
-
-
-- **What:** Real EXRAIL's `LATCH(id)`/`UNLATCH(id)` macros
-  `static_assert(id>=0 && id<MAX_FLAGS, ...)` — a small, separate namespace
-  (confirmed via real-firmware compile: id 1674, an ordinary auto-allocated
-  VPIN from this session's `sensor.latch()`/`pin.latch()` work, fails this
-  assertion) — **distinct** from general VPIN space, matching `VPin`'s own
-  doc comment ("IDs 0–255 are reserved for RESERVE/FREE/LATCH").
-- **The bug:** `sensor.latch()`/`pin.latch()`/`unlatch()` currently pass
-  through the device's own auto-allocated I/O VPIN (via `read_vpin`) —
-  which, with the default `vpin_floor` of 100 (or any board config with
-  enough devices), routinely exceeds whatever `MAX_FLAGS` is. Any real
-  program using these methods on an auto-allocated device is at real risk
-  of a broken build, not just a hypothetical edge case.
-- **Fix needed:** `latch()`/`unlatch()` need their own small, separate
-  "flag id" concept (0–255, a genuinely different address space from
-  device VPINs) rather than reusing the receiver's I/O pin — likely a
-  dedicated flag-id parameter the user supplies, or a separate small
-  allocator pool. Not fixed this round — found via the fuzzer/real-compile
-  work, flagged rather than redesigned given the scope already covered
-  this session.
-- **Dependencies:** None technically, but needs a small design decision
-  (explicit user-supplied id vs. a new allocator pool).
-- **ETA:** ~1-2 hours once the id-source decision is made.
+| `latch()`/`unlatch()` could silently produce a real-firmware-rejected VPIN | Fixed — but the root-cause model in an earlier revision of this entry was **wrong** and worth recording: `LATCH(id)`/`UNLATCH(id)` were assumed to address a separate "flag id" namespace distinct from VPIN space. Verified directly against `CommandStation-EX`'s own source (`EXRAIL2.h`/`EXRAIL2.cpp`) instead of assuming: `RMFT2::setFlag(VPIN id, ...)`/`getFlag(VPIN id, ...)` take a real `VPIN`, indexing one small shared `flags[256]` array (different *bits* of the same byte cover `LATCH`, `RESERVE`/`FREE`, and — via a separate compiler-assigned "sigslot" translation, not the raw id — signal state). So `LATCH`/`UNLATCH` were already doing the conceptually right thing (passing the receiver's real VPIN straight through) — the actual bug was narrower: nothing checked that VPIN was `<256` (this compiler's own `vpin_floor` + ordinary allocation growth routinely produces vpins in the hundreds once several boards/devices are declared) before emitting it. Fixed with a bounds check in `codegen/lower/expr.rs` (`check_flag_vpin`) that pushes a `LowerErrorKind::FieldError` instead of silently emitting a `LATCH`/`UNLATCH` line real firmware's own `static_assert(id>=0 && id<MAX_FLAGS)` rejects — no new type, no signature change. `examples/fuzz_exrail_ir.rs` went from 4/10 to 10/10 real-firmware compiles passing on its default seed once this and the fuzzer's own `LATCH` generation (now correctly bounded to `<256`, `random_flag_vpin`) were both fixed. Also fixed while investigating: `codegen/types.rs`'s `BlockId` doc comment claimed the same wrong "separate namespace" model for the (still-deferred) `RESERVE`/`FREE` — corrected to note it's the identical VPIN-indexed `flags[]` mechanism, not an independent id kind, so a future implementer doesn't inherit the same wrong assumption. |
 
 ## Correction (2026-07-22, post-audit)
 

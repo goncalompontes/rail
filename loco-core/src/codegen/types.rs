@@ -76,11 +76,11 @@ checked_int!(LocoId, u16, 32767, "Loco ID / DCC address 1–32767.");
 // ── Sensor ID: 1+ ──────────────────────────────────────────
 checked_int!(SensorId, u16, 32767, "Sensor ID 1+.");
 
-// ── Virtual pin: 0+ (0–255 reserved for RESERVE/FREE/LATCH) ─
-checked_int!(VPin, i16, 32767, "Virtual pin number, -32768..32767 (real EXRAIL VPINs are int16_t). IDs 0–255 are reserved for RESERVE/FREE/LATCH. Negative values mean an inverted sensor read.");
+// ── Virtual pin: 0+ (LATCH/UNLATCH/RESERVE/FREE can only address <256) ─
+checked_int!(VPin, i16, 32767, "Virtual pin number, -32768..32767 (real EXRAIL VPINs are int16_t). `RMFT2::setFlag`/`getFlag` (`LATCH`/`UNLATCH`/`RESERVE`/`FREE`) index a real, fixed-size `flags[256]` array directly by this same VPIN — not a separate id namespace, just a hard <256 cap on this one feature (see `codegen/lower/expr.rs`'s `check_flag_vpin`). Negative values mean an inverted sensor read.");
 
-// ── Block ID: 0–255 (RESERVE/FREE namespace) ──────────────
-checked_int!(BlockId, u8, 255, "Block ID 0–255 (RESERVE/FREE namespace).");
+// ── Block ID: 0–255 (RESERVE/FREE, not yet implemented in Rail) ──
+checked_int!(BlockId, u8, 255, "Block ID for `RESERVE`/`FREE`. Despite the name, this is not an independent id namespace — confirmed against CommandStation-EX's own source that `RESERVE(id)`/`FREE(id)` call `setFlag`/`getFlag` directly on `id` as a real VPIN (the same `flags[256]` array `VPin`'s own doc comment describes for `LATCH`/`UNLATCH`), just with a different bit. Kept as its own type here for clarity at call sites once `RESERVE`/`FREE` are implemented, not because the firmware treats it as a separate address space.");
 
 // ── Stash slot ID: 0–255 ──────────────────────────────────
 checked_int!(StashId, u8, 255, "Stash slot ID 0–255.");

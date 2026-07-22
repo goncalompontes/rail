@@ -66,10 +66,21 @@ impl Rng {
 }
 
 fn random_vpin(rng: &mut Rng) -> VPin {
-    // Stay well clear of the 0-255 RESERVE/FREE/LATCH-reserved range and
-    // any I2C-adjacent low numbers, matching this compiler's own
-    // vpin_floor convention (100+).
+    // Stay well clear of the 0-255 LATCH/UNLATCH-addressable range (see
+    // `random_flag_vpin`) and any I2C-adjacent low numbers, matching this
+    // compiler's own vpin_floor convention (100+).
     VPin::new_checked(rng.range(100, 2000) as i16)
+}
+
+/// A VPIN specifically for `LATCH`/`UNLATCH`, which — confirmed against
+/// real `CommandStation-EX` source — address a fixed 256-entry firmware
+/// array directly by VPIN (`RMFT2::flags[256]`), not a separate id
+/// namespace. `codegen/lower/expr.rs`'s `check_flag_vpin` now rejects any
+/// value outside this range as a compile error, so exercise real,
+/// compilable `LATCH`/`UNLATCH` usage here instead of only hitting that
+/// error path.
+fn random_flag_vpin(rng: &mut Rng) -> VPin {
+    VPin::new_checked(rng.range(0, 256) as i16)
 }
 
 fn random_servo_angle(rng: &mut Rng) -> ServoAngle {
@@ -272,10 +283,12 @@ fn random_stmt(
             ExrailStmt::Wait(WaitCommand::At { vpin })
         }
         5 => {
-            let vpin = random_vpin(rng);
             if rng.bool() {
-                ExrailStmt::Pin(PinCommand::Latch { vpin })
+                ExrailStmt::Pin(PinCommand::Latch {
+                    vpin: random_flag_vpin(rng),
+                })
             } else {
+                let vpin = random_vpin(rng);
                 ExrailStmt::Pin(PinCommand::Blink {
                     vpin,
                     on_ms: random_delay_ms(rng),

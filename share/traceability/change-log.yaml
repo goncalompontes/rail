@@ -8,6 +8,76 @@
 # Format version: 1
 
 changes:
+  - id: "change-2026-0722-015"
+    date: "2026-07-22"
+    summary: "Fix latch()/unlatch() silently producing VPINs real EXRAIL's LATCH/UNLATCH rejects — after verifying the fix's premise against real firmware source and finding the initial 'separate flag-id namespace' model was wrong"
+    author: "agent"
+
+    affected_files:
+      - path: "loco-core/src/codegen/lower/expr.rs"
+        relationship: "direct"
+      - path: "loco-core/src/codegen/types.rs"
+        relationship: "direct"
+      - path: "loco-core/src/compile.rs"
+        relationship: "direct"
+      - path: "loco-core/examples/fuzz_exrail_ir.rs"
+        relationship: "direct"
+      - path: "share/docs/GAP_REGISTER.md"
+        relationship: "direct"
+
+    concepts_affected:
+      - "LATCH/UNLATCH real EXRAIL id constraints"
+      - "VPIN/BlockId namespace semantics"
+
+    implementation_areas:
+      - "codegen/lower/expr (new check_flag_vpin bounds check)"
+      - "codegen/types (VPin/BlockId doc corrections)"
+
+    tests:
+      - path: "loco-core/src/compile.rs"
+        kind: "inline"
+        count: 1
+
+    behavior_changes:
+      - "sensor.latch()/unlatch() and pin.latch()/unlatch() now produce a compile-time LowerErrorKind::FieldError instead of silently emitting a LATCH(vpin)/UNLATCH(vpin) line real firmware rejects, when the receiver's VPIN is outside 0-255 (RMFT2::flags[256]'s real, fixed size, confirmed against CommandStation-EX's own EXRAIL2.h/.cpp)"
+      - "no signature or IR shape change — latch()/unlatch() still take no arguments and pass the receiver's own VPIN straight through, exactly as before; only a bounds check was added, since the original design (reuse the device's real VPIN) turned out to already be conceptually correct"
+      - "examples/fuzz_exrail_ir.rs's LATCH generation now draws from a bounded 0-255 VPIN (random_flag_vpin) instead of the general 100-2000 range, going from 4/10 to 10/10 real-firmware compiles passing on its default seed"
+      - "corrected VPin's and BlockId's doc comments in codegen/types.rs: BlockId (for the still-unimplemented RESERVE/FREE) was documented as its own id namespace; confirmed against real firmware it's actually the identical VPIN-indexed flags[] mechanism LATCH/UNLATCH use, just a different bit of the same byte"
+
+    potentially_affected_sections:
+      - id: "report.ch04.exrail-commands"
+        reason: "latch/unlatch's real constraint and how it's enforced should be documented alongside the rest of the pin-command coverage"
+        confidence: "likely"
+
+    report_review_status:
+      - section_id: "report.ch04.exrail-commands"
+        reviewed: false
+        reviewed_date: null
+        reviewer: null
+
+    notes: |
+      Follow-up to change-2026-0722-014's fuzzer-found, not-yet-fixed
+      latch/unlatch bug. The user pushed back on the first plan (which
+      proposed a new user-supplied "flag id" parameter, assuming LATCH/
+      UNLATCH addressed a namespace separate from VPIN space) and asked
+      for the namespace claim to actually be verified rather than assumed,
+      plus a broader survey of which id kinds this compiler models
+      actually share real firmware namespaces. Re-verified directly
+      against the cached CommandStation-EX source
+      (`RMFT2::setFlag(VPIN id, ...)`) and found the premise was wrong:
+      LATCH/UNLATCH already operate on the correct VPIN, just need a
+      <256 bounds check, not a redesign. Surveyed every id kind this
+      compiler models (SequenceId, TurnoutId, SignalId, SensorId, LocoId,
+      BlockId) against the real firmware mechanism behind each — recorded
+      in the plan file and folded into this change's doc corrections.
+      This is a good example of why the plan-mode verification step
+      matters: the smaller, correct fix (a bounds check) shipped instead
+      of a larger, unnecessary one (a new allocator/parameter) that would
+      have been built on a wrong model.
+
+    git_commit: null
+    git_branch: "report-restructuring"
+
   - id: "change-2026-0722-014"
     date: "2026-07-22"
     summary: "Add an IR-level fuzzer (examples/fuzz_exrail_ir.rs) that renders random programs and compiles them against real CommandStation-EX firmware; it immediately found and fixed 5 real renderer bugs that had passed every existing unit test"

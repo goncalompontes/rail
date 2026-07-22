@@ -773,6 +773,35 @@ pub proc main() {\n\
         );
     }
 
+    /// Regression: `LATCH`/`UNLATCH` address a real, fixed-size 256-entry
+    /// firmware array directly by VPIN (`RMFT2::flags[256]` in
+    /// `EXRAIL2.h`/`.cpp`) — not a separate id namespace, the *same* VPIN
+    /// space every other device uses, just capped at <256 for this one
+    /// feature. A device allocated a VPIN at or above 256 (routine once a
+    /// `vpin_floor`/enough devices push allocation that high) must be a
+    /// compile error, not silently-wrong EXRAIL real firmware rejects.
+    #[test]
+    fn compile_pin_latch_with_vpin_at_or_above_256_is_a_compile_error() {
+        let mut hw = test_hw_config();
+        hw.vpin_floor = 300;
+        let tmp = std::env::temp_dir().join("rail-cf-latch-out-of-range");
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        std::fs::write(
+            tmp.join("main.rail"),
+            "let p = new pin {}\nroute r = \"r\" {\n    p.latch();\n}\n",
+        )
+        .unwrap();
+        let arena = Bump::new();
+        match Session::new().compile(&tmp, &hw, &arena) {
+            Err(PipelineError::LowerErrors(errors)) => {
+                assert!(!errors.is_empty(), "expected at least one LowerError");
+            }
+            other => panic!("expected LowerErrors for an out-of-range LATCH vpin, got: {other:?}"),
+        }
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
     #[test]
     fn compile_pin_blink_fade_emit_blink_fade_macros() {
         assert_device_compiles(

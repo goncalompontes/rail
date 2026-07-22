@@ -281,10 +281,12 @@ impl<'a> LowerCtx<'a> {
             // see the comment on `Latch`/`Unlatch` in device_method.rs.
             IntrinsicCall::Latch { device } => {
                 let vpin = self.read_vpin(exprs, *device);
+                self.check_flag_vpin(vpin, exprs[*device].span);
                 vec![ExrailStmt::Pin(PinCommand::Latch { vpin })]
             }
             IntrinsicCall::Unlatch { device } => {
                 let vpin = self.read_vpin(exprs, *device);
+                self.check_flag_vpin(vpin, exprs[*device].span);
                 vec![ExrailStmt::Pin(PinCommand::Unlatch { vpin })]
             }
             IntrinsicCall::PinSet { device } => {
@@ -483,6 +485,33 @@ impl<'a> LowerCtx<'a> {
                     max_ms: self.eval_delay_ms(exprs, *max_ms),
                 })]
             }
+        }
+    }
+
+    /// `LATCH(vpin)`/`UNLATCH(vpin)` address a real, fixed-size 256-entry
+    /// firmware array (`RMFT2::flags[MAX_FLAGS]`, `MAX_FLAGS=256`) directly
+    /// by VPIN — confirmed against `CommandStation-EX`'s own source
+    /// (`EXRAIL2.h`/`EXRAIL2.cpp`): `setFlag`/`getFlag` take a `VPIN`
+    /// argument and bounds-check it against that same limit
+    /// (`static_assert(id>=0 && id<MAX_FLAGS, "Id out of valid range 0-255")`
+    /// in `EXRAILAsserts.h`). This is **not** a separate id namespace from
+    /// VPIN space — it's the same VPIN space, just capped for this one
+    /// feature — so a `sensor`/`pin` device allocated an ordinary VPIN
+    /// (this compiler's own `vpin_floor` + normal allocation growth
+    /// routinely produces vpins well past 256 once several devices/boards
+    /// are declared) can silently produce a `LATCH`/`UNLATCH` line real
+    /// firmware rejects outright. Push a `FieldError` instead of emitting
+    /// it. Confirmed via `examples/fuzz_exrail_ir.rs` against real
+    /// firmware: this exact `static_assert` was the only failure mode
+    /// once the other rendering bugs were fixed.
+    fn check_flag_vpin(&mut self, vpin: VPin, span: crate::shared::span::Span) {
+        if !(0..256).contains(&vpin.get()) {
+            self.errors.push(
+                LowerError::new(LowerErrorKind::FieldError, span).with_note(format!(
+                    "LATCH/UNLATCH can only address VPINs 0-255 (real EXRAIL's `flags[256]` array) — this device's VPIN is {}; use a device allocated within that range instead",
+                    vpin.get()
+                )),
+            );
         }
     }
 
