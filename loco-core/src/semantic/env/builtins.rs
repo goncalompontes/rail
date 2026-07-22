@@ -203,6 +203,14 @@ const FREE_INTRINSICS: &[(&str, &[(&str, Ty)])] = &[
     ("delay", &[("ms", Ty::Int)]),
     ("delay_mins", &[("mins", Ty::Int)]),
     ("delay_random", &[("min_ms", Ty::Int), ("max_ms", Ty::Int)]),
+    ("poweron", &[]),
+    ("poweroff", &[]),
+    ("join", &[]),
+    ("unjoin", &[]),
+    ("read_loco", &[]),
+    ("print", &[("msg", Ty::String)]),
+    ("serial", &[("msg", Ty::String)]),
+    ("set_loco", &[("addr", Ty::Int)]),
 ];
 
 impl<'prog> Env<'prog> {
@@ -253,6 +261,7 @@ impl<'prog> Env<'prog> {
             pin_requirements: Vec::new(),
         };
         self.store.define_device(&implicit_id, implicit_def);
+        self.implicit_loco = Some(implicit_id);
 
         for (_, module) in self.modules.iter_mut() {
             let ModuleKind::File(module) = module else {
@@ -517,6 +526,7 @@ mod tests {
             root_id: IdVec::<ModuleKind>::new().allocate(),
             store: DefStore::new(),
             arena: &arena,
+            implicit_loco: None,
         };
         env.register_builtins();
     }
@@ -557,6 +567,7 @@ mod tests {
             root_id: file_id,
             store,
             arena: &arena,
+            implicit_loco: None,
         };
 
         env.register_builtins();

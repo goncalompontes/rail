@@ -6,6 +6,7 @@ use crate::core::id_vec::IdVec;
 use crate::error::{LowerError, LowerErrorKind};
 use crate::semantic::ir::free_intrinsic::FreeIntrinsicCall;
 use crate::semantic::ir::program::{HirBlock, HirExpr, HirExprKind, HirStmt, HirTerminator};
+use crate::semantic::ir::ty::{DeviceKind, Ty};
 use crate::semantic::ir::value::{IntrinsicCall, Value};
 use crate::shared::interner;
 
@@ -355,72 +356,106 @@ impl<'a> LowerCtx<'a> {
                 self.lower_signal_fade(exprs, *device, 2, *value, *ms)
             }
 
-            // A device-bound loco (`let l = new loco {..}; l.forward(80);`)
-            // is an *explicit* loco reference: it must not disturb whatever
-            // loco is implicitly "current" for this task (e.g. another
-            // concurrently-running task's SETLOCO, or a future ambient-loco
-            // feature). EXRAIL's remote/explicit commands (XFWD/XREV/XFON/
-            // XFOFF) exist exactly for this — no SETLOCO involved.
+            // `loco` (the implicit/ambient binding every proc/route/
+            // automation/startup/event-handler body has in scope — see
+            // `semantic/check/resolve.rs`'s `inject_loco`) is the task's
+            // own current loco: bare `FWD`/`REV`/`STOP`/`SPEED`/`FON`/`FOFF`
+            // are exactly the safe, intended real EXRAIL idiom for it — no
+            // explicit cab, no concurrency concern, since it's the task
+            // acting on itself. A *device-bound* loco (`let l = new loco
+            // {..}; l.forward(80);`) is a different, *explicit* reference:
+            // it must not disturb whatever loco is implicitly "current" for
+            // this task (e.g. another concurrently-running task's
+            // SETLOCO). EXRAIL's remote/explicit commands (XFWD/XREV/XFON/
+            // XFOFF) exist exactly for that case — no SETLOCO involved.
             IntrinsicCall::LocoForward { device, speed } => {
-                let loco_id = self.read_loco_id(exprs, *device);
-                let speed = self.eval_speed(exprs, *speed);
-                vec![ExrailStmt::RemoteLoco(RemoteLocoCommand::Fwd {
-                    loco_id,
-                    speed,
-                })]
+                let speed_val = self.eval_speed(exprs, *speed);
+                if self.is_ambient_loco(exprs, *device) {
+                    vec![ExrailStmt::Loco(LocoCommand::Fwd { speed: speed_val })]
+                } else {
+                    let loco_id = self.read_loco_id(exprs, *device);
+                    vec![ExrailStmt::RemoteLoco(RemoteLocoCommand::Fwd {
+                        loco_id,
+                        speed: speed_val,
+                    })]
+                }
             }
             IntrinsicCall::LocoReverse { device, speed } => {
-                let loco_id = self.read_loco_id(exprs, *device);
-                let speed = self.eval_speed(exprs, *speed);
-                vec![ExrailStmt::RemoteLoco(RemoteLocoCommand::Rev {
-                    loco_id,
-                    speed,
-                })]
+                let speed_val = self.eval_speed(exprs, *speed);
+                if self.is_ambient_loco(exprs, *device) {
+                    vec![ExrailStmt::Loco(LocoCommand::Rev { speed: speed_val })]
+                } else {
+                    let loco_id = self.read_loco_id(exprs, *device);
+                    vec![ExrailStmt::RemoteLoco(RemoteLocoCommand::Rev {
+                        loco_id,
+                        speed: speed_val,
+                    })]
+                }
             }
             IntrinsicCall::LocoFunctionOn { device, n } => {
-                let loco_id = self.read_loco_id(exprs, *device);
-                let func = self.eval_func_idx(exprs, *n);
-                vec![ExrailStmt::RemoteLoco(RemoteLocoCommand::Fon {
-                    loco_id,
-                    func,
-                })]
+                let func_val = self.eval_func_idx(exprs, *n);
+                if self.is_ambient_loco(exprs, *device) {
+                    vec![ExrailStmt::Function(FunctionCommand::On { func: func_val })]
+                } else {
+                    let loco_id = self.read_loco_id(exprs, *device);
+                    vec![ExrailStmt::RemoteLoco(RemoteLocoCommand::Fon {
+                        loco_id,
+                        func: func_val,
+                    })]
+                }
             }
             IntrinsicCall::LocoFunctionOff { device, n } => {
-                let loco_id = self.read_loco_id(exprs, *device);
-                let func = self.eval_func_idx(exprs, *n);
-                vec![ExrailStmt::RemoteLoco(RemoteLocoCommand::Foff {
-                    loco_id,
-                    func,
-                })]
+                let func_val = self.eval_func_idx(exprs, *n);
+                if self.is_ambient_loco(exprs, *device) {
+                    vec![ExrailStmt::Function(FunctionCommand::Off { func: func_val })]
+                } else {
+                    let loco_id = self.read_loco_id(exprs, *device);
+                    vec![ExrailStmt::RemoteLoco(RemoteLocoCommand::Foff {
+                        loco_id,
+                        func: func_val,
+                    })]
+                }
             }
-            // EXRAIL has no explicit-cab form for stop/set-speed (no XSTOP,
-            // no XSPEED — confirmed against SPEC.md §9.5's full opcode
-            // list). The only way to affect a specific cab's speed is
-            // SETLOCO(addr) + bare STOP/SPEED, which overwrites the task's
-            // current loco — and since tasks execute one opcode per `loop()`
-            // call with a full round-robin task switch in between (see
-            // RUNTIME.md §1.5/§6.7), there is no safe way to save-and-restore
-            // that state either (a STASH/PICKUP_STASH bracket around it can
-            // be interleaved by another concurrently-running task using the
-            // same stash slot). Rather than emit something that's silently
-            // racy under concurrency, this is unsupported.
+            // `loco.stop()`/`loco.set_speed()` (ambient) are the safe,
+            // intended real EXRAIL idiom (bare `STOP`/`SPEED`). On a
+            // *device-bound* loco, though, EXRAIL has no explicit-cab form
+            // for stop/set-speed (no XSTOP, no XSPEED — confirmed against
+            // SPEC.md §9.5's full opcode list). The only way to affect a
+            // specific cab's speed there is SETLOCO(addr) + bare STOP/SPEED,
+            // which overwrites the task's current loco — and since tasks
+            // execute one opcode per `loop()` call with a full round-robin
+            // task switch in between (see RUNTIME.md §1.5/§6.7), there is no
+            // safe way to save-and-restore that state either (a STASH/
+            // PICKUP_STASH bracket around it can be interleaved by another
+            // concurrently-running task using the same stash slot). Rather
+            // than emit something silently racy under concurrency, this
+            // remains unsupported for a device-bound loco specifically.
             IntrinsicCall::LocoStop { device } => {
-                self.errors.push(LowerError::new(
-                    LowerErrorKind::NotYetSupported,
-                    exprs[*device].span,
-                ).with_note(
-                    "loco.stop() on a device-bound loco is unsupported: EXRAIL has no explicit-cab form (no XSTOP) and the only alternative (SETLOCO+STOP) would clobber the task's current loco under concurrency",
-                ));
-                vec![]
+                if self.is_ambient_loco(exprs, *device) {
+                    vec![ExrailStmt::Loco(LocoCommand::Stop)]
+                } else {
+                    self.errors.push(LowerError::new(
+                        LowerErrorKind::NotYetSupported,
+                        exprs[*device].span,
+                    ).with_note(
+                        "loco.stop() on a device-bound loco is unsupported: EXRAIL has no explicit-cab form (no XSTOP) and the only alternative (SETLOCO+STOP) would clobber the task's current loco under concurrency",
+                    ));
+                    vec![]
+                }
             }
-            IntrinsicCall::LocoSetSpeed { device, .. } => {
-                self.errors.push(LowerError::new(
-                    LowerErrorKind::NotYetSupported,
-                    exprs[*device].span,
-                ).with_note(
-                    "loco.set_speed() on a device-bound loco is unsupported: EXRAIL has no explicit-cab form (no XSPEED) and the only alternative (SETLOCO+SPEED) would clobber the task's current loco under concurrency",
-                ));
-                vec![]
+            IntrinsicCall::LocoSetSpeed { device, speed } => {
+                if self.is_ambient_loco(exprs, *device) {
+                    let speed_val = self.eval_speed(exprs, *speed);
+                    vec![ExrailStmt::Loco(LocoCommand::SetSpeed { speed: speed_val })]
+                } else {
+                    self.errors.push(LowerError::new(
+                        LowerErrorKind::NotYetSupported,
+                        exprs[*device].span,
+                    ).with_note(
+                        "loco.set_speed() on a device-bound loco is unsupported: EXRAIL has no explicit-cab form (no XSPEED) and the only alternative (SETLOCO+SPEED) would clobber the task's current loco under concurrency",
+                    ));
+                    vec![]
+                }
             }
             IntrinsicCall::SensorAfter { device, ms } => {
                 let vpin = self.read_vpin(exprs, *device);
@@ -485,6 +520,56 @@ impl<'a> LowerCtx<'a> {
                     max_ms: self.eval_delay_ms(exprs, *max_ms),
                 })]
             }
+            FreeIntrinsicCall::PowerOn {} => {
+                vec![ExrailStmt::TrackPower(TrackPowerCommand::PowerOn)]
+            }
+            FreeIntrinsicCall::PowerOff {} => {
+                vec![ExrailStmt::TrackPower(TrackPowerCommand::PowerOff)]
+            }
+            FreeIntrinsicCall::Join {} => vec![ExrailStmt::Dcc(DccCommand::Join)],
+            FreeIntrinsicCall::Unjoin {} => vec![ExrailStmt::Dcc(DccCommand::Unjoin)],
+            FreeIntrinsicCall::ReadLoco {} => vec![ExrailStmt::Dcc(DccCommand::ReadLoco)],
+            FreeIntrinsicCall::Print { msg } => {
+                vec![ExrailStmt::Output(OutputCommand::Print { text: self.eval_string(exprs, *msg) })]
+            }
+            FreeIntrinsicCall::Serial { msg } => {
+                vec![ExrailStmt::Output(OutputCommand::Serial { text: self.eval_string(exprs, *msg) })]
+            }
+            FreeIntrinsicCall::SetLoco { addr } => {
+                let loco_id = self.eval_loco_id(exprs, *addr);
+                vec![ExrailStmt::ExplicitLoco(ExplicitLocoCommand::SetLoco { loco_id })]
+            }
+        }
+    }
+
+    /// Evaluate an `Id<HirExpr>` as a constant-folded string, pushing a
+    /// `FieldError` (and returning an empty string) on a non-constant or
+    /// non-string value.
+    fn eval_string(&mut self, exprs: &IdVec<HirExpr>, expr_id: Id<HirExpr>) -> String {
+        match &exprs[expr_id].kind {
+            HirExprKind::Const(Value::String(s)) => interner::resolve(*s).to_string(),
+            _ => {
+                self.errors
+                    .push(LowerError::new(LowerErrorKind::FieldError, exprs[expr_id].span));
+                String::new()
+            }
+        }
+    }
+
+    /// Evaluate an `Id<HirExpr>` as a constant-folded integer and convert it
+    /// to a `LocoId`, pushing a `FieldError` (and returning a checked 1) on
+    /// overflow, zero, or a non-constant value.
+    fn eval_loco_id(&mut self, exprs: &IdVec<HirExpr>, expr_id: Id<HirExpr>) -> LocoId {
+        match eval_int_i64(exprs, expr_id)
+            .and_then(|v| u16::try_from(v).ok())
+            .and_then(LocoId::new)
+        {
+            Some(id) => id,
+            None => {
+                self.errors
+                    .push(LowerError::new(LowerErrorKind::FieldError, exprs[expr_id].span));
+                LocoId::new_checked(1)
+            }
         }
     }
 
@@ -513,6 +598,22 @@ impl<'a> LowerCtx<'a> {
                 )),
             );
         }
+    }
+
+    /// Is `device` the implicit/ambient `loco` binding (`inject_loco` in
+    /// `semantic/check/resolve.rs` gives every proc/route/automation/
+    /// startup/event-handler body one), as opposed to a real, explicit
+    /// `new loco {..}` device? Every `HirExpr` already carries its resolved
+    /// `ty: Ty` from typecheck, so this works uniformly regardless of
+    /// whether the receiver expression is a `BindRef` (the common case) or
+    /// anything else — no dependency on `read_loco_id`'s `init_bodies`
+    /// resolution, which the synthetic ambient bind has no entry in at all
+    /// (it's never constructed via `new`).
+    fn is_ambient_loco(&self, exprs: &IdVec<HirExpr>, device: Id<HirExpr>) -> bool {
+        matches!(
+            exprs[device].ty,
+            Ty::Device(def) if self.program.store.device(def).kind == DeviceKind::ImplicitLoco
+        )
     }
 
     /// Evaluate an `Id<HirExpr>` as a constant-folded integer and convert it

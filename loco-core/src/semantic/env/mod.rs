@@ -53,6 +53,11 @@ pub struct Env<'prog> {
     pub root_id: ModuleId<'prog>,
     pub store: DefStore,
     pub arena: &'prog Bump,
+    /// The `DeviceKind::ImplicitLoco` device `register_builtins` allocates
+    /// — set once it runs, `None` beforehand. Used by `Resolve::resolve` to
+    /// type the synthetic `loco` binding every proc/route/automation/
+    /// startup/event-handler body gets (see `check/resolve.rs::inject_loco`).
+    pub implicit_loco: Option<crate::core::id::Id<crate::semantic::ir::ty::DeviceDef>>,
 }
 
 impl<'prog> Env<'prog> {
@@ -85,6 +90,7 @@ impl<'prog> Env<'prog> {
             root_id,
             store,
             arena,
+            implicit_loco: None,
         };
 
         // ── Register built-in device types ───────────────
@@ -100,7 +106,16 @@ impl<'prog> Env<'prog> {
         env.define(&mut diags);
 
         // ── Pass 3: Resolve name bindings ────────────────
-        Resolve::resolve(&mut env.modules, &mut env.store, env.root_id, &mut diags);
+        let implicit_loco = env
+            .implicit_loco
+            .expect("register_builtins should have set implicit_loco before Resolve::resolve runs");
+        Resolve::resolve(
+            &mut env.modules,
+            &mut env.store,
+            env.root_id,
+            implicit_loco,
+            &mut diags,
+        );
 
         if !diags.is_empty() {
             return Err(diags);

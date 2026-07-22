@@ -1270,7 +1270,45 @@ patterns that don't need a real sensor (`let gate = new pin {}; gate.latch();`).
 
 **Free (non-device) functions**, callable anywhere without a receiver:
 `delay(ms)` → `DELAY(ms)`, `delay_mins(mins)` → `DELAYMINS(mins)`,
-`delay_random(min_ms, max_ms)` → `DELAYRANDOM(min_ms, max_ms)`.
+`delay_random(min_ms, max_ms)` → `DELAYRANDOM(min_ms, max_ms)`,
+`poweron()` → `POWERON`, `poweroff()` → `POWEROFF`, `join()` → `JOIN`,
+`unjoin()` → `UNJOIN`, `read_loco()` → `READ_LOCO`, `print(msg)` →
+`PRINT("msg")`, `serial(msg)` → `SERIAL("msg")`, `set_loco(addr)` →
+`SETLOCO(addr)` (changes which loco `loco`'s ambient commands, below,
+address from that point on).
+
+## 4.1 The implicit `loco` binding
+
+Every `proc`/`route`/`automation`/`startup`/`on` body has a name `loco`
+implicitly in scope — no declaration needed — referring to whatever loco
+is currently "current" for that task (set by `SETLOCO`/`set_loco`, or by
+however the task was started, e.g. `SENDLOCO`). It supports the same 6
+methods as a real `loco` device, but lowers to the real *ambient* EXRAIL
+commands (no explicit cab address) rather than the *explicit*-cab form a
+real declared device gets:
+
+```rail
+route drive = "Drive" {
+    loco.forward(80);      // FWD(80)     — not XFWD(id, 80)
+    loco.function_on(3);   // FON(3)      — not XFON(id, 3)
+    loco.stop();           // STOP        — allowed here; see below
+    loco.set_speed(50);    // SPEED(50)   — allowed here; see below
+}
+```
+
+A real, explicitly declared device (`let l = new loco { addr: 5 }`) still
+works exactly as documented above (`l.forward(80)` → `XFWD(5, 80)`) — `loco`
+and a declared device are different things, and a `let loco = new loco { .. }`
+inside a body legitimately shadows the ambient binding for that scope,
+exactly like ordinary variable shadowing.
+
+`loco.stop()`/`loco.set_speed(n)` are only supported on the **ambient**
+`loco` — they remain a compile error on an explicitly declared device,
+since EXRAIL has no explicit-cab form for stop/speed (no `XSTOP`/`XSPEED`)
+and the only alternative (`SETLOCO`+bare `STOP`/`SPEED`) would clobber
+another concurrently-running task's current loco. On the ambient binding
+this concern doesn't apply — it's the task safely acting on its own
+current loco, which is exactly the real, intended use of bare `STOP`/`SPEED`.
 
 `profile` (on `servo_turnout`/`servo_signal`) must be one of `"instant"`,
 `"fast"`, `"medium"`, `"slow"`, or `"bounce"` (case-insensitive), matching

@@ -862,6 +862,117 @@ pub proc main() {\n\
     }
 
     #[test]
+    fn compile_poweron_poweroff_emit_track_power_macros() {
+        assert_device_compiles(
+            &HardwareConfig::default(),
+            "route r = \"r\" {\n    poweron();\n    poweroff();\n}\n",
+            "poweron-poweroff",
+            "POWERON",
+        );
+    }
+
+    #[test]
+    fn compile_join_unjoin_read_loco_emit_dcc_macros() {
+        assert_device_compiles(
+            &HardwareConfig::default(),
+            "route r = \"r\" {\n    join();\n    unjoin();\n    read_loco();\n}\n",
+            "join-unjoin-read-loco",
+            "JOIN",
+        );
+    }
+
+    #[test]
+    fn compile_print_serial_emit_output_macros() {
+        assert_device_compiles(
+            &HardwareConfig::default(),
+            "route r = \"r\" {\n    print(\"hello\");\n    serial(\"world\");\n}\n",
+            "print-serial",
+            "PRINT(\"hello\")",
+        );
+    }
+
+    #[test]
+    fn compile_set_loco_emits_setloco_macro() {
+        assert_device_compiles(
+            &HardwareConfig::default(),
+            "route r = \"r\" {\n    set_loco(42);\n}\n",
+            "set-loco",
+            "SETLOCO(42)",
+        );
+    }
+
+    /// Regression: the implicit/ambient `loco` binding every proc/route/
+    /// automation/startup/event-handler body has in scope (`inject_loco`
+    /// in `semantic/check/resolve.rs`) used to be typed `Ty::Unit` — so
+    /// `loco.forward(80)` etc. couldn't even resolve a method, let alone
+    /// lower correctly. Fixed to `Ty::Device(implicit_loco)`, and the
+    /// `LocoForward`/`LocoReverse`/`LocoFunctionOn`/`LocoFunctionOff`
+    /// lowering arms now check for the ambient device kind and emit real
+    /// bare `FWD`/`REV`/`FON`/`FOFF` (not the explicit-cab `XFWD`/etc a
+    /// real declared `new loco {}` device still gets — see
+    /// `compile_explicit_loco_device_still_emits_remote_commands` below).
+    #[test]
+    fn compile_ambient_loco_forward_reverse_function_emit_bare_macros() {
+        assert_device_compiles(
+            &HardwareConfig::default(),
+            "route r = \"r\" {\n    loco.forward(80);\n    loco.reverse(60);\n    loco.function_on(3);\n    loco.function_off(3);\n}\n",
+            "ambient-loco-basic",
+            "FWD(80)",
+        );
+    }
+
+    /// Regression: `loco.stop()`/`loco.set_speed()` on the ambient binding
+    /// used to be *unconditionally* a compile error (the explicit-cab
+    /// safety concern doesn't apply here — this is the task acting on its
+    /// own current loco, exactly the safe, intended real EXRAIL idiom).
+    #[test]
+    fn compile_ambient_loco_stop_and_set_speed_emit_bare_macros() {
+        assert_device_compiles(
+            &HardwareConfig::default(),
+            "route r = \"r\" {\n    loco.set_speed(50);\n    loco.stop();\n}\n",
+            "ambient-loco-stop-set-speed",
+            "STOP",
+        );
+    }
+
+    /// Negative regression: a real, explicitly declared `loco` device must
+    /// keep emitting the explicit-cab `XFWD`/etc — the ambient/explicit
+    /// discrimination in `is_ambient_loco` must not accidentally treat a
+    /// declared device as the ambient binding.
+    #[test]
+    fn compile_explicit_loco_device_still_emits_remote_commands() {
+        assert_device_compiles(
+            &HardwareConfig::default(),
+            "let l = new loco { addr: 5 }\nroute r = \"r\" {\n    l.forward(80);\n}\n",
+            "explicit-loco-device",
+            "XFWD(5, 80)",
+        );
+    }
+
+    /// Negative regression: `stop()`/`set_speed()` on a real, explicitly
+    /// declared `loco` device must still be a compile error — only the
+    /// ambient binding is safe for these.
+    #[test]
+    fn compile_explicit_loco_device_stop_is_still_a_compile_error() {
+        let tmp = std::env::temp_dir().join("rail-cf-explicit-loco-stop-error");
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        std::fs::write(
+            tmp.join("main.rail"),
+            "let l = new loco { addr: 5 }\nroute r = \"r\" {\n    l.stop();\n}\n",
+        )
+        .unwrap();
+        let arena = Bump::new();
+        match Session::new().compile(&tmp, &HardwareConfig::default(), &arena) {
+            Err(PipelineError::LowerErrors(errors)) => {
+                assert!(!errors.is_empty(), "expected at least one LowerError");
+            }
+            other => panic!("expected LowerErrors for l.stop() on an explicit loco device, got: {other:?}"),
+        }
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
     fn Compiler_error_debug_and_display_consistency() {
         let err = PipelineError::CompileErrors(vec![CompileError::new(
             crate::error::CompileErrorKind::TypeMismatch {

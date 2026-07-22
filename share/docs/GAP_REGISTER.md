@@ -59,26 +59,48 @@ expressible subset of Rail and compile successfully
 `loco-core/tests/exrail_examples.rs`); the rest of each real file's content
 is genuinely not yet expressible:
 
-- **Ambient/implicit loco control is used pervasively in real EXRAIL**
-  (`FWD`/`REV`/`STOP`/`FON`/`FOFF` with no explicit loco binding — e.g.
-  DCC-EX's own shuttle/station examples, `petegsx_esp32_dev.h`'s
-  `AUTOMATION(100, "Throttle Handoff")`) and confirmed **completely
-  unreachable** in current Rail, not just "blocked by design" as the
-  existing P1 entry states: `builtins.rs`'s `implicit_id`
-  (`DeviceKind::ImplicitLoco`) device is allocated and given methods, but
-  is never bound to any name in any module's namespace — there is no way
-  for Rail source to reference it at all, even setting aside the
-  stop/set_speed safety concern the existing entry documents.
-- **`PRINT`/`SERIAL`/`ROUTE_CAPTION`/`ROUTE_ACTIVE`/`ROUTE_INACTIVE`/`ROUTE_HIDDEN`/`JOIN`/`UNJOIN`/`READ_LOCO`
-  are already modeled in the IR and renderer** (`OutputCommand`,
-  `RouteCommand`, `DccCommand::{Join,Unjoin,ReadLoco}` in `codegen/ir.rs`,
-  all with real render arms and render tests in
-  `codegen/render/mod.rs`/`statements.rs`) — same pattern as `TimingCommand`/
-  `PinCommand`/etc. found earlier this session: fully wired IR/codegen,
-  zero Rail-level syntax to reach any of it. Seen throughout the
-  real-world corpus: `ROUTE_CAPTION`/`ROUTE_ACTIVE`/`ROUTE_INACTIVE` in
-  `drakenya_csb1.h`, `JOIN`/`UNJOIN`/`READ_LOCO` in DCC-EX's own
-  "Drive-Away Launch" example.
+- ~~**Ambient/implicit loco control**~~ — **fixed (2026-07-22).** Confirmed
+  it's used pervasively in real EXRAIL (`FWD`/`REV`/`STOP`/`FON`/`FOFF` with
+  no explicit loco binding — DCC-EX's own shuttle/station examples,
+  `petegsx_esp32_dev.h`'s `AUTOMATION(100, "Throttle Handoff")`), but the
+  "completely unreachable, `implicit_id` never bound to any name" claim
+  made here was **wrong** — rechecked while planning the fix and found
+  `semantic/check/resolve.rs` already had a fully-wired `inject_loco`
+  mechanism giving every proc/route/automation/startup/event-handler body
+  a synthetic `loco` binding, correctly lexically scoped (shadowable by a
+  user's own `let loco = ...`) — just typed `Ty::Unit` instead of
+  `Ty::Device(implicit_id)`, so it type-checked to nothing usable. Fixed:
+  `Env` now threads `implicit_loco` through to `inject_loco`; lowering
+  (`codegen/lower/expr.rs`) now checks `DeviceKind::ImplicitLoco` via a new
+  `is_ambient_loco` helper and branches `LocoForward`/`LocoReverse`/
+  `LocoFunctionOn`/`LocoFunctionOff`/`LocoStop`/`LocoSetSpeed` to the real
+  ambient commands (`LocoCommand`/`FunctionCommand` → bare `FWD`/`REV`/
+  `STOP`/`SPEED`/`FON`/`FOFF`) instead of always treating the receiver as
+  an explicit-cab device. `loco.stop()`/`loco.set_speed()` are now allowed
+  (and safe) specifically for the ambient binding — the explicit-cab
+  concurrency concern below only applies to a real declared device. Also
+  added `set_loco(addr)` → `SETLOCO(addr)` (`ExplicitLocoCommand::SetLoco`,
+  already modeled/rendered correctly, just never constructed).
+- ~~**`PRINT`/`SERIAL`/`JOIN`/`UNJOIN`/`READ_LOCO`**~~ — **fixed
+  (2026-07-22)**, added as new free functions (`print`/`serial`/`join`/
+  `unjoin`/`read_loco`) alongside `poweron()`/`poweroff()`
+  (`TrackPowerCommand`, also previously unreachable). `ROUTE_CAPTION`/
+  `ROUTE_ACTIVE`/`ROUTE_INACTIVE`/`ROUTE_HIDDEN` remain open — they need a
+  way to reference a declared `route`/`automation`'s auto-assigned
+  `SequenceId` from elsewhere, closer to `launch`/`fork`/`send`'s existing
+  proc-to-sequence resolution than a plain free-function `Int` arg, so
+  left out of this simple-direct-translation round. All of these were
+  already modeled in the IR and renderer (`OutputCommand`, `RouteCommand`,
+  `DccCommand::{Join,Unjoin,ReadLoco}`, `TrackPowerCommand` in
+  `codegen/ir.rs`, real render arms in `codegen/render/mod.rs`/
+  `statements.rs`) — same pattern as `TimingCommand`/`PinCommand`/etc.
+  found earlier this session: fully wired IR/codegen, zero Rail-level
+  syntax to reach any of it. Seen throughout the real-world corpus:
+  `ROUTE_CAPTION`/`ROUTE_ACTIVE`/`ROUTE_INACTIVE` in `drakenya_csb1.h`,
+  `JOIN`/`UNJOIN`/`READ_LOCO` in DCC-EX's own "Drive-Away Launch" example.
+  Still open, and still needing the same `check_flag_vpin`-style bounds
+  check reused, not just a lowering arm: `reserve(block_id)`/
+  `free_block(block_id)`/`free_all()` (`BlockManagementCommand`).
 - **`SET_TRACK(track, mode)`** (per-track DC/DCC mode, e.g.
   `drakenya_csb1.h`'s DC/DCC output switching) — genuinely **not modeled
   anywhere**, unlike the above (confirmed by grep: zero matches for
@@ -126,12 +148,10 @@ All P0 items above are closed as of the 2026-07-22 session. See
 
 ## 2. EXRAIL Block & State Management (P1)
 
-### P1: `loco.stop()` / `loco.set_speed()` on device-bound (explicit) locos
-- **What:** Unsupported by design (compile error) — EXRAIL has no explicit-cab form for stop/speed (no `XSTOP`/`XSPEED`), and the only fallback (`SETLOCO`+bare `STOP`/`SPEED`) would corrupt the task's ambient current-loco state, unsafely under concurrency (tasks execute one opcode per `loop()` call with a full round-robin switch in between — see `share/docs/exrail/RUNTIME.md` §1.5/§6.7).
-- **Rail:** `forward()`/`reverse()`/`function_on()`/`function_off()` work today via `XFWD`/`XREV`/`XFON`/`XFOFF`.
-- **Real fix:** needs an ambient-loco-context language feature (ownership of "the current loco for this task" tracked per sequence/route/automation, so `SETLOCO` is only ever emitted once per task and bare `STOP`/`SPEED` become safe) — see `share/docs/LOCO_CONTEXT.md`'s draft proposal.
-- **Dependencies:** LOCO_CONTEXT.md design adoption (actor/state/`loco` ambient-context syntax) — large, separate effort.
-- **ETA:** N/A — blocked on language design decision
+### ~~P1: `loco.stop()` / `loco.set_speed()` on device-bound (explicit) locos~~ — narrowed and partly closed (2026-07-22)
+- **What (still true, for a real declared device only):** `let l = new loco {addr}; l.stop();` remains unsupported by design (compile error) — EXRAIL has no explicit-cab form for stop/speed (no `XSTOP`/`XSPEED`), and the only fallback (`SETLOCO`+bare `STOP`/`SPEED`) would corrupt the task's ambient current-loco state, unsafely under concurrency (tasks execute one opcode per `loop()` call with a full round-robin switch in between — see `share/docs/exrail/RUNTIME.md` §1.5/§6.7). `forward()`/`reverse()`/`function_on()`/`function_off()` on a declared device still work via `XFWD`/`XREV`/`XFON`/`XFOFF`, unchanged.
+- **Closed for the ambient case:** an "ambient-loco-context" mechanism didn't need to be newly designed — `semantic/check/resolve.rs` already had a partially-built one (`inject_loco`, giving every proc/route/automation/startup/event-handler body an implicit `loco` binding, correctly lexically scoped/shadowable — just typed `Ty::Unit`, so unusable). Fixed by typing it to the real `ImplicitLoco` device and branching lowering on that device kind — see the closed-gaps table above. `loco.stop()`/`loco.set_speed()` are now real and safe specifically on this ambient binding (the concurrency concern above doesn't apply — it's the task acting on its own current loco), plus a new `set_loco(addr)` free function for `SETLOCO`.
+- **Note:** `share/docs/LOCO_CONTEXT.md`'s much more elaborate draft proposal (scoped `loco <addr>` declarations, named locos, `for loco` function requirements, actor/state integration) remains an alternate, unadopted design — what shipped is the simpler mechanism the codebase already had scaffolding for (one implicit `loco` name, always in scope, referring to whatever loco the task is currently running as), not that proposal. Worth reconciling the two documents if `LOCO_CONTEXT.md`'s richer scoping is still wanted later.
 
 ### P1: `RESERVE(block_id)` / `FREE(block_id)` — block reservation
 - **What:** No mechanism to reserve virtual blocks for multi-train collision avoidance.
@@ -225,7 +245,7 @@ All P0 items above are closed as of the 2026-07-22 session. See
 | Priority | Count | Items |
 |----------|-------|-------|
 | P0 | 0 | closed 2026-07-22 — see above |
-| P1 | 4 | loco.stop/set_speed on explicit locos, RESERVE/FREE (deliberately deferred), FOLLOW (deliberately deferred), AUTOSTART/SENDLOCO |
+| P1 | 3 | RESERVE/FREE (deliberately deferred), FOLLOW (deliberately deferred), AUTOSTART/SENDLOCO (loco.stop/set_speed on explicit locos closed for the ambient case 2026-07-22 — see above; remains intentional, by-design behavior for explicit devices, not an open gap) |
 | P2 | 3 | IF(vpin)/IFNOT (partial — `pin` type exists, no condition-returning read yet), IFGTE/IFLT, non-condition event triggers (LATCH/UNLATCH and DELAYRANDOM closed 2026-07-22 — see above) |
 | P3 | 2 | ALIAS, ROSTER labels |
 | **Total** | **9** | plus 4 newly-found items (turntables, dead `stdlib.rs`, deliberately-deferred command families, and this table's own count) — see "Newly Found" section above |

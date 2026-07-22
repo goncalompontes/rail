@@ -8,6 +8,86 @@
 # Format version: 1
 
 changes:
+  - id: "change-2026-0722-016"
+    date: "2026-07-22"
+    summary: "Add 8 simple direct-translation free functions and fix the ambient/implicit loco binding, which turned out to already be half-built (typed Ty::Unit instead of the real device) rather than genuinely missing"
+    author: "agent"
+
+    affected_files:
+      - path: "loco-core/src/semantic/ir/free_intrinsic.rs"
+        relationship: "direct"
+      - path: "loco-core/src/semantic/env/builtins.rs"
+        relationship: "direct"
+      - path: "loco-core/src/semantic/env/mod.rs"
+        relationship: "direct"
+      - path: "loco-core/src/semantic/check/resolve.rs"
+        relationship: "direct"
+      - path: "loco-core/src/codegen/lower/expr.rs"
+        relationship: "direct"
+      - path: "loco-core/src/compile.rs"
+        relationship: "direct"
+      - path: "share/docs/RAIL_SYNTAX.md"
+        relationship: "direct"
+      - path: "share/docs/GAP_REGISTER.md"
+        relationship: "direct"
+
+    concepts_affected:
+      - "free (non-device) builtin functions"
+      - "ambient/implicit loco context"
+
+    implementation_areas:
+      - "semantic/ir/free_intrinsic (8 new variants)"
+      - "semantic/check/resolve (inject_loco fix)"
+      - "codegen/lower/expr (ambient vs explicit loco branching)"
+
+    tests:
+      - path: "loco-core/src/compile.rs"
+        kind: "inline"
+        count: 8
+
+    behavior_changes:
+      - "8 new free functions: poweron()/poweroff() (TrackPowerCommand), join()/unjoin()/read_loco() (DccCommand), print(msg)/serial(msg) (OutputCommand), set_loco(addr) (ExplicitLocoCommand::SetLoco) — all previously-unreachable IR/render paths, same free_intrinsics! pattern as delay/delay_mins/delay_random"
+      - "the implicit `loco` binding (in scope in every proc/route/automation/startup/on body via semantic/check/resolve.rs's inject_loco) is now correctly typed Ty::Device(implicit_loco) instead of Ty::Unit, so its 6 methods (forward/reverse/stop/set_speed/function_on/function_off) actually resolve"
+      - "codegen/lower/expr.rs's LocoForward/LocoReverse/LocoFunctionOn/LocoFunctionOff/LocoStop/LocoSetSpeed now check (via a new is_ambient_loco helper keyed on DeviceKind::ImplicitLoco) whether the receiver is the ambient loco or a real declared device, and branch accordingly: ambient lowers to the real bare LocoCommand/FunctionCommand (FWD/REV/STOP/SPEED/FON/FOFF); a declared device keeps the existing explicit-cab RemoteLocoCommand (XFWD/etc) / compile-error-on-stop-or-set_speed behavior unchanged"
+      - "loco.stop()/loco.set_speed() are now allowed (and safe/correct) specifically on the ambient binding — previously always a compile error regardless of receiver"
+      - "Env gained an implicit_loco: Option<Id<DeviceDef>> field, set by register_builtins and threaded through to Resolve::resolve (now takes an extra implicit_loco parameter) so inject_loco can type the synthetic loco binding correctly"
+
+    potentially_affected_sections:
+      - id: "report.ch04.exrail-commands"
+        reason: "new free functions and the ambient loco fix are core EXRAIL-coverage material"
+        confidence: "definite"
+
+    report_review_status:
+      - section_id: "report.ch04.exrail-commands"
+        reviewed: false
+        reviewed_date: null
+        reviewer: null
+
+    notes: |
+      The ambient-loco fix is the more interesting half of this change: a
+      prior session (recorded in change-2026-0722-013's real-world-corpus
+      notes) reported the ImplicitLoco device as "never bound to any name
+      in any module's namespace." That was wrong — re-verified while
+      planning this fix and found semantic/check/resolve.rs already had a
+      working inject_loco mechanism (correct lexical scoping, correct
+      shadowing behavior for a user's own `let loco = ...`), just typed
+      Ty::Unit. share/docs/GAP_REGISTER.md's P1 entry also pointed at
+      share/docs/LOCO_CONTEXT.md's much more elaborate draft proposal
+      (scoped `loco <addr>` declarations, named locos, `for loco` function
+      requirements) as "the real fix" — what actually shipped is the
+      simpler mechanism the codebase already had scaffolding for, not that
+      proposal; noted the discrepancy in GAP_REGISTER.md rather than
+      silently picking one. RESERVE/FREE/FREEALL and ROUTE_CAPTION/
+      ROUTE_ACTIVE/ROUTE_INACTIVE/ROUTE_HIDDEN were considered for the
+      free-function batch and left out — the former needs the same
+      check_flag_vpin-style bounds check as LATCH/UNLATCH (change-2026-0722-015),
+      the latter needs a way to reference a declared route/automation's
+      auto-assigned SequenceId from elsewhere, closer to launch/fork/send's
+      proc resolution than a plain free-function Int arg.
+
+    git_commit: null
+    git_branch: "report-restructuring"
+
   - id: "change-2026-0722-015"
     date: "2026-07-22"
     summary: "Fix latch()/unlatch() silently producing VPINs real EXRAIL's LATCH/UNLATCH rejects — after verifying the fix's premise against real firmware source and finding the initial 'separate flag-id namespace' model was wrong"

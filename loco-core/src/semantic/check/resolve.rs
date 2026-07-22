@@ -12,13 +12,17 @@ use crate::semantic::check::module_tree::{FileModule, ModuleId, ModuleKind};
 use crate::semantic::check::rib::RibStack;
 use crate::core::id::Id;
 use crate::core::id_vec::IdVec;
-use crate::semantic::ir::ty::{BindDef, BindId, Param, ProcDef, Ty};
+use crate::semantic::ir::ty::{BindDef, BindId, DeviceDef, Param, ProcDef, Ty};
 use crate::semantic::check::store::DefStore;
 use smolvec::SmolVec;
 
 pub struct Resolve<'a> {
     bindings: RibStack<BindId>,
     root_id: ModuleId<'a>,
+    /// The `DeviceKind::ImplicitLoco` device `register_builtins` already
+    /// allocated — used to type the synthetic `loco` binding `inject_loco`
+    /// gives every proc/route/automation/startup/event-handler body.
+    implicit_loco: Id<DeviceDef>,
     diags: &'a mut Vec<Diagnostic>,
 }
 
@@ -27,6 +31,7 @@ impl<'a> Resolve<'a> {
         modules: &mut IdVec<ModuleKind<'prog>>,
         store: &mut DefStore,
         root_id: ModuleId<'prog>,
+        implicit_loco: Id<DeviceDef>,
         diags: &'a mut Vec<Diagnostic>,
     ) {
         let module_ids: Vec<ModuleId<'prog>> = modules.ids().collect();
@@ -34,6 +39,7 @@ impl<'a> Resolve<'a> {
         let mut this = Resolve {
             bindings: RibStack::default(),
             root_id,
+            implicit_loco,
             diags,
         };
 
@@ -110,7 +116,7 @@ impl<'a> Resolve<'a> {
     fn inject_loco(&mut self, store: &mut DefStore) {
         let loco_name = interner::intern("loco");
         let loco_id = store.allocate_bind();
-        store.define_bind(&loco_id, BindDef(Ty::Unit));
+        store.define_bind(&loco_id, BindDef(Ty::Device(self.implicit_loco)));
         self.bindings.insert_synthetic(loco_name, loco_id);
     }
 

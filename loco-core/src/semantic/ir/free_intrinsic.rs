@@ -82,6 +82,14 @@ free_intrinsics! {
     Delay(ms: Id<HirExpr>) = "delay";
     DelayMins(mins: Id<HirExpr>) = "delay_mins";
     DelayRandom(min_ms: Id<HirExpr>, max_ms: Id<HirExpr>) = "delay_random";
+    PowerOn() = "poweron";
+    PowerOff() = "poweroff";
+    Join() = "join";
+    Unjoin() = "unjoin";
+    ReadLoco() = "read_loco";
+    Print(msg: Id<HirExpr>) = "print";
+    Serial(msg: Id<HirExpr>) = "serial";
+    SetLoco(addr: Id<HirExpr>) = "set_loco";
 }
 
 #[cfg(test)]
