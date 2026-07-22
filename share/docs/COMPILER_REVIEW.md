@@ -12,12 +12,13 @@
 
 If you fix nothing else, these make the compiler currently unable to do its one job (control a locomotive) or unsafe to run on ordinary input:
 
-1. **Every locomotive-movement command emits EXRAIL that cannot compile.** `loco.forward()/reverse()/stop()/set_speed()` all lower to `ExplicitLocoCommand`, rendered as fabricated dot-syntax (`LOCO(3).FWD(50)`) — EXRAIL has no such macro. See [§5.1](#51-bug--critical-explicit-loco-commands-render-fabricated-dot-syntax-that-cannot-compile).
+1. **[FIXED 2026-07-22] Every locomotive-movement command emits EXRAIL that cannot compile.** `loco.forward()/reverse()/stop()/set_speed()` all lower to `ExplicitLocoCommand`, rendered as fabricated dot-syntax (`LOCO(3).FWD(50)`) — EXRAIL has no such macro. See [§5.1](#51-fixed-2026-07-22-corrected-same-day-bug--critical-explicit-loco-commands-render-fabricated-dot-syntax-that-cannot-compile).
 2. **`SIGNAL(...)` definitions render a Rust `Debug` string as a C++ token** (`SIGNAL(Standard, 25)`), and the `signal` device can only ever carry one pin when the real macro needs three. See [§5.2](#52-bug--critical-signal-definition-renders-a-rust-debug-string-as-a-c-token-wrong-arity).
-3. **[UPDATE] Any proc with a device-typed parameter silently controls the wrong device.** The dead `inline` pass isn't just latent (as originally framed) — it's confirmed live, silent, wrong-hardware-behavior: a device parameter reference in a non-inlined proc resolves via `.unwrap_or_else(|| XxxId::new_checked(1))` with **no error pushed on miss**, so the compiled program silently defaults to device id 1 instead of the caller's actual argument. See [§4.2](#42-bug-confirmed--optimizerpassesinliners-is-a-stub-wired-in-as-if-real).
-4. **A device condition method used anywhere but a bare `if` condition crashes the compiler** (`unreachable!()`) — confirmed independently by three separate review passes. See [§3.1](#31-bug--reachable-panic-condition-method-used-outside-if-position).
-5. **[UPDATE] Any duplicate top-level name (proc, composite, route, automation — not just the two cases originally found) is a systemic crash/data-loss bug**, not two isolated ones. `declare()` emits a correct "duplicate name" diagnostic but never gates `define()` from re-processing the same item, which crashes in debug builds and silently corrupts (last-definition-wins) in release. §2.1 and §2.2 below are now understood as two symptoms of this one root cause. See [§2.10](#210-bug-crash-confirmed--any-duplicate-top-level-name-not-just-startupbuiltin-collisions-is-a-systemic-crash).
+3. **[FIXED 2026-07-22] [UPDATE] Any proc with a device-typed parameter silently controls the wrong device.** The dead `inline` pass isn't just latent (as originally framed) — it's confirmed live, silent, wrong-hardware-behavior: a device parameter reference in a non-inlined proc resolves via `.unwrap_or_else(|| XxxId::new_checked(1))` with **no error pushed on miss**, so the compiled program silently defaults to device id 1 instead of the caller's actual argument. See [§4.2](#42-fixed-2026-07-22-update--resolved-upgraded-to-livesevere-bug--optimizerpassesinliners-is-a-stub-wired-in-as-if-real).
+4. **[FIXED 2026-07-22] A device condition method used anywhere but a bare `if` condition crashes the compiler** (`unreachable!()`) — confirmed independently by three separate review passes. See [§3.1](#31-fixed-2026-07-22-bug--reachable-panic-condition-method-used-outside-if-position).
+5. **[FIXED 2026-07-22] [UPDATE] Any duplicate top-level name (proc, composite, route, automation — not just the two cases originally found) is a systemic crash/data-loss bug**, not two isolated ones. `declare()` emits a correct "duplicate name" diagnostic but never gates `define()` from re-processing the same item, which crashes in debug builds and silently corrupts (last-definition-wins) in release. §2.1 and §2.2 below are now understood as two symptoms of this one root cause. See [§2.10](#210-fixed-2026-07-22-bug-crash-confirmed--any-duplicate-top-level-name-not-just-startupbuiltin-collisions-is-a-systemic-crash).
 6. **The pretty-printer cannot round-trip essentially any non-trivial program.** It silently drops every block's tail expression and omits the required `;` after every plain statement/binding — parse → print → reparse fails or silently corrupts for anything beyond a single-statement, tail-less body. See [§1.7](#17-bug-critical--pretty-printer-drops-every-blocks-tail-expression-entirely) and [§1.8](#18-bug-critical--stmtexprstmtbinding-pretty-print-with-no-trailing--making-output-unparseable-or-silently-reinterpreted).
+7. **[FIXED 2026-07-22] Referencing a `let` binding whose initializer type-errored panicked** (`IdVec::get`: "was never assigned"). See [§3.2](#32-fixed-2026-07-22-bug--reachable-panic-referencing-a-binding-whose-initializer-type-errored).
 
 ---
 
@@ -141,9 +142,13 @@ Repo-wide grep for `PRELUDE_SOURCE`/`TURNOUT_SOURCE`/etc. outside their own defi
 
 ### Follow-up pass — `rib.rs` internals, and root-causing §2.1/§2.2
 
-### 2.10 BUG (crash, confirmed) — any duplicate top-level name (not just startup/builtin collisions) is a systemic crash
+### 2.10 [FIXED 2026-07-22] BUG (crash, confirmed) — any duplicate top-level name (not just startup/builtin collisions) is a systemic crash
 
-`env/declare.rs`. Tracing §2.1 and §2.2 to their root: `declare()` (lines 34-96) correctly detects a duplicate `composite`/`proc`/`route`/`automation` name and emits a diagnostic — but leaves the *first* declaration's namespace entry and `Id` untouched, never marking the duplicate item as "skip me." `define()` (lines 102-149) then unconditionally iterates **every** `ProgramItem` in source order, including duplicates, looks up the name (which still resolves — to the first item's `Id`), and calls `store.define_proc`/`define_comp` on that same `Id` a second time. The double-assignment guard in `IdVec::assign` is `#[cfg(debug_assertions)]`-only.
+**Fix:** `FileModule` (`semantic/check/module_tree.rs`) gained a `duplicate_items: HashSet<usize>` field — positional (indexed into `program.items`) rather than `NodeId`-keyed, since `ProgramItem::Startup`'s payload (`&Block`) has no `NodeId` of its own, and positional indexing is the one identity uniform across all five duplicatable variants. `declare()` now inserts the duplicate item's index into this set at the exact point it already emits the "duplicate ..." diagnostic; `define()` now skips any index present in the set before processing it. The `Startup` arm in `declare()` also gained a duplicate check + diagnostic — previously it silently overwrote `module.startup_proc` on a second `startup {}` block with **no diagnostic at all**, a related gap not previously itemized. Regression tests (`semantic::env::declare::tests`): `duplicate_proc_name_does_not_crash`, `duplicate_startup_block_does_not_crash`, `composite_named_after_builtin_device_does_not_crash` — run and passing in both debug and `--release` profiles, confirming both the debug-panic and release-mode silent-corruption paths are closed.
+
+**Related discovery while verifying the release-mode path:** `core/id_vec.rs`'s `Slot::fill`/`filled()` used `if cfg!(debug_assertions) { self.assigned }` — a runtime `if`, still type-checked in every build profile — to access `assigned`, a field that's actually behind `#[cfg(debug_assertions)]` on the struct itself. This meant **`cargo build --release` for loco-core has never compiled**, in any state of this codebase, independent of this session's changes (confirmed via `git stash` against the pre-session commit). Fixed by using proper `#[cfg(debug_assertions)]`/`#[cfg(not(debug_assertions))]` attributes on two separate `filled()` impls instead, matching how the struct field itself is already correctly gated. Not previously itemized anywhere in this review — added here since it was found investigating §2.10.
+
+Original finding, tracing §2.1 and §2.2 to their root: `declare()` (lines 34-96) correctly detects a duplicate `composite`/`proc`/`route`/`automation` name and emits a diagnostic — but leaves the *first* declaration's namespace entry and `Id` untouched, never marking the duplicate item as "skip me." `define()` (lines 102-149) then unconditionally iterates **every** `ProgramItem` in source order, including duplicates, looks up the name (which still resolves — to the first item's `Id`), and calls `store.define_proc`/`define_comp` on that same `Id` a second time. The double-assignment guard in `IdVec::assign` is `#[cfg(debug_assertions)]`-only.
 
 Confirmed with two more repros beyond the original two: two identically-named top-level `proc foo()`s in one file panics (`IdVec::assign: slot N already assigned`) *despite* `declare()` having already pushed a correct "duplicate proc `foo`" diagnostic — the diagnostic is generated and then the pipeline crashes before it can ever be returned to the caller. Same for a duplicate non-builtin composite name.
 
@@ -181,13 +186,15 @@ Confirmed with two more repros beyond the original two: two identically-named to
 **Files covered:** `typechecker.rs`, `builder.rs`, `ctx.rs`, `store.rs`, `resolve.rs`, `namespace.rs`, `builtins.rs`, `error.rs`, `codegen/lower/expr.rs` (cross-check), `optimizer/passes/const_fold.rs` (cross-check), `semantic/ir/{ty,program,value}.rs`, `core/id_vec.rs`.
 **Not reached:** `rib.rs` internals, `env/{define,declare}.rs` internals, `optimizer/passes/{specialize,dce,inline}.rs` internals, `codegen/render/*`, parser combinators.
 
-### 3.1 BUG — reachable panic: condition method used outside `if` position
+### 3.1 [FIXED 2026-07-22] BUG — reachable panic: condition method used outside `if` position
 
-`codegen/lower/expr.rs:312`, `lower_intrinsic_call`'s wildcard arm: `_ => unreachable!("condition-method IntrinsicCall not yet wired to EXRAIL lowering")`. The six condition-returning intrinsics (`SignalIsRed/IsGreen/IsAmber`, `SensorIsActive`, `TurnoutIsClosed/IsThrown`) are handled only inside `resolve_if_condition` (used from `if`-condition position). Nothing in `typechecker.rs` restricts `Ty::Condition`-producing calls to that position — a bare `s.is_red();` statement, or `let ok = s.is_red();`, type-checks with zero errors and then **panics during lowering**. Independently confirmed by two separate review passes (type-checker review and codegen review), which is strong corroboration.
+**Fix:** rejected at type-check time instead of panicking at lowering. Added `CompileErrorKind::ConditionOutsideIf` (`error.rs`). `typechecker.rs`'s `infer_block` now checks the inferred type at its two statement-level sinks — `Stmt::Expr` and `Stmt::Binding` — and errors if it's `Ty::Condition`; `check_binding` (top-level `let`) gets the same check. `infer_binary`'s `Eq`/`Ne` handling also gained a check (see §3.3 note below) since `Ty::Condition == Ty::Condition` was a *separate*, worse silent leak (zero errors, not just a confusing one). `infer_if`'s own `cond`/`then`/`else_` handling is untouched — `cond` remains the one legitimate sink, and nested if-as-expression composition through `then`/`else_` still works since `Ty::Condition` passes through blocks/nested-ifs transparently until it terminates at one of the two guarded sinks or the `if`-cond exemption — no separate handling needed for nesting. Traced concretely: the panic in this bug always fired at the `let`/statement line itself (since `HirStmt::Binding`/`HirStmt::Expr` unconditionally lower their expression regardless of downstream use), never at a later `if` — so guarding just these two sinks is fully sufficient, closing the `unreachable!()` in `codegen/lower/expr.rs` for good (see §5.4). Regression tests (`typechecker.rs`): `condition_method_in_let_binding_rejected`, `condition_method_as_bare_statement_rejected`, `condition_method_in_binary_op_rejected`; `if_with_condition_method` (pre-existing) confirms the one legitimate use is still accepted.
 
-### 3.2 BUG — reachable panic: referencing a binding whose initializer type-errored
+### 3.2 [FIXED 2026-07-22] BUG — reachable panic: referencing a binding whose initializer type-errored
 
-`resolve.rs:239-244` allocates a `BindId` for every `let` during name resolution, before type-checking. `typechecker.rs:146-154,417-420` only calls `ctx.define_bind` if the initializer's type isn't `Ty::Error`. A later reference to that binding calls `ctx.try_bind` → `store.bind()` → `IdVec::get`, which panics ("was never assigned"). Repro:
+**Fix:** `check_binding` and `infer_block`'s `Stmt::Binding` arm (`typechecker.rs`) now call `ctx.define_bind` unconditionally, storing `Ty::Error` when the initializer type-errored, instead of skipping the call and leaving the slot empty. This matches `Ty::Error`'s established role elsewhere in this file as the "stop the cascade, keep going" sentinel — a later reference now resolves to `Ty::Error` (no panic, no second diagnostic) instead of hitting `IdVec::get`'s "was never assigned" panic. `try_bind`/`store.bind()`/`IdVec::get` were deliberately left untouched — their panic-on-empty-slot behavior remains a valid invariant check for a genuinely different bug class (forgetting to call `define_bind` at all). Regression test: `reference_to_error_typed_binding_does_not_panic`.
+
+Original finding: `resolve.rs:239-244` allocates a `BindId` for every `let` during name resolution, before type-checking. `typechecker.rs:146-154,417-420` only calls `ctx.define_bind` if the initializer's type isn't `Ty::Error`. A later reference to that binding calls `ctx.try_bind` → `store.bind()` → `IdVec::get`, which panics ("was never assigned"). Repro:
 ```rail
 proc f() {
     let x = 1.foo;   // FieldAccessOnNonComposite -> Ty::Error, x's slot never assigned
@@ -330,9 +337,11 @@ Most of these (LCC/sound/stash/consist/route-state) are currently **dead code** 
 
 Also worth flagging: `IfCondition::All`/`Any` model arbitrary heterogeneous sub-conditions (mixing `ACTIVE`/`CLOSED`/`RED` checks), but real `IF_ALL`/`IF_ANY` only ever accept a flat list of VPINs — fixing the opcode name alone wouldn't make this valid; the modeling itself doesn't correspond to a real EXRAIL feature.
 
-### 5.4 BUG — `unreachable!()` reachable from valid Rail code
+### 5.4 [FIXED 2026-07-22] BUG — `unreachable!()` reachable from valid Rail code
 
-Same finding as [§3.1](#31-bug--reachable-panic-condition-method-used-outside-if-position), confirmed independently from the codegen side: `codegen/lower/expr.rs:312`'s catch-all panics for any condition-method call not in `if`-condition position, and nothing in the type checker restricts it to that position.
+Fixed as part of §3.1 — the type checker now rejects `Ty::Condition` outside `if`-condition position, so `codegen/lower/expr.rs`'s wildcard `unreachable!()` is unreachable for real this time (nothing that could construct a condition-method `IntrinsicCall` outside `if` position now survives type-checking).
+
+Same finding as [§3.1](#31-fixed-2026-07-22-bug--reachable-panic-condition-method-used-outside-if-position), confirmed independently from the codegen side: `codegen/lower/expr.rs:312`'s catch-all panics for any condition-method call not in `if`-condition position, and nothing in the type checker restricts it to that position.
 
 ### 5.5 BUG — `ONTIME`/`ONCLOCKTIME` argument counts are transposed
 
@@ -432,14 +441,14 @@ Contrary to its module doc in `lib.rs`, `unit.rs` is 8 lines of comments exporti
 
 | Stage | # | Finding | Severity |
 |---|---|---|---|
-| Cross-cutting | 0 | Locomotive control emits uncompilable EXRAIL | **bug (critical)** |
+| Cross-cutting | 0 | Locomotive control emits uncompilable EXRAIL | **[FIXED] bug (critical)** |
 | Cross-cutting | 0 | `SIGNAL` renders `Debug` string, wrong arity | **bug (critical)** |
-| Cross-cutting | 0 | Dead `inline` pass causes silent wrong-device control (device params) | **bug (severe, live)** |
-| Cross-cutting | 0 | Condition-method call outside `if` panics compiler | **bug** |
-| Cross-cutting | 0 | Any duplicate top-level name is a systemic crash/data-loss bug | **bug (crash, systemic)** |
+| Cross-cutting | 0 | Dead `inline` pass causes silent wrong-device control (device params) | **[FIXED] bug (severe, live)** |
+| Cross-cutting | 0 | Condition-method call outside `if` panics compiler | **[FIXED] bug** |
+| Cross-cutting | 0 | Any duplicate top-level name is a systemic crash/data-loss bug | **[FIXED] bug (crash, systemic)** |
 | Parser | 1.7/1.8 | Pretty-printer drops tail exprs and required `;` — can't round-trip any non-trivial block | **bug (critical)** |
-| Name resolution | 2.10 | Any duplicate top-level name (proc/composite/route/automation) crashes/corrupts | bug (crash, root cause of former 2.1/2.2) |
-| Type checker | 3.2 | Reference to type-errored `let` binding panics | bug (crash) |
+| Name resolution | 2.10 | Any duplicate top-level name (proc/composite/route/automation) crashes/corrupts | [FIXED] bug (crash, root cause of former 2.1/2.2) |
+| Type checker | 3.2 | Reference to type-errored `let` binding panics | [FIXED] bug (crash) |
 | Name resolution | 2.11 | Qualified path silently shadowed by same-named local binding | bug |
 | Name resolution | 2.13 | Folder imports can never support qualified proc calls into their contents | bug |
 | Optimizer | 4.6b | VPIN-overflow handling silently double-allocates every subsequent board | bug (severe) |

@@ -30,18 +30,20 @@ impl<T> Slot<T> {
 
     fn fill(&mut self, val: T) {
         self.value = Some(val);
-
-        if cfg!(debug_assertions) {
+        #[cfg(debug_assertions)]
+        {
             self.assigned = true;
         }
     }
 
+    #[cfg(debug_assertions)]
     fn filled(&self) -> bool {
-        if cfg!(debug_assertions) {
-            self.assigned
-        } else {
-            self.value.is_some()
-        }
+        self.assigned
+    }
+
+    #[cfg(not(debug_assertions))]
+    fn filled(&self) -> bool {
+        self.value.is_some()
     }
 
     fn as_ref(&self) -> Option<&T> {

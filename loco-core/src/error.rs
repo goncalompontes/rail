@@ -122,6 +122,10 @@ pub enum CompileErrorKind {
     IfCondNotBool {
         found: Ty,
     },
+    /// A device condition method's result (`Ty::Condition`, e.g.
+    /// `.is_red()`, `.is_active()`) was used somewhere other than directly
+    /// as an `if` condition.
+    ConditionOutsideIf,
     /// The branches of an `if` expression have incompatible types.
     IfBranchMismatch {
         then_ty: Ty,
@@ -214,6 +218,9 @@ impl std::fmt::Display for CompileErrorKind {
             }
             CompileErrorKind::IfCondNotBool { found } => {
                 write!(f, "if condition must be `Bool` or `Condition`, found `{found:?}`")
+            }
+            CompileErrorKind::ConditionOutsideIf => {
+                write!(f, "a device condition (e.g. `.is_red()`, `.is_active()`) can only be used directly as an `if` condition")
             }
             CompileErrorKind::IfBranchMismatch { then_ty, else_ty } => {
                 write!(f, "if branches have incompatible types: `{then_ty:?}` and `{else_ty:?}`")

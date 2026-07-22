@@ -21,7 +21,7 @@ pub mod declare;
 pub mod imports;
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     fmt,
     fs::{self, File},
     io::Read,
@@ -217,6 +217,7 @@ impl<'prog> Env<'prog> {
             binds: HashMap::new(),
             proc_refs: HashMap::new(),
             startup_proc: None,
+            duplicate_items: HashSet::new(),
         }));
         parent.children.insert(stem, id);
     }

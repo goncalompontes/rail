@@ -1,5 +1,5 @@
 //! Module tree — FileModule and FolderModule for organizing source files.
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 use lasso::Spur;
@@ -24,6 +24,13 @@ pub struct FileModule<'prog> {
     pub binds: HashMap<NodeId, Id<BindDef>>,
     pub proc_refs: HashMap<NodeId, Id<ProcDef>>,
     pub startup_proc: Option<Id<ProcDef>>,
+    /// Positional indices (into `program.items`) of top-level items that
+    /// `declare()` found to be duplicates of an earlier item. `define()`
+    /// skips these — without this, a duplicate name still resolves (to the
+    /// first declaration's `Id`) and gets defined a second time, corrupting
+    /// or crashing `DefStore`. Positional rather than `NodeId`-keyed because
+    /// `ProgramItem::Startup`'s payload has no `NodeId`.
+    pub duplicate_items: HashSet<usize>,
 }
 
 #[derive(Debug, Default)]

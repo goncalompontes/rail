@@ -144,13 +144,18 @@ impl<'env, 'prog> TypeChecker<'env, 'prog> {
     }
 
     fn check_binding(ctx: &mut ModuleCtx<'_, 'prog>, def: &ast::BindingDecl<'prog>) {
-        let ty = match &def.value {
+        let mut ty = match &def.value {
             BindingKind::Const(expr) => Self::infer_expr(ctx, expr),
             BindingKind::Init(init) => Self::infer_init_expr(ctx, init),
         };
-        if !ty.is_error() {
-            ctx.define_bind(def.name.id, ty);
+        if ty == Ty::Condition {
+            ctx.errors.push(CompileError::new(CompileErrorKind::ConditionOutsideIf, def.span));
+            ty = Ty::Error;
         }
+        // Always define the bind, even on error — an empty slot causes a
+        // later reference to this name to panic instead of propagating
+        // Ty::Error (the error was already reported here).
+        ctx.define_bind(def.name.id, ty);
     }
 
     // ── Block / Stmt checking ───────────────────────────
@@ -330,7 +335,7 @@ impl<'env, 'prog> TypeChecker<'env, 'prog> {
         let rhs_ty = Self::infer_expr(ctx, rhs);
         match (op, lhs_ty, rhs_ty) {
             (BinaryOp::Add | BinaryOp::Sub, l, r) if !l.is_error() && !r.is_error() && l == r && l.is_numeric() => l,
-            (BinaryOp::Eq | BinaryOp::Ne, l, r) if !l.is_error() && !r.is_error() && l == r => Ty::Bool,
+            (BinaryOp::Eq | BinaryOp::Ne, l, r) if !l.is_error() && !r.is_error() && l == r && l != Ty::Condition => Ty::Bool,
             (BinaryOp::Lt | BinaryOp::Gt | BinaryOp::Le | BinaryOp::Ge, l, r) if !l.is_error() && !r.is_error() && l.is_numeric() && r.is_numeric() => Ty::Bool,
             (BinaryOp::And | BinaryOp::Or, Ty::Bool, Ty::Bool) => Ty::Bool,
             (BinaryOp::Add | BinaryOp::Sub, l, r) => {
@@ -347,6 +352,10 @@ impl<'env, 'prog> TypeChecker<'env, 'prog> {
                 if !l.is_error() { l } else { Ty::Int }
             }
             (BinaryOp::Eq | BinaryOp::Ne, l, r) => {
+                if l == Ty::Condition || r == Ty::Condition {
+                    ctx.errors.push(CompileError::new(CompileErrorKind::ConditionOutsideIf, lhs.span));
+                    return Ty::Error;
+                }
                 if !l.is_error() && !r.is_error() && l != r {
                     ctx.errors.push(CompileError::new(CompileErrorKind::BinaryOpType { op, lhs: l, rhs: r }, lhs.span));
                 }
@@ -412,11 +421,21 @@ impl<'env, 'prog> TypeChecker<'env, 'prog> {
     fn infer_block(ctx: &mut ModuleCtx<'_, 'prog>, block: &ast::Block<'prog>) -> Ty {
         for stmt in block.stmts.iter() {
             match stmt {
-                Stmt::Expr(expr) => { Self::infer_expr(ctx, &expr); }
+                Stmt::Expr(expr) => {
+                    let ty = Self::infer_expr(ctx, &expr);
+                    if ty == Ty::Condition {
+                        ctx.errors.push(CompileError::new(CompileErrorKind::ConditionOutsideIf, expr.span));
+                    }
+                }
                 Stmt::Block(b) => { Self::infer_block(ctx, b); }
                 Stmt::Binding { name, value, .. } => {
-                    let ty = Self::infer_expr(ctx, &value);
-                    if !ty.is_error() { ctx.define_bind(name.id, ty); }
+                    let mut ty = Self::infer_expr(ctx, &value);
+                    if ty == Ty::Condition {
+                        ctx.errors.push(CompileError::new(CompileErrorKind::ConditionOutsideIf, value.span));
+                        ty = Ty::Error;
+                    }
+                    // Always define the bind, even on error — see check_binding.
+                    ctx.define_bind(name.id, ty);
                 }
                 Stmt::Launch { call, .. } => { Self::infer_expr(ctx, &call); }
                 Stmt::Fork { call, .. } => { Self::infer_expr(ctx, &call); }
@@ -701,6 +720,46 @@ mod tests {
     }
 
     #[test]
+    fn condition_method_in_let_binding_rejected() {
+        let errors = check_source(
+            "let s = new signal {}\nproc f() { let ok = s.is_red(); }",
+        );
+        assert_eq!(errors.len(), 1, "expected 1 error, got: {errors:#?}");
+        assert!(
+            matches!(errors[0].kind, CompileErrorKind::ConditionOutsideIf),
+            "expected ConditionOutsideIf, got: {:?}",
+            errors[0].kind
+        );
+    }
+
+    #[test]
+    fn condition_method_as_bare_statement_rejected() {
+        let errors = check_source(
+            "let s = new signal {}\nproc f() { s.is_red(); }",
+        );
+        assert_eq!(errors.len(), 1, "expected 1 error, got: {errors:#?}");
+        assert!(
+            matches!(errors[0].kind, CompileErrorKind::ConditionOutsideIf),
+            "expected ConditionOutsideIf, got: {:?}",
+            errors[0].kind
+        );
+    }
+
+    #[test]
+    fn condition_method_in_binary_op_rejected() {
+        // Previously silently accepted with 0 errors (matched fast-path arm).
+        let errors = check_source(
+            "let s1 = new signal {}\nlet s2 = new signal {}\nproc f() { if s1.is_red() == s2.is_red() { } }",
+        );
+        assert_eq!(errors.len(), 1, "expected 1 error, got: {errors:#?}");
+        assert!(
+            matches!(errors[0].kind, CompileErrorKind::ConditionOutsideIf),
+            "expected ConditionOutsideIf, got: {:?}",
+            errors[0].kind
+        );
+    }
+
+    #[test]
     fn if_branch_type_mismatch() {
         let errors = check_source("proc f() -> Int { if true { 1 } else { true } }");
         assert_eq!(errors.len(), 1, "expected 1 error, got: {errors:#?}");
@@ -756,6 +815,20 @@ mod tests {
     fn field_access_on_non_composite() {
         let errors = check_source("proc f() -> Int { 1.field }");
         assert_eq!(errors.len(), 1, "expected 1 error, got: {errors:#?}");
+        assert!(
+            matches!(&errors[0].kind, CompileErrorKind::FieldAccessOnNonComposite { found: Ty::Int, .. }),
+            "expected FieldAccessOnNonComposite, got: {:?}",
+            errors[0].kind
+        );
+    }
+
+    #[test]
+    fn reference_to_error_typed_binding_does_not_panic() {
+        // `x`'s initializer type-errors (1 has no field `.field`), leaving
+        // its bind slot unassigned pre-fix; `x + 1` then dereferences it.
+        // Must not panic, and must not cascade a second diagnostic.
+        let errors = check_source("proc f() { let x = 1.field; x + 1; }");
+        assert_eq!(errors.len(), 1, "expected exactly 1 error (no cascade), got: {errors:#?}");
         assert!(
             matches!(&errors[0].kind, CompileErrorKind::FieldAccessOnNonComposite { found: Ty::Int, .. }),
             "expected FieldAccessOnNonComposite, got: {:?}",

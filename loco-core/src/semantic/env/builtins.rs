@@ -301,6 +301,7 @@ mod tests {
             binds: HashMap::new(),
             proc_refs: HashMap::new(),
             startup_proc: None,
+            duplicate_items: std::collections::HashSet::new(),
         }));
 
         let store = DefStore::new();

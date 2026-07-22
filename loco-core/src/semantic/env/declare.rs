@@ -29,7 +29,7 @@ impl<'prog> Env<'prog> {
                 continue;
             };
 
-            for item in module.program.items {
+            for (i, item) in module.program.items.iter().enumerate() {
                 match item {
                     ProgramItem::Composite(def) => {
                         let name = def.name.name;
@@ -39,6 +39,7 @@ impl<'prog> Env<'prog> {
                                 def.name.span,
                                 format!("duplicate composite `{}`", interner::resolve(name)),
                             );
+                            module.duplicate_items.insert(i);
                         } else {
                             let id = self.store.allocate_comp();
                             module.namespace.insert_type(name, Ty::Composite(id));
@@ -52,6 +53,7 @@ impl<'prog> Env<'prog> {
                                 def.name.span,
                                 format!("duplicate proc `{}`", interner::resolve(name)),
                             );
+                            module.duplicate_items.insert(i);
                         } else {
                             let id = self.store.allocate_proc();
                             module.namespace.insert_proc(name, id, def.public);
@@ -65,6 +67,7 @@ impl<'prog> Env<'prog> {
                                 def.name.span,
                                 format!("duplicate proc `{}`", interner::resolve(name)),
                             );
+                            module.duplicate_items.insert(i);
                         } else {
                             let id = self.store.allocate_proc();
                             module
@@ -80,6 +83,7 @@ impl<'prog> Env<'prog> {
                                 def.name.span,
                                 format!("duplicate proc `{}`", interner::resolve(name)),
                             );
+                            module.duplicate_items.insert(i);
                         } else {
                             let id = self.store.allocate_proc();
                             module
@@ -87,9 +91,21 @@ impl<'prog> Env<'prog> {
                                 .insert_proc(name, id, ast::Visibility::Public);
                         }
                     }
-                    ProgramItem::Startup(_) => {
-                        let id = self.store.allocate_proc();
-                        module.startup_proc = Some(id);
+                    ProgramItem::Startup(_block) => {
+                        if module.startup_proc.is_some() {
+                            // `Block` carries no span of its own, so this
+                            // diagnostic can't point at the exact duplicate
+                            // block — the message still identifies the problem.
+                            emit_span(
+                                diags,
+                                <chumsky::span::SimpleSpan as chumsky::span::Span>::new((), 0..0),
+                                "duplicate `startup` block".to_string(),
+                            );
+                            module.duplicate_items.insert(i);
+                        } else {
+                            let id = self.store.allocate_proc();
+                            module.startup_proc = Some(id);
+                        }
                     }
                     _ => {}
                 }
@@ -105,7 +121,10 @@ impl<'prog> Env<'prog> {
                 continue;
             };
 
-            for item in module.program.items {
+            for (i, item) in module.program.items.iter().enumerate() {
+                if module.duplicate_items.contains(&i) {
+                    continue;
+                }
                 match item {
                     ProgramItem::Proc(proc_def) => {
                         let (proc_id, proc_def) = self.define_proc(module, proc_def, diags);
@@ -287,5 +306,90 @@ impl<'prog> Env<'prog> {
             emit_span(diags, path.span, format!("unknown type `{path}`"));
             Ty::Error
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Env;
+    use bumpalo::Bump;
+    use std::path::Path;
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    static TEST_DIR_COUNTER: AtomicU32 = AtomicU32::new(0);
+
+    struct TestDir {
+        path: std::path::PathBuf,
+    }
+
+    impl TestDir {
+        fn new() -> Self {
+            let n = TEST_DIR_COUNTER.fetch_add(1, Ordering::Relaxed);
+            let path = std::env::temp_dir().join(format!("rail_declare_{n}"));
+            std::fs::create_dir_all(&path)
+                .unwrap_or_else(|e| panic!("failed to create temp dir {path:?}: {e}"));
+            Self { path }
+        }
+
+        fn write_source(&self, source: &str) {
+            let file = self.path.join("test.rail");
+            std::fs::write(&file, source)
+                .unwrap_or_else(|e| panic!("failed to write {file:?}: {e}"));
+        }
+
+        fn path(&self) -> &Path {
+            &self.path
+        }
+    }
+
+    impl Drop for TestDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.path);
+        }
+    }
+
+    /// Build a Rail source string end-to-end through `Env::build`. The
+    /// regression guard for these tests is simply *returning* — a
+    /// duplicate-name bug here panics with `IdVec::assign: slot N already
+    /// assigned` (debug builds) before ever reaching the `Err(diags)` we
+    /// assert on.
+    fn build_source(source: &str) -> Result<(), Vec<String>> {
+        let dir = TestDir::new();
+        dir.write_source(source);
+        let arena = Bump::new();
+        match Env::build(dir.path(), &arena) {
+            Ok(_) => Ok(()),
+            Err(diags) => Err(diags.into_iter().map(|d| d.message).collect()),
+        }
+    }
+
+    #[test]
+    fn duplicate_proc_name_does_not_crash() {
+        let result = build_source("proc foo() {}\nproc foo() {}\n");
+        let messages = result.expect_err("expected duplicate-proc diagnostic");
+        assert!(
+            messages.iter().any(|m| m.contains("duplicate proc")),
+            "expected a duplicate-proc diagnostic, got: {messages:#?}"
+        );
+    }
+
+    #[test]
+    fn duplicate_startup_block_does_not_crash() {
+        let result = build_source("startup {}\nstartup {}\n");
+        let messages = result.expect_err("expected duplicate-startup diagnostic");
+        assert!(
+            messages.iter().any(|m| m.contains("duplicate `startup` block")),
+            "expected a duplicate-startup diagnostic, got: {messages:#?}"
+        );
+    }
+
+    #[test]
+    fn composite_named_after_builtin_device_does_not_crash() {
+        let result = build_source("composite turnout {}\n");
+        let messages = result.expect_err("expected duplicate-composite diagnostic");
+        assert!(
+            messages.iter().any(|m| m.contains("duplicate composite")),
+            "expected a duplicate-composite diagnostic, got: {messages:#?}"
+        );
     }
 }

@@ -8,6 +8,101 @@
 # Format version: 1
 
 changes:
+  - id: "change-2026-0722-002"
+    date: "2026-07-22"
+    summary: "Fix three confirmed-live compiler crashes: duplicate top-level names, condition-method-outside-if, reference to type-errored binding"
+    author: "agent"
+
+    affected_files:
+      - path: "loco-core/src/semantic/env/declare.rs"
+        relationship: "direct"
+      - path: "loco-core/src/semantic/check/module_tree.rs"
+        relationship: "direct"
+      - path: "loco-core/src/semantic/env/mod.rs"
+        relationship: "supporting"
+      - path: "loco-core/src/semantic/env/builtins.rs"
+        relationship: "supporting"
+      - path: "loco-core/src/semantic/check/typechecker.rs"
+        relationship: "direct"
+      - path: "loco-core/src/error.rs"
+        relationship: "direct"
+      - path: "loco-core/src/core/id_vec.rs"
+        relationship: "direct"
+
+    concepts_affected:
+      - "two-pass declare/define name resolution"
+      - "device condition types (Ty::Condition) and if-condition type checking"
+      - "type-error propagation and cascading-diagnostic suppression"
+      - "typed ID pool debug/release parity"
+
+    implementation_areas:
+      - "semantic/env/declare"
+      - "semantic/check/typechecker"
+      - "semantic/check/module_tree"
+      - "core/id_vec"
+
+    tests:
+      - path: "loco-core/src/semantic/env/declare.rs"
+        kind: "inline"
+        count: 3
+      - path: "loco-core/src/semantic/check/typechecker.rs"
+        kind: "inline"
+        count: 4
+
+    behavior_changes:
+      - "a duplicate top-level name (two procs/composites/routes/automations with the same name, or two startup{} blocks) now produces a clean diagnostic and continues compiling, instead of panicking in debug builds or silently corrupting output (last-definition-wins) in release; a duplicate startup{} block previously produced no diagnostic at all"
+      - "a device condition method (e.g. sensor.is_active(), signal.is_red()) used anywhere other than a bare `if` condition (a let binding, a bare statement, or as an operand of == /!=) is now a compile error instead of panicking during EXRAIL lowering; Condition == Condition previously produced zero errors and silently compiled"
+      - "referencing a let binding whose initializer already type-errored no longer panics (\"was never assigned\") — it now silently resolves to Ty::Error, matching how every other type error in this file suppresses cascading diagnostics"
+      - "cargo build --release for loco-core now compiles at all — it never did before this change, in any prior state of the codebase (core/id_vec.rs referenced a debug-only struct field from a runtime `if cfg!(...)` block, which is still type-checked in every profile)"
+
+    potentially_affected_sections:
+      - id: "report.ch04.type-checking"
+        reason: "New CompileErrorKind::ConditionOutsideIf variant added; Stmt::Binding/Stmt::Expr/infer_binary logic changed to reject Ty::Condition outside if-condition position; check_binding's always-define-even-on-error change"
+        confidence: "definite"
+      - id: "report.ch04.name-resolution"
+        reason: "declare()/define() two-pass logic changed to track and skip duplicate top-level items via a new FileModule.duplicate_items field"
+        confidence: "definite"
+      - id: "report.ch03.memory-model"
+        reason: "IdVec's Slot::filled() debug/release implementations were both broken in release (never compiled) — now two separate cfg-gated impls"
+        confidence: "definite"
+        notes: "If the report describes IdVec's debug-assertion-based double-assignment guard, note that it was previously release-build-broken and is now fixed alongside this batch."
+      - id: "report.ch04.error-handling"
+        reason: "New CompileErrorKind variant (19 -> 20, if the report cites an exact count)"
+        confidence: "likely"
+        notes: "Update the CompileErrorKind variant count if the report enumerates it."
+      - id: "report.ch05.unit-tests"
+        reason: "7 new inline tests added across semantic::env::declare and semantic::check::typechecker"
+        confidence: "likely"
+
+    notes: |
+      This batch fixes the three confirmed-live crash/miscompile bugs from
+      COMPILER_REVIEW.md that weren't in the previous P0-EXRAIL-gaps batch:
+      §2.10 (duplicate top-level names), §3.1/§5.4 (condition-method-outside-if
+      panic), §3.2 (type-errored binding reference panic). Full technical
+      writeup is in COMPILER_REVIEW.md's §2.10/§3.1/§3.2/§5.4 [FIXED
+      2026-07-22] annotations and the top-findings summary (§0) and severity
+      table at the bottom, both updated to mark these five findings fixed.
+
+      One unplanned but necessary fix included: while verifying §2.10's
+      release-mode behavior (the original bug's silent-corruption path,
+      which only manifests in release builds), discovered `cargo build
+      --release` didn't compile at all for loco-core, independent of any
+      change in this session (confirmed via `git stash` against the
+      pre-session commit) — `core/id_vec.rs`'s `Slot::filled()` used a
+      runtime `if cfg!(debug_assertions)` to guard access to a field that's
+      actually behind a real `#[cfg(debug_assertions)]` attribute, so the
+      release-profile branch referenced a nonexistent field. Fixed with
+      proper `#[cfg(...)]`-gated method impls. This was not previously
+      itemized anywhere in COMPILER_REVIEW.md; documented under §2.10 since
+      that's where it was found. Not scope creep — it directly blocked
+      verifying the fix this session was actually about.
+
+      §1.7/§1.8 (pretty-printer round-trip) was deliberately NOT touched in
+      this pass — it's a round-trip bug in a tool not confirmed to run
+      anywhere in the actual compile pipeline, not a live crash on a normal
+      compile. Still open, see COMPILER_REVIEW.md.
+    git_branch: "report-restructuring"
+
   - id: "change-2026-0722-001"
     date: "2026-07-22"
     summary: "Close all P0 EXRAIL gaps (AT/AFTER, Loco opcodes, launch/fork/send) and fix silent wrong-device bug in specialization"
