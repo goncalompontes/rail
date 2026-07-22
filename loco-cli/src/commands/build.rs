@@ -6,6 +6,7 @@ use bumpalo::Bump;
 
 use loco_core::compile::{PipelineError, Session};
 use loco_core::codegen::hw::config::HardwareConfig;
+use loco_core::diagnostics::{render_diagnostics, SourceCache};
 
 pub fn run(project_dir: &str, output_dir: &str) {
     let project_dir = Path::new(project_dir);
@@ -51,32 +52,15 @@ pub fn run(project_dir: &str, output_dir: &str) {
     let output = match session.compile(project_dir, &hw_config, &arena) {
         Ok(out) => out,
         Err(err) => {
-            match err {
-                PipelineError::Diagnostics(diags) => {
-                    for d in &diags {
-                        eprintln!("error: {}", d.message);
-                        for note in &d.notes {
-                            eprintln!("  note: {note}");
-                        }
-                    }
-                }
-                PipelineError::CompileErrors(errs) => {
-                    for e in &errs {
-                        eprintln!("type error: {e}");
-                        for note in &e.notes {
-                            eprintln!("  note: {note}");
-                        }
-                    }
-                }
-                PipelineError::LowerErrors(errs) => {
-                    for e in &errs {
-                        eprintln!("lowering error: {}", e.kind);
-                        for note in &e.notes {
-                            eprintln!("  note: {note}");
-                        }
-                    }
-                }
-            }
+            let mut cache = SourceCache::from_dir(project_dir);
+            let stderr = std::io::stderr();
+            let diags: Vec<_> = match err {
+                PipelineError::Diagnostics(diags) => diags,
+                PipelineError::CompileErrors(errs) => errs.into_iter().map(Into::into).collect(),
+                PipelineError::LowerErrors(errs) => errs.into_iter().map(Into::into).collect(),
+            };
+            render_diagnostics(&diags, &mut cache, &mut stderr.lock())
+                .unwrap_or_else(|e| eprintln!("error: failed to render diagnostics: {e}"));
             process::exit(1);
         }
     };

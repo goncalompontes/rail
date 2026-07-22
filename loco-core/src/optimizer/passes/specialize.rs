@@ -385,7 +385,7 @@ mod tests {
                     fields: vec![Value::Int(addr)].into(),
                 }),
                 ty: Ty::Device(device_id),
-                span: (0..0).into(),
+                span: crate::shared::span::dummy_span(0..0),
             });
             InitBody { exprs, root }
         };
@@ -404,12 +404,12 @@ mod tests {
                 id: param_bind,
             },
             ty: Ty::Device(device_id),
-            span: (0..0).into(),
+            span: crate::shared::span::dummy_span(0..0),
         });
         let stop_call = callee_exprs.insert(HirExpr {
             kind: HirExprKind::IntrinsicCall(IntrinsicCall::LocoStop { device: param_ref }),
             ty: Ty::Unit,
-            span: (0..0).into(),
+            span: crate::shared::span::dummy_span(0..0),
         });
         let callee_id = store.insert_proc(ProcDef {
             kind: ProcKind::Proc,
@@ -433,22 +433,22 @@ mod tests {
         let a_ref = main_exprs.insert(HirExpr {
             kind: HirExprKind::BindRef { name: interner::intern("a"), id: bind_a },
             ty: Ty::Device(device_id),
-            span: (0..0).into(),
+            span: crate::shared::span::dummy_span(0..0),
         });
         let b_ref = main_exprs.insert(HirExpr {
             kind: HirExprKind::BindRef { name: interner::intern("b"), id: bind_b },
             ty: Ty::Device(device_id),
-            span: (0..0).into(),
+            span: crate::shared::span::dummy_span(0..0),
         });
         let call_a = main_exprs.insert(HirExpr {
             kind: HirExprKind::Call { callee: callee_id, args: Arc::new([a_ref]) },
             ty: Ty::Unit,
-            span: (0..0).into(),
+            span: crate::shared::span::dummy_span(0..0),
         });
         let call_b = main_exprs.insert(HirExpr {
             kind: HirExprKind::Call { callee: callee_id, args: Arc::new([b_ref]) },
             ty: Ty::Unit,
-            span: (0..0).into(),
+            span: crate::shared::span::dummy_span(0..0),
         });
         let main_id = store.insert_proc(ProcDef {
             kind: ProcKind::Proc,

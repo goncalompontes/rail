@@ -98,7 +98,7 @@ impl<'prog> Env<'prog> {
                             // block — the message still identifies the problem.
                             emit_span(
                                 diags,
-                                <chumsky::span::SimpleSpan as chumsky::span::Span>::new((), 0..0),
+                                <crate::shared::span::Span as chumsky::span::Span>::new(module.file, 0..0),
                                 "duplicate `startup` block".to_string(),
                             );
                             module.duplicate_items.insert(i);

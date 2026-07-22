@@ -1,7 +1,7 @@
 //! HIR program structures — HirProgram, HirProc, HirBlock, HirExpr, and the expression pool.
 use std::sync::Arc;
 
-use chumsky::span::SimpleSpan;
+use crate::shared::span::Span as SimpleSpan;
 use smolvec::SmolVec;
 
 use crate::parser::ast::{BinaryOp, UnaryOp};

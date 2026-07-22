@@ -21,18 +21,19 @@ use super::{BoxedParser, Extra, MapExtra};
 
 // ── Composite Field ──────────────────────────────────────
 
-fn composite_field_parser<'tok, 'src, 'bump, I>()
--> BoxedParser<'tok, 'src, 'bump, I, CompositeField<'bump>>
+fn composite_field_parser<'tok, 'src, 'bump, I, Ctx>()
+-> BoxedParser<'tok, 'src, 'bump, I, CompositeField<'bump, SimpleSpan<usize, Ctx>>, Ctx>
 where
-    I: ValueInput<'tok, Token = Token<'src>, Span = SimpleSpan>,
+    I: ValueInput<'tok, Token = Token<'src>, Span = SimpleSpan<usize, Ctx>>,
     'src: 'tok,
     'bump: 'tok,
+    Ctx: Clone + Copy + 'tok,
 {
     ident_parser()
         .then_ignore(just(Token::Colon))
         .then(type_parser())
         .map_with(
-            |(name, ty), e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
+            |(name, ty), e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump, Ctx>>| {
                 CompositeField::new(name, ty, e.span())
             },
         )
@@ -41,14 +42,15 @@ where
 
 // ── Composite Def ────────────────────────────────────────
 
-pub(super) fn composite_def_parser<'tok, 'src, 'bump, I, P>(
+pub(super) fn composite_def_parser<'tok, 'src, 'bump, I, P, Ctx>(
     expr_parser: P,
-) -> BoxedParser<'tok, 'src, 'bump, I, &'bump CompositeDef<'bump>>
+) -> BoxedParser<'tok, 'src, 'bump, I, &'bump CompositeDef<'bump, SimpleSpan<usize, Ctx>>, Ctx>
 where
-    I: ValueInput<'tok, Token = Token<'src>, Span = SimpleSpan>,
-    P: Parser<'tok, I, Expr<'bump>, Extra<'tok, 'src, 'bump>> + Clone + 'tok,
+    I: ValueInput<'tok, Token = Token<'src>, Span = SimpleSpan<usize, Ctx>>,
+    P: Parser<'tok, I, Expr<'bump, SimpleSpan<usize, Ctx>>, Extra<'tok, 'src, 'bump, Ctx>> + Clone + 'tok,
     'src: 'tok,
     'bump: 'tok,
+    Ctx: Clone + Copy + 'tok,
 {
     use either::Either;
 
@@ -65,7 +67,7 @@ where
             choice((field, member)).repeated().collect::<Vec<_>>(),
         ))
         .map_with(
-            |(name, items), e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
+            |(name, items), e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump, Ctx>>| {
                 let arena = e.state().arena;
                 let mut fields = Vec::new();
                 let mut members = Vec::new();

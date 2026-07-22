@@ -51,6 +51,8 @@ pub mod stdlib;
 pub mod codegen;
 pub mod compile;
 pub mod core;
+/// Ariadne-based diagnostic rendering (span-accurate, multi-file-aware).
+pub mod diagnostics;
 pub mod error;
 pub mod optimizer;
 pub mod semantic;

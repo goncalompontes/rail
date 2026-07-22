@@ -328,6 +328,8 @@ mod tests {
             program,
             namespace: Namespace::with_builtins(),
             rel_path: PathBuf::from("test.rail"),
+            file: crate::shared::interner::intern("test.rail"),
+            source: String::new(),
             binds: HashMap::new(),
             proc_refs: HashMap::new(),
             startup_proc: None,

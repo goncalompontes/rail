@@ -65,7 +65,7 @@ mod tests {
         init_exprs1.assign(&init_root1, HirExpr {
             kind: HirExprKind::MakeComposite { ty: Ty::Device(device_id), args: vec![].into() },
             ty: Ty::Device(device_id),
-            span: (0..0).into(),
+            span: crate::shared::span::dummy_span(0..0),
         });
         let bind_id1 = store.insert_bind(BindDef(Ty::Device(device_id)));
         let mut init_bodies = IdMap::new();
@@ -77,7 +77,7 @@ mod tests {
         init_exprs2.assign(&init_root2, HirExpr {
             kind: HirExprKind::MakeComposite { ty: Ty::Device(device_id), args: vec![].into() },
             ty: Ty::Device(device_id),
-            span: (0..0).into(),
+            span: crate::shared::span::dummy_span(0..0),
         });
         let bind_id2 = store.insert_bind(BindDef(Ty::Device(device_id)));
         init_bodies.insert(bind_id2, InitBody { exprs: init_exprs2, root: init_root2 });
@@ -88,32 +88,32 @@ mod tests {
         body_exprs.assign(&bind_ref1, HirExpr {
             kind: HirExprKind::BindRef { name: crate::shared::interner::intern("t1"), id: bind_id1 },
             ty: Ty::Device(device_id),
-            span: (0..0).into(),
+            span: crate::shared::span::dummy_span(0..0),
         });
         let bind_ref2 = body_exprs.allocate();
         body_exprs.assign(&bind_ref2, HirExpr {
             kind: HirExprKind::BindRef { name: crate::shared::interner::intern("t2"), id: bind_id2 },
             ty: Ty::Device(device_id),
-            span: (0..0).into(),
+            span: crate::shared::span::dummy_span(0..0),
         });
         let cond = body_exprs.allocate();
         body_exprs.assign(&cond, HirExpr {
             kind: HirExprKind::IntrinsicCall(IntrinsicCall::TurnoutIsClosed { device: bind_ref1 }),
             ty: Ty::Condition,
-            span: (0..0).into(),
+            span: crate::shared::span::dummy_span(0..0),
         });
         let mut then_block_exprs = IdVec::new();
         let bind_ref2_inner = then_block_exprs.allocate();
         then_block_exprs.assign(&bind_ref2_inner, HirExpr {
             kind: HirExprKind::BindRef { name: crate::shared::interner::intern("t2"), id: bind_id2 },
             ty: Ty::Device(device_id),
-            span: (0..0).into(),
+            span: crate::shared::span::dummy_span(0..0),
         });
         let throw_call = then_block_exprs.allocate();
         then_block_exprs.assign(&throw_call, HirExpr {
             kind: HirExprKind::IntrinsicCall(IntrinsicCall::TurnoutThrow { device: bind_ref2_inner }),
             ty: Ty::Unit,
-            span: (0..0).into(),
+            span: crate::shared::span::dummy_span(0..0),
         });
         let then_expr = body_exprs.allocate();
         body_exprs.assign(&then_expr, HirExpr {
@@ -123,13 +123,13 @@ mod tests {
                 terminator: HirTerminator::Expr(throw_call),
             }),
             ty: Ty::Unit,
-            span: (0..0).into(),
+            span: crate::shared::span::dummy_span(0..0),
         });
         let if_expr = body_exprs.allocate();
         body_exprs.assign(&if_expr, HirExpr {
             kind: HirExprKind::If { cond, then: then_expr, else_: None },
             ty: Ty::Unit,
-            span: (0..0).into(),
+            span: crate::shared::span::dummy_span(0..0),
         });
 
         let proc_body = HirBlock {

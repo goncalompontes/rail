@@ -1,8 +1,6 @@
 //! Lowering context — LowerCtx struct and device ID resolution helpers.
 use std::collections::HashMap;
 
-use chumsky::span::SimpleSpan;
-
 use crate::codegen::ir::*;
 use crate::codegen::types::*;
 use crate::core::id::Id;

@@ -21,6 +21,13 @@ pub struct FileModule<'prog> {
     pub program: &'prog Program<'prog>,
     pub namespace: Namespace<'prog>,
     pub rel_path: PathBuf,
+    /// `rel_path` interned — the file identity carried by every span
+    /// produced while parsing this file (see `shared::span::Span`).
+    pub file: Spur,
+    /// The file's raw source text, retained so diagnostics can render a
+    /// source snippet without re-reading disk (and without a TOCTOU gap
+    /// against files edited after the compile started).
+    pub source: String,
     pub binds: HashMap<NodeId, Id<BindDef>>,
     pub proc_refs: HashMap<NodeId, Id<ProcDef>>,
     pub startup_proc: Option<Id<ProcDef>>,

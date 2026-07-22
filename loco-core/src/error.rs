@@ -1,5 +1,5 @@
 //! Compiler error types — CompileError, LowerError, PipelineError, and their Display impls.
-use chumsky::span::SimpleSpan;
+use crate::shared::span::Span as SimpleSpan;
 
 use lasso::Spur;
 
@@ -29,13 +29,12 @@ impl LowerError {
 }
 
 impl std::fmt::Display for LowerError {
+    /// Just `self.kind` — `self.notes` are rendered as their own separate
+    /// lines by `diagnostics::render_diagnostics` (via `Diagnostic.notes`,
+    /// carried through unchanged by `From<LowerError>`), not folded into
+    /// this message text.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}", self.kind)?;
-        if !self.notes.is_empty() {
-            let n = self.notes.len();
-            write!(f, " (+ {n} note{})", if n == 1 { "" } else { "s" })?;
-        }
-        Ok(())
+        write!(f, "{}", self.kind)
     }
 }
 
@@ -272,13 +271,9 @@ impl std::fmt::Display for CompileErrorKind {
 }
 
 impl std::fmt::Display for CompileError {
+    /// Just `self.kind` — see the analogous note on `Display for LowerError`.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}", self.kind)?;
-        if !self.notes.is_empty() {
-            let n = self.notes.len();
-            write!(f, " (+ {n} note{})", if n == 1 { "" } else { "s" })?;
-        }
-        Ok(())
+        write!(f, "{}", self.kind)
     }
 }
 

@@ -20,14 +20,15 @@ use super::{BoxedParser, Extra, MapExtra};
 
 // ── Field Init (for `new Type { field: value }`) ─────────
 
-fn field_init_parser<'tok, 'src, 'bump, I, P>(
+fn field_init_parser<'tok, 'src, 'bump, I, P, Ctx>(
     expr_parser: P,
-) -> BoxedParser<'tok, 'src, 'bump, I, FieldInit<'bump>>
+) -> BoxedParser<'tok, 'src, 'bump, I, FieldInit<'bump, SimpleSpan<usize, Ctx>>, Ctx>
 where
-    I: ValueInput<'tok, Token = Token<'src>, Span = SimpleSpan>,
-    P: Parser<'tok, I, Expr<'bump>, Extra<'tok, 'src, 'bump>> + Clone + 'tok,
+    I: ValueInput<'tok, Token = Token<'src>, Span = SimpleSpan<usize, Ctx>>,
+    P: Parser<'tok, I, Expr<'bump, SimpleSpan<usize, Ctx>>, Extra<'tok, 'src, 'bump, Ctx>> + Clone + 'tok,
     'src: 'tok,
     'bump: 'tok,
+    Ctx: Clone + Copy + 'tok,
 {
     // A bare identifier is only a `Ref` if nothing that would continue it
     // into a longer expression follows — otherwise fall through to
@@ -75,7 +76,7 @@ where
             .ignore_then(type_parser())
             .then(braced(comma_list(field_init_rec.clone())))
             .map_with(
-                |(ty, fields), e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
+                |(ty, fields), e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump, Ctx>>| {
                     let arena = e.state().arena;
                     let fields = arena.alloc_slice_clone(&fields);
                     FieldValue::Inline(InitExpr::new(ty, InitKind::Named(fields), e.span()))
@@ -86,7 +87,7 @@ where
             .then_ignore(just(Token::Colon))
             .then(choice((ref_value, init_value, expr_value)))
             .map_with(
-                |(name, value), e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
+                |(name, value), e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump, Ctx>>| {
                     FieldInit::new(name, value, e.span())
                 },
             )
@@ -97,14 +98,15 @@ where
 
 // ── Binding Decl ─────────────────────────────────────────
 
-pub(super) fn binding_decl_parser<'tok, 'src, 'bump, I, P>(
+pub(super) fn binding_decl_parser<'tok, 'src, 'bump, I, P, Ctx>(
     expr_parser: P,
-) -> BoxedParser<'tok, 'src, 'bump, I, &'bump BindingDecl<'bump>>
+) -> BoxedParser<'tok, 'src, 'bump, I, &'bump BindingDecl<'bump, SimpleSpan<usize, Ctx>>, Ctx>
 where
-    I: ValueInput<'tok, Token = Token<'src>, Span = SimpleSpan>,
-    P: Parser<'tok, I, Expr<'bump>, Extra<'tok, 'src, 'bump>> + Clone + 'tok,
+    I: ValueInput<'tok, Token = Token<'src>, Span = SimpleSpan<usize, Ctx>>,
+    P: Parser<'tok, I, Expr<'bump, SimpleSpan<usize, Ctx>>, Extra<'tok, 'src, 'bump, Ctx>> + Clone + 'tok,
     'src: 'tok,
     'bump: 'tok,
+    Ctx: Clone + Copy + 'tok,
 {
     let const_value = just(Token::Const)
         .ignore_then(expr_parser.clone())
@@ -114,7 +116,7 @@ where
         .ignore_then(type_parser())
         .then(braced(comma_list(field_init_parser(expr_parser.clone()))))
         .map_with(
-            |(ty, fields), e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
+            |(ty, fields), e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump, Ctx>>| {
                 let arena = e.state().arena;
                 let fields = arena.alloc_slice_clone(&fields);
                 BindingKind::Init(InitExpr::new(ty, InitKind::Named(fields), e.span()))
@@ -126,7 +128,7 @@ where
         .then_ignore(just(Token::Equals))
         .then(choice((const_value, init_value)))
         .map_with(
-            |(name, value), e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
+            |(name, value), e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump, Ctx>>| {
                 let id = e.state().next_id();
                 BindingDecl::new(e.state().arena, name, value, e.span(), id)
             },
@@ -146,7 +148,7 @@ mod tests {
 
     use super::*;
 
-    fn parse_field_ok(source: &str, f: impl FnOnce(&FieldInit<'_>, &Bump)) {
+    fn parse_field_ok(source: &str, f: impl FnOnce(&FieldInit<'_, chumsky::span::SimpleSpan>, &Bump)) {
         let arena = Bump::new();
         let tokens: Vec<_> = lex(source).map(|(tok, _)| tok).collect();
 

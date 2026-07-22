@@ -106,7 +106,7 @@ mod tests {
                 fields: vec![Value::Int(42)].into(),
             }),
             ty: Ty::Device(device_id),
-            span: (0..0).into(),
+            span: crate::shared::span::dummy_span(0..0),
         });
 
         let bind_id = store.insert_bind(BindDef(Ty::Device(device_id)));
@@ -163,7 +163,7 @@ mod tests {
                 fields: vec![Value::Int(3)].into(),
             }),
             ty: Ty::Device(device_id),
-            span: (0..0).into(),
+            span: crate::shared::span::dummy_span(0..0),
         });
 
         let bind_id = store.insert_bind(BindDef(Ty::Device(device_id)));
@@ -222,7 +222,7 @@ mod tests {
                 fields: vec![Value::Int(5)].into(),
             }),
             ty: Ty::Device(device_id),
-            span: (0..0).into(),
+            span: crate::shared::span::dummy_span(0..0),
         });
         let bind_id = store.insert_bind(BindDef(Ty::Device(device_id)));
         let mut init_bodies = IdMap::new();
@@ -242,14 +242,14 @@ mod tests {
                 fields: vec![Value::Int(5)].into(),
             }),
             ty: Ty::Device(device_id),
-            span: (0..0).into(),
+            span: crate::shared::span::dummy_span(0..0),
         });
         let throw_expr = body_exprs.insert(HirExpr {
             kind: HirExprKind::IntrinsicCall(IntrinsicCall::TurnoutThrow {
                 device: device_expr,
             }),
             ty: Ty::Unit,
-            span: (0..0).into(),
+            span: crate::shared::span::dummy_span(0..0),
         });
         let proc_body = HirBlock {
             exprs: body_exprs,
@@ -332,7 +332,7 @@ mod tests {
                 fields: vec![Value::Int(3)].into(),
             }),
             ty: Ty::Device(device_id),
-            span: (0..0).into(),
+            span: crate::shared::span::dummy_span(0..0),
         });
         let bind_id = store.insert_bind(BindDef(Ty::Device(device_id)));
         let mut init_bodies = IdMap::new();
@@ -345,13 +345,13 @@ mod tests {
                 fields: vec![Value::Int(3)].into(),
             }),
             ty: Ty::Device(device_id),
-            span: (0..0).into(),
+            span: crate::shared::span::dummy_span(0..0),
         });
         let call_kind = make_call(device_expr, &mut body_exprs);
         let call_expr = body_exprs.insert(HirExpr {
             kind: call_kind,
             ty: Ty::Unit,
-            span: (0..0).into(),
+            span: crate::shared::span::dummy_span(0..0),
         });
         let proc_body = HirBlock {
             exprs: body_exprs,
@@ -379,7 +379,7 @@ mod tests {
             let speed = exprs.insert(HirExpr {
                 kind: HirExprKind::Const(Value::Int(80)),
                 ty: Ty::Int,
-                span: (0..0).into(),
+                span: crate::shared::span::dummy_span(0..0),
             });
             HirExprKind::IntrinsicCall(IntrinsicCall::LocoForward { device, speed })
         })
@@ -407,7 +407,7 @@ mod tests {
             let n = exprs.insert(HirExpr {
                 kind: HirExprKind::Const(Value::Int(2)),
                 ty: Ty::Int,
-                span: (0..0).into(),
+                span: crate::shared::span::dummy_span(0..0),
             });
             HirExprKind::IntrinsicCall(IntrinsicCall::LocoFunctionOn { device, n })
         })
@@ -450,7 +450,7 @@ mod tests {
             let speed = exprs.insert(HirExpr {
                 kind: HirExprKind::Const(Value::Int(50)),
                 ty: Ty::Int,
-                span: (0..0).into(),
+                span: crate::shared::span::dummy_span(0..0),
             });
             HirExprKind::IntrinsicCall(IntrinsicCall::LocoSetSpeed { device, speed })
         });
@@ -483,7 +483,7 @@ mod tests {
                 fields: vec![Value::Int(vpin)].into(),
             }),
             ty: Ty::Device(device_id),
-            span: (0..0).into(),
+            span: crate::shared::span::dummy_span(0..0),
         });
         let bind_id = store.insert_bind(BindDef(Ty::Device(device_id)));
         let mut init_bodies = IdMap::new();
@@ -496,13 +496,13 @@ mod tests {
                 fields: vec![Value::Int(vpin)].into(),
             }),
             ty: Ty::Device(device_id),
-            span: (0..0).into(),
+            span: crate::shared::span::dummy_span(0..0),
         });
         let call_kind = make_call(device_expr, &mut body_exprs);
         let call_expr = body_exprs.insert(HirExpr {
             kind: call_kind,
             ty: Ty::Unit,
-            span: (0..0).into(),
+            span: crate::shared::span::dummy_span(0..0),
         });
         let proc_body = HirBlock {
             exprs: body_exprs,
@@ -550,7 +550,7 @@ mod tests {
             let ms = exprs.insert(HirExpr {
                 kind: HirExprKind::Const(Value::Int(500)),
                 ty: Ty::Int,
-                span: (0..0).into(),
+                span: crate::shared::span::dummy_span(0..0),
             });
             HirExprKind::IntrinsicCall(IntrinsicCall::SensorAfter { device, ms })
         });
@@ -598,7 +598,7 @@ mod tests {
         let call_expr = main_exprs.insert(HirExpr {
             kind: HirExprKind::Call { callee: target_id, args: args.into() },
             ty: Ty::Unit,
-            span: (0..0).into(),
+            span: crate::shared::span::dummy_span(0..0),
         });
         let main_stmt = make_main_stmt(call_expr, &mut main_exprs);
 
@@ -675,7 +675,7 @@ mod tests {
             let loco_expr = exprs.insert(HirExpr {
                 kind: HirExprKind::Const(Value::Int(42)),
                 ty: Ty::Int,
-                span: (0..0).into(),
+                span: crate::shared::span::dummy_span(0..0),
             });
             HirStmt::Send { loco: loco_expr, call: call_expr }
         });
@@ -701,12 +701,12 @@ mod tests {
         let lhs = exprs.insert(HirExpr {
             kind: HirExprKind::Const(Value::Int(1)),
             ty: Ty::Int,
-            span: (0..0).into(),
+            span: crate::shared::span::dummy_span(0..0),
         });
         let rhs = exprs.insert(HirExpr {
             kind: HirExprKind::Const(Value::Int(2)),
             ty: Ty::Int,
-            span: (0..0).into(),
+            span: crate::shared::span::dummy_span(0..0),
         });
         let root = exprs.insert(HirExpr {
             kind: HirExprKind::Binary {
@@ -715,7 +715,7 @@ mod tests {
                 rhs,
             },
             ty: Ty::Int,
-            span: (10..20).into(),
+            span: crate::shared::span::dummy_span(10..20),
         });
         let proc_id = store.insert_proc(ProcDef {
             kind: ProcKind::Proc,
@@ -780,7 +780,7 @@ mod tests {
                 fields: vec![Value::Int(1), Value::Int(2), Value::Int(3)].into(),
             }),
             ty: Ty::Device(signal_id),
-            span: (0..0).into(),
+            span: crate::shared::span::dummy_span(0..0),
         });
         let bind_id = store.insert_bind(BindDef(Ty::Device(signal_id)));
         let mut init_bodies = IdMap::new();
@@ -794,12 +794,12 @@ mod tests {
                 fields: vec![Value::Int(1), Value::Int(2), Value::Int(3)].into(),
             }),
             ty: Ty::Device(signal_id),
-            span: (0..0).into(),
+            span: crate::shared::span::dummy_span(0..0),
         });
         let cond_expr = body_exprs.insert(HirExpr {
             kind: HirExprKind::IntrinsicCall(IntrinsicCall::SignalIsRed { device: device_expr }),
             ty: Ty::Condition,
-            span: (0..0).into(),
+            span: crate::shared::span::dummy_span(0..0),
         });
         let then_block = HirExpr {
             kind: HirExprKind::Block(HirBlock {
@@ -808,13 +808,13 @@ mod tests {
                 terminator: HirTerminator::Unit,
             }),
             ty: Ty::Unit,
-            span: (0..0).into(),
+            span: crate::shared::span::dummy_span(0..0),
         };
         let then_expr = body_exprs.insert(then_block);
         let if_expr = body_exprs.insert(HirExpr {
             kind: HirExprKind::If { cond: cond_expr, then: then_expr, else_: None },
             ty: Ty::Unit,
-            span: (0..0).into(),
+            span: crate::shared::span::dummy_span(0..0),
         });
         let proc_body = HirBlock {
             exprs: body_exprs,
@@ -866,7 +866,7 @@ mod tests {
                 fields: vec![Value::Int(1)].into(),
             }),
             ty: Ty::Device(turnout_id),
-            span: (0..0).into(),
+            span: crate::shared::span::dummy_span(0..0),
         });
         let bind_id = store.insert_bind(BindDef(Ty::Device(turnout_id)));
         let mut init_bodies = IdMap::new();
@@ -879,12 +879,12 @@ mod tests {
                 fields: vec![Value::Int(1)].into(),
             }),
             ty: Ty::Device(turnout_id),
-            span: (0..0).into(),
+            span: crate::shared::span::dummy_span(0..0),
         });
         let cond_expr = body_exprs.insert(HirExpr {
             kind: HirExprKind::IntrinsicCall(IntrinsicCall::TurnoutIsClosed { device: device_expr }),
             ty: Ty::Condition,
-            span: (0..0).into(),
+            span: crate::shared::span::dummy_span(0..0),
         });
         let then_block = HirExpr {
             kind: HirExprKind::Block(HirBlock {
@@ -893,13 +893,13 @@ mod tests {
                 terminator: HirTerminator::Unit,
             }),
             ty: Ty::Unit,
-            span: (0..0).into(),
+            span: crate::shared::span::dummy_span(0..0),
         };
         let then_expr = body_exprs.insert(then_block);
         let if_expr = body_exprs.insert(HirExpr {
             kind: HirExprKind::If { cond: cond_expr, then: then_expr, else_: None },
             ty: Ty::Unit,
-            span: (0..0).into(),
+            span: crate::shared::span::dummy_span(0..0),
         });
         let proc_body = HirBlock {
             exprs: body_exprs,
@@ -951,7 +951,7 @@ mod tests {
                 fields: vec![Value::Int(5)].into(),
             }),
             ty: Ty::Device(sensor_id),
-            span: (0..0).into(),
+            span: crate::shared::span::dummy_span(0..0),
         });
         let bind_id = store.insert_bind(BindDef(Ty::Device(sensor_id)));
         let mut init_bodies = IdMap::new();
@@ -964,12 +964,12 @@ mod tests {
                 fields: vec![Value::Int(5)].into(),
             }),
             ty: Ty::Device(sensor_id),
-            span: (0..0).into(),
+            span: crate::shared::span::dummy_span(0..0),
         });
         let cond_expr = body_exprs.insert(HirExpr {
             kind: HirExprKind::IntrinsicCall(IntrinsicCall::SensorIsActive { device: device_expr }),
             ty: Ty::Condition,
-            span: (0..0).into(),
+            span: crate::shared::span::dummy_span(0..0),
         });
         let then_block = HirExpr {
             kind: HirExprKind::Block(HirBlock {
@@ -978,13 +978,13 @@ mod tests {
                 terminator: HirTerminator::Unit,
             }),
             ty: Ty::Unit,
-            span: (0..0).into(),
+            span: crate::shared::span::dummy_span(0..0),
         };
         let then_expr = body_exprs.insert(then_block);
         let if_expr = body_exprs.insert(HirExpr {
             kind: HirExprKind::If { cond: cond_expr, then: then_expr, else_: None },
             ty: Ty::Unit,
-            span: (0..0).into(),
+            span: crate::shared::span::dummy_span(0..0),
         });
         let proc_body = HirBlock {
             exprs: body_exprs,

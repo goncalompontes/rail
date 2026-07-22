@@ -18,6 +18,7 @@ use chumsky::{
     extra::{self},
     input::{Cursor, Input},
     inspector::Inspector,
+    span::SimpleSpan,
 };
 use std::cell::Cell;
 
@@ -33,17 +34,24 @@ pub mod pretty;
 // ── Types ────────────────────────────────────────────────
 
 /// the chumsky error type for rail programs.
-pub type Error<'tok, 'src> = Rich<'tok, Token<'src>>;
+///
+/// `Ctx` is the span *context* — generic rather than hardcoded to
+/// `shared::span::Span`'s `Spur` context, so standalone tests can keep
+/// feeding a bare token slice (which chumsky only ever gives `Ctx = ()`
+/// spans) while the real parsing entry points (`token_stream`, called
+/// with a real file's interned path) instantiate the exact same
+/// combinators with `Ctx = Spur`.
+pub type Error<'tok, 'src, Ctx> = Rich<'tok, Token<'src>, SimpleSpan<usize, Ctx>>;
 
 /// the chumsky extra state type — swap out [`ParseState`] for our own
 /// [`ParseState`] so combinators can call `state.arena` and `state.next_id()`.
-pub type Extra<'tok, 'src, 'bump> = extra::Full<Error<'tok, 'src>, ParseState<'bump>, ()>;
+pub type Extra<'tok, 'src, 'bump, Ctx> = extra::Full<Error<'tok, 'src, Ctx>, ParseState<'bump>, ()>;
 
 pub type MapExtra<'a, 'b, I, E> = chumsky::input::MapExtra<'a, 'b, I, E>;
 
 /// shorthand for a boxed chumsky parser that uses our [`Extra`] state.
-pub type BoxedParser<'tok, 'src, 'bump, I, O> =
-    chumsky::Boxed<'tok, 'tok, I, O, Extra<'tok, 'src, 'bump>>;
+pub type BoxedParser<'tok, 'src, 'bump, I, O, Ctx> =
+    chumsky::Boxed<'tok, 'tok, I, O, Extra<'tok, 'src, 'bump, Ctx>>;
 
 /// A unique identifier for an AST node.
 ///

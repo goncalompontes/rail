@@ -6,7 +6,7 @@
 
 use std::collections::HashSet;
 
-use chumsky::span::SimpleSpan;
+use crate::shared::span::Span as SimpleSpan;
 
 use super::config::{
     AddressRange, BoardInstance, BoardType, HardwareConfig, PinCapabilities, PinKind,

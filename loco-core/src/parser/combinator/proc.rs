@@ -15,18 +15,19 @@ use super::{BoxedParser, Extra, MapExtra};
 
 // ── Param List ───────────────────────────────────────────
 
-pub(super) fn param_list_parser<'tok, 'src, 'bump, I>()
--> BoxedParser<'tok, 'src, 'bump, I, Vec<Param<'bump>>>
+pub(super) fn param_list_parser<'tok, 'src, 'bump, I, Ctx>()
+-> BoxedParser<'tok, 'src, 'bump, I, Vec<Param<'bump, SimpleSpan<usize, Ctx>>>, Ctx>
 where
-    I: ValueInput<'tok, Token = Token<'src>, Span = SimpleSpan>,
+    I: ValueInput<'tok, Token = Token<'src>, Span = SimpleSpan<usize, Ctx>>,
     'src: 'tok,
     'bump: 'tok,
+    Ctx: Clone + Copy + 'tok,
 {
     let param = ident_parser()
         .then_ignore(just(Token::Colon))
         .then(type_parser())
         .map_with(
-            |(name, ty), e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
+            |(name, ty), e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump, Ctx>>| {
                 Param::new(name, ty, e.span())
             },
         );
@@ -36,14 +37,15 @@ where
 
 // ── Proc Def ─────────────────────────────────────────────
 
-pub(super) fn proc_def_parser<'tok, 'src, 'bump, I, P>(
+pub(super) fn proc_def_parser<'tok, 'src, 'bump, I, P, Ctx>(
     expr_parser: P,
-) -> BoxedParser<'tok, 'src, 'bump, I, &'bump ProcDef<'bump>>
+) -> BoxedParser<'tok, 'src, 'bump, I, &'bump ProcDef<'bump, SimpleSpan<usize, Ctx>>, Ctx>
 where
-    I: ValueInput<'tok, Token = Token<'src>, Span = SimpleSpan>,
-    P: Parser<'tok, I, Expr<'bump>, Extra<'tok, 'src, 'bump>> + Clone + 'tok,
+    I: ValueInput<'tok, Token = Token<'src>, Span = SimpleSpan<usize, Ctx>>,
+    P: Parser<'tok, I, Expr<'bump, SimpleSpan<usize, Ctx>>, Extra<'tok, 'src, 'bump, Ctx>> + Clone + 'tok,
     'src: 'tok,
     'bump: 'tok,
+    Ctx: Clone + Copy + 'tok,
 {
     let opt_pub = just(Token::Pub).or_not().map(|p| {
         if p.is_some() {
@@ -79,7 +81,7 @@ where
         .then(block_parser(expr_parser))
         .map_with(
             |(((((opt_intrinsic, public), name), params), ret_ty), body),
-             e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
+             e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump, Ctx>>| {
                 let arena = e.state().arena;
                 let params = arena.alloc_slice_clone(&params);
                 let id = e.state().next_id();

@@ -154,7 +154,7 @@ fn walk_init_body(
                                 pin_kind_name, device_name, pin_kind_name,
                             ),
                         },
-                        (0..0).into(),
+                        crate::shared::span::dummy_span(0..0),
                     ));
                 }
             }
@@ -210,7 +210,7 @@ mod tests {
         let arg_id = exprs.insert(HirExpr {
             kind: HirExprKind::Const(Value::UnallocatedPin),
             ty: Ty::Pin,
-            span: (0..0).into(),
+            span: crate::shared::span::dummy_span(0..0),
         });
         let root = exprs.insert(HirExpr {
             kind: HirExprKind::MakeComposite {
@@ -218,7 +218,7 @@ mod tests {
                 args: vec![arg_id].into(),
             },
             ty: Ty::Device(device_id),
-            span: (0..0).into(),
+            span: crate::shared::span::dummy_span(0..0),
         });
 
         let bind_id = store.insert_bind(BindDef(Ty::Device(device_id)));

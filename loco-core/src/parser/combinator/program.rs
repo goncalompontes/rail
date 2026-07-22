@@ -18,21 +18,22 @@ use super::{BoxedParser, Extra, MapExtra};
 
 // ── Top-Level Item ───────────────────────────────────────
 
-pub(super) fn item_parser<'tok, 'src, 'bump, I, P>(
+pub(super) fn item_parser<'tok, 'src, 'bump, I, P, Ctx>(
     expr_parser: P,
-) -> BoxedParser<'tok, 'src, 'bump, I, ProgramItem<'bump>>
+) -> BoxedParser<'tok, 'src, 'bump, I, ProgramItem<'bump, SimpleSpan<usize, Ctx>>, Ctx>
 where
-    I: ValueInput<'tok, Token = Token<'src>, Span = SimpleSpan>,
-    P: Parser<'tok, I, Expr<'bump>, Extra<'tok, 'src, 'bump>> + Clone + 'tok,
+    I: ValueInput<'tok, Token = Token<'src>, Span = SimpleSpan<usize, Ctx>>,
+    P: Parser<'tok, I, Expr<'bump, SimpleSpan<usize, Ctx>>, Extra<'tok, 'src, 'bump, Ctx>> + Clone + 'tok,
     'src: 'tok,
     'bump: 'tok,
+    Ctx: Clone + Copy + 'tok,
 {
     choice((
         automation_def_parser(expr_parser.clone()).map(ProgramItem::Automation),
         binding_decl_parser(expr_parser.clone()).map(ProgramItem::Binding),
         composite_def_parser(expr_parser.clone()).map(ProgramItem::Composite),
         import_parser().map_with(
-            |import, e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
+            |import, e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump, Ctx>>| {
                 ProgramItem::Import(e.state().arena.alloc(import))
             },
         ),
@@ -46,12 +47,13 @@ where
 // ── Program ──────────────────────────────────────────────
 
 #[must_use]
-pub fn program_parser<'tok, 'src, 'bump, I>()
--> BoxedParser<'tok, 'src, 'bump, I, &'bump Program<'bump>>
+pub fn program_parser<'tok, 'src, 'bump, I, Ctx>()
+-> BoxedParser<'tok, 'src, 'bump, I, &'bump Program<'bump, SimpleSpan<usize, Ctx>>, Ctx>
 where
-    I: ValueInput<'tok, Token = Token<'src>, Span = SimpleSpan>,
+    I: ValueInput<'tok, Token = Token<'src>, Span = SimpleSpan<usize, Ctx>>,
     'src: 'tok,
     'bump: 'tok,
+    Ctx: Clone + Copy + 'tok,
 {
     use super::expr::pratt_parser;
 
@@ -61,7 +63,7 @@ where
     item.repeated()
         .collect::<Vec<_>>()
         .map_with(
-            |items, e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
+            |items, e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump, Ctx>>| {
                 let arena = e.state().arena;
                 let items = arena.alloc_slice_clone(&items);
                 Program::new(arena, items)

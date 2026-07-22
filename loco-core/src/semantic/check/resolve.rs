@@ -1,6 +1,5 @@
 //! Name resolution — resolves identifiers to their definitions using RibStacks.
 use std::collections::HashMap;
-use std::ops::Range;
 
 use crate::parser::ast::{
     self, BindingKind, CompositeItem, Expr, ExprKind, FieldValue, InitKind, PathIdent,
@@ -348,10 +347,7 @@ impl<'a> Resolve<'a> {
         // 3. Not found anywhere
         let name_str = interner::resolve(path.segments[0].name);
         self.diags.push(Diagnostic {
-            span: Range {
-                start: path.span.start,
-                end: path.span.end,
-            },
+            span: Some(path.span),
             message: format!("cannot find `{name_str}` in this scope"),
             notes: vec![],
         });

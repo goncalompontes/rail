@@ -1,6 +1,4 @@
 //! Sequence lowering — converts procedures to EXRAIL SEQUENCE/ROUTE/AUTOMATION blocks.
-use chumsky::span::{SimpleSpan, Span};
-
 use crate::codegen::ir::*;
 use crate::codegen::types::*;
 use crate::error::{LowerError, LowerErrorKind};
@@ -28,7 +26,7 @@ impl<'a> LowerCtx<'a> {
             let Some(seq_id) = self.allocate_seq_id() else {
                 self.errors.push(LowerError::new(
                     LowerErrorKind::SequenceIdOverflow,
-                    SimpleSpan::new((), 0..0),
+                    crate::shared::span::dummy_span(0..0),
                 ));
                 continue;
             };

@@ -18,34 +18,36 @@ use super::{BoxedParser, Extra, MapExtra};
 
 // ── Transition ──────────────────────────────────────────────
 
-fn single_unconditional_parser<'tok, 'src, 'bump, I, P>(
+fn single_unconditional_parser<'tok, 'src, 'bump, I, P, Ctx>(
     expr_parser: P,
-) -> BoxedParser<'tok, 'src, 'bump, I, ActorTransition<'bump>>
+) -> BoxedParser<'tok, 'src, 'bump, I, ActorTransition<'bump, SimpleSpan<usize, Ctx>>, Ctx>
 where
-    I: ValueInput<'tok, Token = Token<'src>, Span = SimpleSpan>,
-    P: Parser<'tok, I, Expr<'bump>, Extra<'tok, 'src, 'bump>> + Clone + 'tok,
+    I: ValueInput<'tok, Token = Token<'src>, Span = SimpleSpan<usize, Ctx>>,
+    P: Parser<'tok, I, Expr<'bump, SimpleSpan<usize, Ctx>>, Extra<'tok, 'src, 'bump, Ctx>> + Clone + 'tok,
     'src: 'tok,
     'bump: 'tok,
+    Ctx: Clone + Copy + 'tok,
 {
     just(Token::FatArrow)
         .ignore_then(ident_parser())
         .then(just(Token::Do).ignore_then(expr_parser).or_not())
         .map_with(
-            |(target, action), e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
+            |(target, action), e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump, Ctx>>| {
                 ActorTransition::new(target, None, action, e.span())
             },
         )
         .boxed()
 }
 
-fn conditional_transition_parser<'tok, 'src, 'bump, I, P>(
+fn conditional_transition_parser<'tok, 'src, 'bump, I, P, Ctx>(
     expr_parser: P,
-) -> BoxedParser<'tok, 'src, 'bump, I, ActorTransition<'bump>>
+) -> BoxedParser<'tok, 'src, 'bump, I, ActorTransition<'bump, SimpleSpan<usize, Ctx>>, Ctx>
 where
-    I: ValueInput<'tok, Token = Token<'src>, Span = SimpleSpan>,
-    P: Parser<'tok, I, Expr<'bump>, Extra<'tok, 'src, 'bump>> + Clone + 'tok,
+    I: ValueInput<'tok, Token = Token<'src>, Span = SimpleSpan<usize, Ctx>>,
+    P: Parser<'tok, I, Expr<'bump, SimpleSpan<usize, Ctx>>, Extra<'tok, 'src, 'bump, Ctx>> + Clone + 'tok,
     'src: 'tok,
     'bump: 'tok,
+    Ctx: Clone + Copy + 'tok,
 {
     just(Token::On)
         .ignore_then(expr_parser.clone())
@@ -53,7 +55,7 @@ where
         .then(ident_parser())
         .then(just(Token::Do).ignore_then(expr_parser).or_not())
         .map_with(
-            |((cond, target), action), e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
+            |((cond, target), action), e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump, Ctx>>| {
                 ActorTransition::new(target, Some(cond), action, e.span())
             },
         )
@@ -62,14 +64,15 @@ where
 
 // ── State Entry ─────────────────────────────────────────────
 
-fn state_entry_parser<'tok, 'src, 'bump, I, P>(
+fn state_entry_parser<'tok, 'src, 'bump, I, P, Ctx>(
     expr_parser: P,
-) -> BoxedParser<'tok, 'src, 'bump, I, ActorState<'bump>>
+) -> BoxedParser<'tok, 'src, 'bump, I, ActorState<'bump, SimpleSpan<usize, Ctx>>, Ctx>
 where
-    I: ValueInput<'tok, Token = Token<'src>, Span = SimpleSpan>,
-    P: Parser<'tok, I, Expr<'bump>, Extra<'tok, 'src, 'bump>> + Clone + 'tok,
+    I: ValueInput<'tok, Token = Token<'src>, Span = SimpleSpan<usize, Ctx>>,
+    P: Parser<'tok, I, Expr<'bump, SimpleSpan<usize, Ctx>>, Extra<'tok, 'src, 'bump, Ctx>> + Clone + 'tok,
     'src: 'tok,
     'bump: 'tok,
+    Ctx: Clone + Copy + 'tok,
 {
     let state_header = choice((
         just(Token::Start)
@@ -90,7 +93,7 @@ where
         .then(choice((single_uncond, multi_cond)))
         .map_with(
             |((initial, name), transitions),
-             e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
+             e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump, Ctx>>| {
                 let arena = e.state().arena;
                 let transitions = arena.alloc_slice_clone(&transitions);
                 let id = e.state().next_id();
@@ -102,14 +105,15 @@ where
 
 // ── Actor Def ────────────────────────────────────────────
 
-pub(super) fn actor_def_parser<'tok, 'src, 'bump, I, P>(
+pub(super) fn actor_def_parser<'tok, 'src, 'bump, I, P, Ctx>(
     expr_parser: P,
-) -> BoxedParser<'tok, 'src, 'bump, I, &'bump ActorDef<'bump>>
+) -> BoxedParser<'tok, 'src, 'bump, I, &'bump ActorDef<'bump, SimpleSpan<usize, Ctx>>, Ctx>
 where
-    I: ValueInput<'tok, Token = Token<'src>, Span = SimpleSpan>,
-    P: Parser<'tok, I, Expr<'bump>, Extra<'tok, 'src, 'bump>> + Clone + 'tok,
+    I: ValueInput<'tok, Token = Token<'src>, Span = SimpleSpan<usize, Ctx>>,
+    P: Parser<'tok, I, Expr<'bump, SimpleSpan<usize, Ctx>>, Extra<'tok, 'src, 'bump, Ctx>> + Clone + 'tok,
     'src: 'tok,
     'bump: 'tok,
+    Ctx: Clone + Copy + 'tok,
 {
     let state_entries = braced(
         state_entry_parser(expr_parser)
@@ -120,7 +124,7 @@ where
     just(Token::Actor)
         .ignore_then(state_entries)
         .map_with(
-            |states, e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
+            |states, e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump, Ctx>>| {
                 let arena = e.state().arena;
                 let states = arena.alloc_slice_clone(&states);
                 ActorDef::new(arena, states, e.span())

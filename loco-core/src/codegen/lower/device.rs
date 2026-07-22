@@ -1,5 +1,5 @@
 //! Device lowering — converts init body expressions to EXRAIL definitions.
-use chumsky::span::{SimpleSpan, Span};
+use crate::shared::span::Span as SimpleSpan;
 
 use crate::codegen::ir::*;
 use crate::codegen::types::*;
@@ -56,7 +56,7 @@ impl<'a> LowerCtx<'a> {
                         None => {
                             self.errors.push(LowerError::new(
                                 LowerErrorKind::FieldError,
-                                SimpleSpan::new((), 0..0),
+                                root.span,
                             ));
                             continue;
                         }
@@ -74,7 +74,7 @@ impl<'a> LowerCtx<'a> {
                         None => {
                             self.errors.push(LowerError::new(
                                 LowerErrorKind::FieldError,
-                                SimpleSpan::new((), 0..0),
+                                root.span,
                             ));
                             continue;
                         }
@@ -94,7 +94,7 @@ impl<'a> LowerCtx<'a> {
                         None => {
                             self.errors.push(LowerError::new(
                                 LowerErrorKind::FieldError,
-                                SimpleSpan::new((), 0..0),
+                                root.span,
                             ));
                             continue;
                         }
@@ -110,7 +110,7 @@ impl<'a> LowerCtx<'a> {
                         None => {
                             self.errors.push(LowerError::new(
                                 LowerErrorKind::FieldError,
-                                SimpleSpan::new((), 0..0),
+                                root.span,
                             ));
                             continue;
                         }
@@ -127,7 +127,7 @@ impl<'a> LowerCtx<'a> {
                         None => {
                             self.errors.push(LowerError::new(
                                 LowerErrorKind::FieldError,
-                                SimpleSpan::new((), 0..0),
+                                root.span,
                             ));
                             continue;
                         }
@@ -145,7 +145,7 @@ impl<'a> LowerCtx<'a> {
                         None => {
                             self.errors.push(LowerError::new(
                                 LowerErrorKind::FieldError,
-                                SimpleSpan::new((), 0..0),
+                                root.span,
                             ));
                             continue;
                         }
@@ -210,7 +210,7 @@ impl<'a> LowerCtx<'a> {
                                 None => {
                                     self.errors.push(LowerError::new(
                                         LowerErrorKind::FieldError,
-                                        SimpleSpan::new((), 0..0),
+                                        root.span,
                                     ));
                                     continue;
                                 }

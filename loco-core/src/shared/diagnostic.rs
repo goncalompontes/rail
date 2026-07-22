@@ -2,23 +2,23 @@
 //!
 //! Each error type in the compilation pipeline (`CompileError`, `LowerError`,
 //! `LexError`) can be converted into a [`Diagnostic`] via the `From` trait.
-//! The CLI layer (railc) then converts diagnostics into ariadne `Report`s for
-//! rich terminal display.
+//! The CLI layer converts diagnostics into ariadne `Report`s for rich
+//! terminal display via `diagnostics::render_diagnostics`.
 
-use std::ops::Range;
-
-use crate::parser::lexer::LexError;
 use crate::error::{CompileError, LowerError};
+use crate::parser::lexer::LexError;
+use crate::shared::span::Span;
 
 /// A lightweight diagnostic that carries a span, message, and notes.
 ///
-/// This is the library-side representation that the CLI converts into
-/// an ariadne `Report`. The span is stored as `Range<usize>` (byte-offset
-/// start and end) which is compatible with both chumsky (extracted from
-/// `SimpleSpan`) and ariadne (consumed directly by [`ariadne::Label`]).
+/// This is the library-side representation the CLI renders via ariadne.
+/// `span` carries its own file identity (see [`Span`]) — `None` only for
+/// diagnostics with no real `.rail` source position at all (e.g. a
+/// hardware.toml-derived allocation failure), which render as a plain
+/// message with no source snippet.
 #[derive(Debug, Clone)]
 pub struct Diagnostic {
-    pub span: Range<usize>,
+    pub span: Option<Span>,
     pub message: String,
     pub notes: Vec<String>,
 }
@@ -26,7 +26,7 @@ pub struct Diagnostic {
 impl From<CompileError> for Diagnostic {
     fn from(err: CompileError) -> Self {
         Diagnostic {
-            span: err.span.start..err.span.end,
+            span: Some(err.span),
             message: err.to_string(),
             notes: err.notes,
         }
@@ -36,7 +36,7 @@ impl From<CompileError> for Diagnostic {
 impl From<LowerError> for Diagnostic {
     fn from(err: LowerError) -> Self {
         Diagnostic {
-            span: err.span.start..err.span.end,
+            span: Some(err.span),
             message: err.to_string(),
             notes: err.notes,
         }
@@ -46,7 +46,12 @@ impl From<LowerError> for Diagnostic {
 impl From<LexError> for Diagnostic {
     fn from(err: LexError) -> Self {
         Diagnostic {
-            span: err.span.start..err.span.end,
+            // `LexError` is only ever constructed in the crate's own
+            // Context-less (`()`) tests today — it isn't wired into the
+            // real per-file pipeline (parsing errors surface as
+            // chumsky `Rich` errors instead) — so there's no real file
+            // identity available to attach here.
+            span: None,
             message: format!("{} at {:?}", err.kind, err.span),
             notes: Vec::new(),
         }

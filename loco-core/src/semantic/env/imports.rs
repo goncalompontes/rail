@@ -4,7 +4,7 @@
 //! to a target `ModuleId` by walking the folder tree, then writes resolved imports
 //! into each module's namespace.
 
-use chumsky::span::SimpleSpan;
+use crate::shared::span::Span as SimpleSpan;
 use lasso::Spur;
 
 use crate::{

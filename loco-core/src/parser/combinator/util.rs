@@ -11,12 +11,13 @@ use crate::parser::lexer::Token;
 use super::{BoxedParser, Extra};
 
 /// Wrap a parser inside `{ ... }`.
-pub(super) fn braced<'tok, 'src, 'bump, I, O, P>(inner: P) -> BoxedParser<'tok, 'src, 'bump, I, O>
+pub(super) fn braced<'tok, 'src, 'bump, I, O, P, Ctx>(inner: P) -> BoxedParser<'tok, 'src, 'bump, I, O, Ctx>
 where
-    P: Parser<'tok, I, O, Extra<'tok, 'src, 'bump>> + Clone + 'tok,
-    I: ValueInput<'tok, Token = Token<'src>, Span = SimpleSpan>,
+    P: Parser<'tok, I, O, Extra<'tok, 'src, 'bump, Ctx>> + Clone + 'tok,
+    I: ValueInput<'tok, Token = Token<'src>, Span = SimpleSpan<usize, Ctx>>,
     'src: 'tok,
     'bump: 'tok,
+    Ctx: Clone + Copy + 'tok,
 {
     inner
         .delimited_by(just(Token::LeftBrace), just(Token::RightBrace))
@@ -24,14 +25,15 @@ where
 }
 
 /// Wrap a parser inside `( ... )`.
-pub(super) fn parenthesized<'tok, 'src, 'bump, I, O, P>(
+pub(super) fn parenthesized<'tok, 'src, 'bump, I, O, P, Ctx>(
     inner: P,
-) -> BoxedParser<'tok, 'src, 'bump, I, O>
+) -> BoxedParser<'tok, 'src, 'bump, I, O, Ctx>
 where
-    P: Parser<'tok, I, O, Extra<'tok, 'src, 'bump>> + Clone + 'tok,
-    I: ValueInput<'tok, Token = Token<'src>, Span = SimpleSpan>,
+    P: Parser<'tok, I, O, Extra<'tok, 'src, 'bump, Ctx>> + Clone + 'tok,
+    I: ValueInput<'tok, Token = Token<'src>, Span = SimpleSpan<usize, Ctx>>,
     'src: 'tok,
     'bump: 'tok,
+    Ctx: Clone + Copy + 'tok,
 {
     inner
         .delimited_by(just(Token::LeftParen), just(Token::RightParen))
@@ -39,14 +41,15 @@ where
 }
 
 /// Parse a comma-separated sequence and collect into a `Vec`.
-pub(super) fn comma_list<'tok, 'src, 'bump, I, O: 'tok, P>(
+pub(super) fn comma_list<'tok, 'src, 'bump, I, O: 'tok, P, Ctx>(
     parser: P,
-) -> BoxedParser<'tok, 'src, 'bump, I, Vec<O>>
+) -> BoxedParser<'tok, 'src, 'bump, I, Vec<O>, Ctx>
 where
-    P: Parser<'tok, I, O, Extra<'tok, 'src, 'bump>> + Clone + 'tok,
-    I: ValueInput<'tok, Token = Token<'src>, Span = SimpleSpan>,
+    P: Parser<'tok, I, O, Extra<'tok, 'src, 'bump, Ctx>> + Clone + 'tok,
+    I: ValueInput<'tok, Token = Token<'src>, Span = SimpleSpan<usize, Ctx>>,
     'src: 'tok,
     'bump: 'tok,
+    Ctx: Clone + Copy + 'tok,
 {
     parser
         .separated_by(just(Token::Comma))

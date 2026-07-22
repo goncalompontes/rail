@@ -206,7 +206,7 @@ impl Session {
                     .map(|message| {
                         LowerError::new(
                             LowerErrorKind::AllocationFailed { message: message.clone() },
-                            (0..0).into(),
+                            crate::shared::span::dummy_span(0..0),
                         )
                     })
                     .collect(),
@@ -351,6 +351,42 @@ mod tests {
         let _ = std::fs::remove_dir_all(&tmp);
     }
 
+    /// Part 2 regression: a type error inside an *imported* file must
+    /// carry that file's identity in its span, not the importing file's —
+    /// this is the concrete scenario the file-carrying `Span` type exists
+    /// to get right (previously, spans were bare byte offsets with no
+    /// file identifier at all, so nothing downstream could distinguish
+    /// them in a multi-file project).
+    #[test]
+    fn compile_error_in_imported_file_carries_that_files_span() {
+        let hw = empty_hw_config();
+        let tmp = std::env::temp_dir().join("rail-cf-multifile-span");
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(tmp.join("sub")).unwrap();
+        std::fs::write(
+            tmp.join("main.rail"),
+            "import sub\n\nproc f() {\n    sub::helper::broken();\n}\n",
+        ).unwrap();
+        std::fs::write(
+            tmp.join("sub/helper.rail"),
+            "pub proc broken() {\n    let y = 1 + true;\n}\n",
+        ).unwrap();
+        let arena = Bump::new();
+        match Session::new().compile(&tmp, &hw, &arena) {
+            Err(PipelineError::CompileErrors(errors)) => {
+                assert!(!errors.is_empty(), "expected at least one CompileError");
+                let file_name = crate::shared::interner::resolve(errors[0].span.context);
+                assert!(
+                    file_name.contains("helper.rail"),
+                    "expected the error's span to be attributed to helper.rail (where `1 + true` \
+                     actually is), got: {file_name:?}"
+                );
+            }
+            other => panic!("expected CompileErrors from the imported file's type error, got: {other:?}"),
+        }
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
     #[test]
     fn compile_device_method_if_expr() {
         let hw = test_hw_config();
@@ -412,7 +448,7 @@ pub proc main() {\n\
                 expected: crate::semantic::ir::ty::Ty::Int,
                 found: crate::semantic::ir::ty::Ty::Bool,
             },
-            (0..0).into(),
+            crate::shared::span::dummy_span(0..0),
         )]);
         let display = format!("{err}");
         assert!(display.contains("type-checking"), "display: {display}");

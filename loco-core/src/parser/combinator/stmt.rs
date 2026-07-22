@@ -19,14 +19,15 @@ use super::{BoxedParser, Extra, MapExtra};
 
 // ── Block parser (expr-dependent, uses recursive for nested blocks) ─
 
-pub(super) fn block_parser<'tok, 'src, 'bump, I, P>(
+pub(super) fn block_parser<'tok, 'src, 'bump, I, P, Ctx>(
     expr_parser: P,
-) -> BoxedParser<'tok, 'src, 'bump, I, &'bump Block<'bump>>
+) -> BoxedParser<'tok, 'src, 'bump, I, &'bump Block<'bump, SimpleSpan<usize, Ctx>>, Ctx>
 where
-    I: ValueInput<'tok, Token = Token<'src>, Span = SimpleSpan>,
-    P: Parser<'tok, I, Expr<'bump>, Extra<'tok, 'src, 'bump>> + Clone + 'tok,
+    I: ValueInput<'tok, Token = Token<'src>, Span = SimpleSpan<usize, Ctx>>,
+    P: Parser<'tok, I, Expr<'bump, SimpleSpan<usize, Ctx>>, Extra<'tok, 'src, 'bump, Ctx>> + Clone + 'tok,
     'src: 'tok,
     'bump: 'tok,
+    Ctx: Clone + Copy + 'tok,
 {
     let stmt_parser = recursive(|stmt| {
         let let_binding = just(Token::Let)
@@ -35,7 +36,7 @@ where
             .then(expr_parser.clone())
             .then_ignore(just(Token::Semicolon))
             .map_with(
-                |(name, value), e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
+                |(name, value), e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump, Ctx>>| {
                     Stmt::Binding {
                         name,
                         value,
@@ -49,7 +50,7 @@ where
             .then(parenthesized(comma_list(expr_parser.clone())))
             .then_ignore(just(Token::Semicolon))
             .map_with(
-                |(callee, args), e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
+                |(callee, args), e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump, Ctx>>| {
                     let arena = e.state().arena;
                     let args = arena.alloc_slice_clone(&args);
                     let call = ExprKind::call(arena, e.span(), callee, args, e.state().next_id());
@@ -63,7 +64,7 @@ where
             .then(parenthesized(comma_list(expr_parser.clone())))
             .then_ignore(just(Token::Semicolon))
             .map_with(
-                |(callee, args), e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
+                |(callee, args), e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump, Ctx>>| {
                     let arena = e.state().arena;
                     let args = arena.alloc_slice_clone(&args);
                     let call = ExprKind::call(arena, e.span(), callee, args, e.state().next_id());
@@ -78,7 +79,7 @@ where
             .then(parenthesized(comma_list(expr_parser.clone())))
             .then_ignore(just(Token::Semicolon))
             .map_with(
-                |((loco, callee), args), e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
+                |((loco, callee), args), e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump, Ctx>>| {
                     let arena = e.state().arena;
                     let args = arena.alloc_slice_clone(&args);
                     let call = ExprKind::call(arena, e.span(), callee, args, e.state().next_id());
@@ -97,7 +98,7 @@ where
             .then(expr_parser.clone().or_not()),
     )
     .map_with(
-        |(stmts, tail), e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
+        |(stmts, tail), e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump, Ctx>>| {
             let arena = e.state().arena;
             Stmt::Block(Block::new(arena, arena.alloc_slice_clone(&stmts), tail))
         },
@@ -121,7 +122,7 @@ where
             .then(expr_parser.clone().or_not()),
     )
     .map_with(
-        |(stmts, tail), e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
+        |(stmts, tail), e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump, Ctx>>| {
             let arena = e.state().arena;
             Block::new(arena, arena.alloc_slice_clone(&stmts), tail)
         },
@@ -145,7 +146,7 @@ mod tests {
 
     use super::block_parser;
 
-    fn parse_block_ok(source: &str, f: impl FnOnce(&Block<'_>, &Bump)) {
+    fn parse_block_ok(source: &str, f: impl FnOnce(&Block<'_, chumsky::span::SimpleSpan>, &Bump)) {
         let arena = Bump::new();
         let tokens: Vec<_> = lex(source).map(|(tok, _)| tok).collect();
 

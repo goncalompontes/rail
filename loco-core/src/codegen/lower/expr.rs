@@ -142,7 +142,7 @@ impl<'a> LowerCtx<'a> {
         cond: Id<HirExpr>,
         then: Id<HirExpr>,
         else_: Option<Id<HirExpr>>,
-        span: chumsky::span::SimpleSpan,
+        span: crate::shared::span::Span,
     ) -> Vec<ExrailStmt> {
         let condition = match self.resolve_if_condition(exprs, cond) {
             Some(c) => c,

@@ -25,12 +25,11 @@ use std::{
     fmt,
     fs::{self, File},
     io::Read,
-    ops::Range,
     path::Path,
 };
 
 use bumpalo::Bump;
-use chumsky::{Parser, span::SimpleSpan};
+use chumsky::Parser;
 use lasso::Spur;
 
 use crate::{
@@ -44,6 +43,7 @@ use crate::{
     semantic::check::store::DefStore,
     shared::diagnostic::Diagnostic,
     shared::interner,
+    shared::span::Span as SimpleSpan,
 };
 
 pub type Diagnostics = Vec<Diagnostic>;
@@ -61,7 +61,6 @@ impl<'prog> Env<'prog> {
         let mut modules = IdVec::new();
         let store = DefStore::new();
         let mut diags = Diagnostics::new();
-        let mut fs_errors: Vec<String> = Vec::new();
 
         // ── Pass 0: Walk directory and parse ─────────────
         let root_id = Self::walk_dir(
@@ -69,15 +68,15 @@ impl<'prog> Env<'prog> {
             &mut modules,
             source_dir,
             Path::new("."),
-            &mut fs_errors,
+            &mut diags,
         );
 
-        for err in &fs_errors {
-            emit(&mut diags, 0..0, err);
-        }
-
         let Some(root_id) = root_id else {
-            emit(&mut diags, 0..0, "no .rail files found in source directory");
+            diags.push(Diagnostic {
+                span: None,
+                message: "no .rail files found in source directory".to_string(),
+                notes: vec![],
+            });
             return Err(diags);
         };
 
@@ -117,7 +116,7 @@ impl<'prog> Env<'prog> {
         modules: &mut IdVec<ModuleKind<'prog>>,
         dir: &Path,
         rel: &Path,
-        errors: &mut Vec<String>,
+        errors: &mut Diagnostics,
     ) -> Option<ModuleId<'prog>> {
         let entries = Self::read_dir_entries(dir, errors)?;
 
@@ -127,7 +126,7 @@ impl<'prog> Env<'prog> {
             let entry = match entry_res {
                 Ok(e) => e,
                 Err(e) => {
-                    errors.push(format!("failed to read entry: {e}"));
+                    errors.push(Diagnostic { span: None, message: format!("failed to read entry: {e}"), notes: vec![] });
                     continue;
                 }
             };
@@ -144,11 +143,15 @@ impl<'prog> Env<'prog> {
         curr.map(|folder| modules.insert(ModuleKind::Folder(folder)))
     }
 
-    fn read_dir_entries(dir: &Path, errors: &mut Vec<String>) -> Option<fs::ReadDir> {
+    fn read_dir_entries(dir: &Path, errors: &mut Diagnostics) -> Option<fs::ReadDir> {
         match fs::read_dir(dir) {
             Ok(e) => Some(e),
             Err(e) => {
-                errors.push(format!("failed to read directory {}: {}", dir.display(), e));
+                errors.push(Diagnostic {
+                    span: None,
+                    message: format!("failed to read directory {}: {}", dir.display(), e),
+                    notes: vec![],
+                });
                 None
             }
         }
@@ -159,7 +162,7 @@ impl<'prog> Env<'prog> {
         modules: &mut IdVec<ModuleKind<'prog>>,
         path: &Path,
         rel: &Path,
-        errors: &mut Vec<String>,
+        errors: &mut Diagnostics,
         curr: &mut Option<FolderModule<'prog>>,
     ) {
         let parent = curr.get_or_insert_default();
@@ -172,14 +175,14 @@ impl<'prog> Env<'prog> {
         path: &Path,
         rel: &Path,
         entry: &fs::DirEntry,
-        errors: &mut Vec<String>,
+        errors: &mut Diagnostics,
         curr: &mut Option<FolderModule<'prog>>,
     ) {
         let Some(sub) = Self::walk_dir(arena, modules, path, rel, errors) else {
             return;
         };
         let parent = curr.get_or_insert_default();
-        let stem = interner::intern(&entry.file_name().to_string_lossy());
+        let stem = interner::intern(entry.file_name().to_string_lossy());
         parent.children.insert(stem, sub);
     }
 
@@ -191,22 +194,31 @@ impl<'prog> Env<'prog> {
         parent: &mut FolderModule<'prog>,
         path: &Path,
         rel: &Path,
-        errors: &mut Vec<String>,
+        errors: &mut Diagnostics,
     ) {
         let Some(stem) = Self::file_stem(path) else {
-            errors.push(format!("file {} has no stem", path.display()));
+            errors.push(Diagnostic {
+                span: None,
+                message: format!("file {} has no stem", path.display()),
+                notes: vec![],
+            });
             return;
         };
 
         let source = match Self::read_source(path) {
             Ok(s) => s,
             Err(e) => {
-                errors.push(format!("failed to read {}: {}", path.display(), e));
+                errors.push(Diagnostic {
+                    span: None,
+                    message: format!("failed to read {}: {}", path.display(), e),
+                    notes: vec![],
+                });
                 return;
             }
         };
 
-        let Some(prog) = Self::parse_source(arena, &source, errors) else {
+        let file = interner::intern(rel.to_string_lossy());
+        let Some(prog) = Self::parse_source(arena, &source, file, errors) else {
             return;
         };
 
@@ -214,6 +226,8 @@ impl<'prog> Env<'prog> {
             program: prog,
             namespace: Namespace::with_builtins(),
             rel_path: rel.to_path_buf(),
+            file,
+            source,
             binds: HashMap::new(),
             proc_refs: HashMap::new(),
             startup_proc: None,
@@ -224,7 +238,7 @@ impl<'prog> Env<'prog> {
 
     fn file_stem(path: &Path) -> Option<Spur> {
         path.file_stem()
-            .map(|s| interner::intern(&s.to_string_lossy()))
+            .map(|s| interner::intern(s.to_string_lossy()))
     }
 
     fn read_source(path: &Path) -> Result<String, std::io::Error> {
@@ -236,9 +250,10 @@ impl<'prog> Env<'prog> {
     fn parse_source(
         arena: &'prog Bump,
         source: &str,
-        errors: &mut Vec<String>,
+        file: Spur,
+        errors: &mut Diagnostics,
     ) -> Option<&'prog Program<'prog>> {
-        let stream = lexer::token_stream(source);
+        let stream = lexer::token_stream_with_file(source, file);
         let mut state = ParseState::new(arena);
 
         match parser::combinator::program::program_parser()
@@ -248,7 +263,11 @@ impl<'prog> Env<'prog> {
             Ok(p) => Some(p),
             Err(errs) => {
                 for err in &errs {
-                    errors.push(err.to_string());
+                    errors.push(Diagnostic {
+                        span: Some(*err.span()),
+                        message: err.to_string(),
+                        notes: vec![],
+                    });
                 }
                 None
             }
@@ -258,16 +277,12 @@ impl<'prog> Env<'prog> {
 
 // ── Diagnostic helpers ───────────────────────────────────
 
-pub fn emit(diags: &mut Diagnostics, span: Range<usize>, message: impl Into<String>) {
+pub fn emit_span(diags: &mut Diagnostics, span: SimpleSpan, message: impl Into<String>) {
     diags.push(Diagnostic {
-        span,
+        span: Some(span),
         message: message.into(),
         notes: vec![],
     });
-}
-
-pub fn emit_span(diags: &mut Diagnostics, span: SimpleSpan, message: impl Into<String>) {
-    emit(diags, span.start..span.end, message);
 }
 
 impl fmt::Display for ast::PathIdent<'_> {

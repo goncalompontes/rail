@@ -25,42 +25,43 @@ use bumpalo::collections::Vec as BumpVec; // +alias
 
 // ── Literal ──────────────────────────────────────────────────
 
-pub(super) fn literal_parser<'tok, 'src, 'bump, I>()
--> BoxedParser<'tok, 'src, 'bump, I, Expr<'bump>>
+pub(super) fn literal_parser<'tok, 'src, 'bump, I, Ctx>()
+-> BoxedParser<'tok, 'src, 'bump, I, Expr<'bump, SimpleSpan<usize, Ctx>>, Ctx>
 where
-    I: ValueInput<'tok, Token = Token<'src>, Span = SimpleSpan>,
+    I: ValueInput<'tok, Token = Token<'src>, Span = SimpleSpan<usize, Ctx>>,
     'src: 'tok,
     'bump: 'tok,
+    Ctx: Clone + Copy + 'tok,
 {
     #[allow(clippy::cast_possible_wrap)]
     let int = select! { Token::Int(n) => n as i64 }.map_with(
-        |n, e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
+        |n, e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump, Ctx>>| {
             let id = e.state().next_id();
             ExprKind::literal(e.state().arena, e.span(), Literal::Int(n), id)
         },
     );
 
     let true_ =
-        just(Token::True).map_with(|_, e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
+        just(Token::True).map_with(|_, e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump, Ctx>>| {
             let id = e.state().next_id();
             ExprKind::literal(e.state().arena, e.span(), Literal::Bool(true), id)
         });
 
     let false_ =
-        just(Token::False).map_with(|_, e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
+        just(Token::False).map_with(|_, e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump, Ctx>>| {
             let id = e.state().next_id();
             ExprKind::literal(e.state().arena, e.span(), Literal::Bool(false), id)
         });
 
     let string = select! { Token::String(s) => s }.map_with(
-        |s, e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
+        |s, e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump, Ctx>>| {
             let id = e.state().next_id();
             ExprKind::literal(e.state().arena, e.span(), Literal::String(intern(s)), id)
         },
     );
 
     let char = select! { Token::Char(c) => c }.map_with(
-        |c, e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
+        |c, e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump, Ctx>>| {
             let id = e.state().next_id();
             ExprKind::literal(e.state().arena, e.span(), Literal::Char(c), id)
         },
@@ -71,15 +72,16 @@ where
 
 // ── Identifier ───────────────────────────────────────────────
 
-pub(super) fn ident_parser<'tok, 'src, 'bump, I>() -> BoxedParser<'tok, 'src, 'bump, I, Ident>
+pub(super) fn ident_parser<'tok, 'src, 'bump, I, Ctx>() -> BoxedParser<'tok, 'src, 'bump, I, Ident<SimpleSpan<usize, Ctx>>, Ctx>
 where
-    I: ValueInput<'tok, Token = Token<'src>, Span = SimpleSpan>,
+    I: ValueInput<'tok, Token = Token<'src>, Span = SimpleSpan<usize, Ctx>>,
     'src: 'tok,
     'bump: 'tok,
+    Ctx: Clone + Copy + 'tok,
 {
     select! { Token::Ident(name) => name }
         .map_with(
-            |name, e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| Ident {
+            |name, e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump, Ctx>>| Ident {
                 name: intern(name),
                 span: e.span(),
                 id: e.state().next_id(),
@@ -90,16 +92,17 @@ where
 
 // ── Path ─────────────────────────────────────────────────────
 
-pub(super) fn path_expr_parser<'tok, 'src, 'bump, I>()
--> BoxedParser<'tok, 'src, 'bump, I, Expr<'bump>>
+pub(super) fn path_expr_parser<'tok, 'src, 'bump, I, Ctx>()
+-> BoxedParser<'tok, 'src, 'bump, I, Expr<'bump, SimpleSpan<usize, Ctx>>, Ctx>
 where
-    I: ValueInput<'tok, Token = Token<'src>, Span = SimpleSpan>,
+    I: ValueInput<'tok, Token = Token<'src>, Span = SimpleSpan<usize, Ctx>>,
     'src: 'tok,
     'bump: 'tok,
+    Ctx: Clone + Copy + 'tok,
 {
     ident_parser()
         .map_with(
-            |first, e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
+            |first, e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump, Ctx>>| {
                 let mut v = BumpVec::new_in(e.state().arena);
                 v.push(first);
                 v
@@ -113,7 +116,7 @@ where
             },
         )
         .map_with(
-            |segs, e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
+            |segs, e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump, Ctx>>| {
                 let span = e.span();
                 let segs = segs.into_bump_slice();
                 let id = e.state().next_id();
@@ -127,17 +130,18 @@ where
 
 // ── Atom (expr-dependent) ────────────────────────────────────
 
-fn atom_parser_inner<'tok, 'src, 'bump, I, P>(
+fn atom_parser_inner<'tok, 'src, 'bump, I, P, Ctx>(
     expr_parser: P,
-) -> BoxedParser<'tok, 'src, 'bump, I, Expr<'bump>>
+) -> BoxedParser<'tok, 'src, 'bump, I, Expr<'bump, SimpleSpan<usize, Ctx>>, Ctx>
 where
-    I: ValueInput<'tok, Token = Token<'src>, Span = SimpleSpan>,
-    P: Parser<'tok, I, Expr<'bump>, Extra<'tok, 'src, 'bump>> + Clone + 'tok,
+    I: ValueInput<'tok, Token = Token<'src>, Span = SimpleSpan<usize, Ctx>>,
+    P: Parser<'tok, I, Expr<'bump, SimpleSpan<usize, Ctx>>, Extra<'tok, 'src, 'bump, Ctx>> + Clone + 'tok,
     'src: 'tok,
     'bump: 'tok,
+    Ctx: Clone + Copy + 'tok,
 {
     let group = parenthesized(expr_parser.clone()).map_with(
-        |inner, e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
+        |inner, e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump, Ctx>>| {
             let id = e.state().next_id();
             ExprKind::paren(e.state().arena, e.span(), inner, id)
         },
@@ -148,7 +152,7 @@ where
         .then(expr_parser.clone())
         .then(just(Token::Else).ignore_then(expr_parser.clone()).or_not())
         .map_with(
-            |((cond, then_expr), else_expr), e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
+            |((cond, then_expr), else_expr), e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump, Ctx>>| {
                 let id = e.state().next_id();
                 ExprKind::if_expr(e.state().arena, e.span(), cond, then_expr, else_expr, id)
             },
@@ -169,15 +173,16 @@ where
 
 // ── Postfix (field / method call) ────────────────────────────
 
-fn postfix_parser_inner<'tok, 'src, 'bump, I, P>(
-    atom: impl Parser<'tok, I, Expr<'bump>, Extra<'tok, 'src, 'bump>> + Clone + 'tok,
+fn postfix_parser_inner<'tok, 'src, 'bump, I, P, Ctx>(
+    atom: impl Parser<'tok, I, Expr<'bump, SimpleSpan<usize, Ctx>>, Extra<'tok, 'src, 'bump, Ctx>> + Clone + 'tok,
     expr_parser: P,
-) -> BoxedParser<'tok, 'src, 'bump, I, Expr<'bump>>
+) -> BoxedParser<'tok, 'src, 'bump, I, Expr<'bump, SimpleSpan<usize, Ctx>>, Ctx>
 where
-    I: ValueInput<'tok, Token = Token<'src>, Span = SimpleSpan>,
-    P: Parser<'tok, I, Expr<'bump>, Extra<'tok, 'src, 'bump>> + Clone + 'tok,
+    I: ValueInput<'tok, Token = Token<'src>, Span = SimpleSpan<usize, Ctx>>,
+    P: Parser<'tok, I, Expr<'bump, SimpleSpan<usize, Ctx>>, Extra<'tok, 'src, 'bump, Ctx>> + Clone + 'tok,
     'src: 'tok,
     'bump: 'tok,
+    Ctx: Clone + Copy + 'tok,
 {
     use either::Either;
 
@@ -185,7 +190,7 @@ where
     //   Left(Spur) = field access (.name)
     //   Right(Left((Spur, Vec<Expr>))) = method call (.name(args))
     //   Right(Right(Vec<Expr>)) = function call (args)
-    type Op<'a> = Either<Spur, Either<(Spur, &'a [Expr<'a>]), &'a [Expr<'a>]>>;
+    type Op<'a, Ctx> = Either<Spur, Either<(Spur, &'a [Expr<'a, SimpleSpan<usize, Ctx>>]), &'a [Expr<'a, SimpleSpan<usize, Ctx>>]>>;
 
     let ident = ident_parser();
 
@@ -199,8 +204,8 @@ where
         .then(parenthesized(
             empty()
                 .map_with(
-                    |(), e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
-                        BumpVec::<Expr<'bump>>::new_in(e.state().arena)
+                    |(), e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump, Ctx>>| {
+                        BumpVec::<Expr<'bump, SimpleSpan<usize, Ctx>>>::new_in(e.state().arena)
                     },
                 )
                 .foldl_with(
@@ -217,8 +222,8 @@ where
     let call = parenthesized(
         empty()
             .map_with(
-                |(), e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
-                    BumpVec::<Expr<'bump>>::new_in(e.state().arena)
+                |(), e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump, Ctx>>| {
+                    BumpVec::<Expr<'bump, SimpleSpan<usize, Ctx>>>::new_in(e.state().arena)
                 },
             )
             .foldl_with(
@@ -234,7 +239,7 @@ where
 
     atom.foldl_with(
         choice((method, field, call)).repeated(),
-        |receiver, op, e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
+        |receiver, op, e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump, Ctx>>| {
             let arena = e.state().arena;
             let id = e.state().next_id();
             match op {
@@ -253,13 +258,14 @@ where
 
 // ── Unary ────────────────────────────────────────────────────
 
-fn unary_parser_inner<'tok, 'src, 'bump, I>(
-    postfix: impl Parser<'tok, I, Expr<'bump>, Extra<'tok, 'src, 'bump>> + Clone + 'tok,
-) -> BoxedParser<'tok, 'src, 'bump, I, Expr<'bump>>
+fn unary_parser_inner<'tok, 'src, 'bump, I, Ctx>(
+    postfix: impl Parser<'tok, I, Expr<'bump, SimpleSpan<usize, Ctx>>, Extra<'tok, 'src, 'bump, Ctx>> + Clone + 'tok,
+) -> BoxedParser<'tok, 'src, 'bump, I, Expr<'bump, SimpleSpan<usize, Ctx>>, Ctx>
 where
-    I: ValueInput<'tok, Token = Token<'src>, Span = SimpleSpan>,
+    I: ValueInput<'tok, Token = Token<'src>, Span = SimpleSpan<usize, Ctx>>,
     'src: 'tok,
     'bump: 'tok,
+    Ctx: Clone + Copy + 'tok,
 {
     // `Minus` and `Not` must fold as one interleaved chain, not two nested
     // `repeated()` layers (the old shape had `Minus` fold directly onto
@@ -271,7 +277,7 @@ where
         .repeated()
         .foldr_with(
             postfix,
-            |tok, rhs, e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
+            |tok, rhs, e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump, Ctx>>| {
                 let id = e.state().next_id();
                 let op = match tok {
                     Token::Minus => UnaryOp::Neg,
@@ -286,11 +292,12 @@ where
 
 // ── Pratt (operator precedence) ──────────────────────────────
 
-pub(super) fn pratt_parser<'tok, 'src, 'bump, I>() -> BoxedParser<'tok, 'src, 'bump, I, Expr<'bump>>
+pub(super) fn pratt_parser<'tok, 'src, 'bump, I, Ctx>() -> BoxedParser<'tok, 'src, 'bump, I, Expr<'bump, SimpleSpan<usize, Ctx>>, Ctx>
 where
-    I: ValueInput<'tok, Token = Token<'src>, Span = SimpleSpan>,
+    I: ValueInput<'tok, Token = Token<'src>, Span = SimpleSpan<usize, Ctx>>,
     'src: 'tok,
     'bump: 'tok,
+    Ctx: Clone + Copy + 'tok,
 {
     recursive(|expr| {
         let atom = atom_parser_inner(expr.clone());
@@ -301,7 +308,7 @@ where
             infix(
                 left(3),
                 just(Token::Plus),
-                |lhs, _, rhs, e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
+                |lhs, _, rhs, e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump, Ctx>>| {
                     let id = e.state().next_id();
                     ExprKind::binary(e.state().arena, e.span(), lhs, BinaryOp::Add, rhs, id)
                 },
@@ -309,7 +316,7 @@ where
             infix(
                 left(3),
                 just(Token::Minus),
-                |lhs, _, rhs, e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
+                |lhs, _, rhs, e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump, Ctx>>| {
                     let id = e.state().next_id();
                     ExprKind::binary(e.state().arena, e.span(), lhs, BinaryOp::Sub, rhs, id)
                 },
@@ -317,7 +324,7 @@ where
             infix(
                 left(2),
                 just(Token::Eq),
-                |lhs, _, rhs, e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
+                |lhs, _, rhs, e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump, Ctx>>| {
                     let id = e.state().next_id();
                     ExprKind::binary(e.state().arena, e.span(), lhs, BinaryOp::Eq, rhs, id)
                 },
@@ -325,7 +332,7 @@ where
             infix(
                 left(2),
                 just(Token::Ne),
-                |lhs, _, rhs, e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
+                |lhs, _, rhs, e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump, Ctx>>| {
                     let id = e.state().next_id();
                     ExprKind::binary(e.state().arena, e.span(), lhs, BinaryOp::Ne, rhs, id)
                 },
@@ -333,7 +340,7 @@ where
             infix(
                 left(2),
                 just(Token::Lt),
-                |lhs, _, rhs, e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
+                |lhs, _, rhs, e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump, Ctx>>| {
                     let id = e.state().next_id();
                     ExprKind::binary(e.state().arena, e.span(), lhs, BinaryOp::Lt, rhs, id)
                 },
@@ -341,7 +348,7 @@ where
             infix(
                 left(2),
                 just(Token::Gt),
-                |lhs, _, rhs, e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
+                |lhs, _, rhs, e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump, Ctx>>| {
                     let id = e.state().next_id();
                     ExprKind::binary(e.state().arena, e.span(), lhs, BinaryOp::Gt, rhs, id)
                 },
@@ -349,7 +356,7 @@ where
             infix(
                 left(2),
                 just(Token::Le),
-                |lhs, _, rhs, e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
+                |lhs, _, rhs, e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump, Ctx>>| {
                     let id = e.state().next_id();
                     ExprKind::binary(e.state().arena, e.span(), lhs, BinaryOp::Le, rhs, id)
                 },
@@ -357,7 +364,7 @@ where
             infix(
                 left(2),
                 just(Token::Ge),
-                |lhs, _, rhs, e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
+                |lhs, _, rhs, e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump, Ctx>>| {
                     let id = e.state().next_id();
                     ExprKind::binary(e.state().arena, e.span(), lhs, BinaryOp::Ge, rhs, id)
                 },
@@ -365,7 +372,7 @@ where
             infix(
                 left(1),
                 just(Token::And),
-                |lhs, _, rhs, e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
+                |lhs, _, rhs, e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump, Ctx>>| {
                     let id = e.state().next_id();
                     ExprKind::binary(e.state().arena, e.span(), lhs, BinaryOp::And, rhs, id)
                 },
@@ -373,7 +380,7 @@ where
             infix(
                 left(0),
                 just(Token::Or),
-                |lhs, _, rhs, e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump>>| {
+                |lhs, _, rhs, e: &mut MapExtra<'_, '_, I, Extra<'tok, 'src, 'bump, Ctx>>| {
                     let id = e.state().next_id();
                     ExprKind::binary(e.state().arena, e.span(), lhs, BinaryOp::Or, rhs, id)
                 },
@@ -394,7 +401,7 @@ mod tests {
 
     use super::pratt_parser;
 
-    fn with_parsed_expr(source: &str, f: impl FnOnce(&Expr<'_>)) {
+    fn with_parsed_expr(source: &str, f: impl FnOnce(&Expr<'_, chumsky::span::SimpleSpan>)) {
         let arena = Bump::new();
         let tokens: Vec<_> = lex(source).map(|(tok, _)| tok).collect();
         let mut state = ParseState::new(&arena);
@@ -409,7 +416,7 @@ mod tests {
 
     /// Walks a chain of nested `ExprKind::Unary` nodes outer-to-inner,
     /// collecting each `UnaryOp` in the order encountered.
-    fn unary_chain(expr: &Expr<'_>) -> Vec<UnaryOp> {
+    fn unary_chain(expr: &Expr<'_, chumsky::span::SimpleSpan>) -> Vec<UnaryOp> {
         let mut ops = Vec::new();
         let mut cur = expr;
         while let ExprKind::Unary { op, expr: inner } = cur.kind {

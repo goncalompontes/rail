@@ -1,8 +1,12 @@
 //! ast types for rail programs.
 //!
-//! every ast node is generic over a span type `S` (defaults to `SimpleSpan`).
-//! this lets downstream passes swap in richer span types (e.g. for error
-//! reporting) without changing the tree shape.
+//! every ast node is generic over a span type `S` (defaults to
+//! `shared::span::Span`, a byte range paired with the interned file it
+//! came from). this lets downstream passes swap in richer span types
+//! without changing the tree shape — the parser combinators themselves
+//! stay generic over the span's file-context type (see `parser::mod`),
+//! but real parsed programs (and everything after them: name resolution,
+//! type checking, HIR) always use this default.
 //!
 //! most nodes also carry a [`NodeId`] (assigned during parsing) so that
 //! later passes can build side-tables (resolution maps, type annotations)
@@ -15,8 +19,9 @@ use std::ops::Deref;
 use std::path::PathBuf;
 
 use bumpalo::Bump;
-use chumsky::span::SimpleSpan;
 use lasso::Spur;
+
+use crate::shared::span::Span as SimpleSpan;
 
 use crate::shared::interner;
 use crate::parser::NodeId;

@@ -1,15 +1,14 @@
 //! Tokenizer — logos-based lexer that produces a token stream from Rail source text.
 use std::fmt;
-use std::ops::Range;
 
 use chumsky::{
     input::{Input, Stream, ValueInput},
-    span::SimpleSpan,
+    span::{Span as _, SimpleSpan},
 };
+use lasso::Spur;
 use logos::Logos;
 
-/// Span type compatible with ariadne diagnostics.
-pub type Span = Range<usize>;
+use crate::shared::span::Span;
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Logos)]
 #[logos(skip(r"[ \t\n\r\f]+"))]
@@ -60,8 +59,6 @@ pub enum Token<'src> {
     Or,
     #[token("and")]
     And,
-    #[token("pin")]
-    Pin,
     #[token("pub")]
     Pub,
     #[token("route")]
@@ -217,11 +214,40 @@ pub fn lex_with_errors(source: &str) -> Result<Vec<(Token<'_>, SimpleSpan)>, Vec
 ///
 /// This is the primary input for the parser. Internally it wraps [`lex`] in a
 /// chumsky [`Stream`] mapped to the full source range.
+///
+/// Spans produced here carry `Context = ()` (no file identity) — this is
+/// what the crate's own inline tests use, since they never need to
+/// disambiguate which file a span came from. The real compile pipeline
+/// (`Env::build`) uses [`token_stream_with_file`] instead, which attaches
+/// each file's interned `rel_path` to every span from the moment it's
+/// created.
 #[must_use]
 pub fn token_stream(
     source: &str,
 ) -> impl ValueInput<'_, Span = SimpleSpan, Token = Token<'_>> + '_ {
     Stream::from_iter(lex(source)).map((0..source.len()).into(), |(t, s): (_, _)| (t, s))
+}
+
+/// Lex source text into an iterator of spanned tokens, with every span
+/// tagged with the originating file's interned `rel_path`. Same shape as
+/// [`lex`], for the real compile pipeline instead of tests.
+pub fn lex_with_file(source: &str, file: Spur) -> impl Iterator<Item = (Token<'_>, Span)> + '_ {
+    Token::lexer(source).spanned().map(move |(result, span)| {
+        (result.unwrap_or(Token::Error), Span::new(file, span))
+    })
+}
+
+/// [`token_stream`], but every span carries `file` (the originating file's
+/// interned `rel_path`) as its context — used by the real compile
+/// pipeline so later stages (typechecker, lowering) can report which file
+/// an error came from.
+#[must_use]
+pub fn token_stream_with_file(
+    source: &str,
+    file: Spur,
+) -> impl ValueInput<'_, Span = Span, Token = Token<'_>> + '_ {
+    Stream::from_iter(lex_with_file(source, file))
+        .map(Span::new(file, 0..source.len()), |(t, s): (_, _)| (t, s))
 }
 
 /// Human-readable display for tokens, used in error messages.
@@ -250,7 +276,6 @@ impl fmt::Display for Token<'_> {
             Token::On => write!(f, "'on'"),
             Token::Or => write!(f, "'or'"),
             Token::And => write!(f, "'and'"),
-            Token::Pin => write!(f, "'pin'"),
             Token::Pub => write!(f, "'pub'"),
             Token::Route => write!(f, "'route'"),
             Token::Send => write!(f, "'send'"),
@@ -301,7 +326,7 @@ mod tests {
     #[test]
     fn test_keywords() {
         let tokens = collect(
-            "actor automation composite const do else false for fork if impl import intrinsic launch layout let new on or and pin proc pub route send start startup state true",
+            "actor automation composite const do else false for fork if impl import intrinsic launch layout let new on or and proc pub route send start startup state true",
         );
         assert_eq!(
             tokens,
@@ -326,7 +351,6 @@ mod tests {
                 Token::On,
                 Token::Or,
                 Token::And,
-                Token::Pin,
                 Token::Proc,
                 Token::Pub,
                 Token::Route,

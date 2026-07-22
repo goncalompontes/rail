@@ -1,7 +1,7 @@
 //! Type checker — type inference and validation using TcSnapshot.
 use std::collections::HashMap;
 
-use chumsky::span::SimpleSpan;
+use crate::shared::span::Span as SimpleSpan;
 
 use lasso::Spur;
 
