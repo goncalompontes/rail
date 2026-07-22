@@ -9,7 +9,10 @@ impl<S> DisplayWith for Stmt<'_, S> {
 
     fn fmt_with(&self, f: &mut fmt::Formatter<'_>, ctx: &mut PrettyCtx) -> fmt::Result {
         match self {
-            Stmt::Expr(expr) => expr.fmt_with(f, ctx),
+            Stmt::Expr(expr) => {
+                expr.fmt_with(f, ctx)?;
+                f.write_str(";")
+            }
             Stmt::Block(block) => block.fmt_with(f, ctx),
             Stmt::Binding {
                 name,
@@ -19,7 +22,8 @@ impl<S> DisplayWith for Stmt<'_, S> {
                 f.write_str("let ")?;
                 name.fmt_with(f, ctx)?;
                 f.write_str(" = ")?;
-                value.fmt_with(f, ctx)
+                value.fmt_with(f, ctx)?;
+                f.write_str(";")
             }
             Stmt::Launch { call, .. } => write_launch_fork_call(f, ctx, "launch", &call),
             Stmt::Fork { call, .. } => write_launch_fork_call(f, ctx, "fork", &call),

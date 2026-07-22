@@ -17,8 +17,8 @@ pub fn render_definition(def: &ExrailDefinition, w: &mut impl Write) -> std::io:
         ExrailDefinition::VirtualTurnout { id, .. } => {
             writeln!(w, "TURNOUT({}, 0, 0)", id)?;
         }
-        ExrailDefinition::Signal { kind, vpin, .. } => {
-            writeln!(w, "SIGNAL({:?}, {})", kind, vpin)?;
+        ExrailDefinition::Signal { red, amber, green, .. } => {
+            writeln!(w, "SIGNAL({}, {}, {})", red, amber, green)?;
         }
         ExrailDefinition::DccSignal { id, addr, subaddr } => {
             writeln!(w, "DCC_SIGNAL({}, {}, {})", id, addr, subaddr)?;
@@ -29,8 +29,8 @@ pub fn render_definition(def: &ExrailDefinition, w: &mut impl Write) -> std::io:
         ExrailDefinition::Sensor { id, vpin, .. } => {
             writeln!(w, "SENSOR({}, {})", id, vpin)?;
         }
-        ExrailDefinition::Roster { id, address, name } => {
-            writeln!(w, "ROSTER({}, {}, \"{}\")", id, address, name.as_deref().unwrap_or(""))?;
+        ExrailDefinition::Roster { id, name, functions } => {
+            writeln!(w, "ROSTER({}, \"{}\", \"{}\")", id, name, functions)?;
         }
         ExrailDefinition::DccTurntable { id, home_angle, .. } => {
             writeln!(w, "DCC_TURNTABLE({}, {})", id, home_angle)?;

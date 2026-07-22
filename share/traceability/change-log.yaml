@@ -8,6 +8,138 @@
 # Format version: 1
 
 changes:
+  - id: "change-2026-0722-003"
+    date: "2026-07-22"
+    summary: "Fix remaining COMPILER_REVIEW.md findings: EXRAIL opcode correctness (SIGNAL/ROSTER/opcode sweep), pretty-printer round-trip, name-resolution gaps, HW-allocation error handling"
+    author: "agent"
+
+    affected_files:
+      - path: "loco-core/src/codegen/ir.rs"
+        relationship: "direct"
+      - path: "loco-core/src/codegen/lower/device.rs"
+        relationship: "direct"
+      - path: "loco-core/src/codegen/render/definitions.rs"
+        relationship: "direct"
+      - path: "loco-core/src/codegen/render/events.rs"
+        relationship: "direct"
+      - path: "loco-core/src/codegen/render/statements.rs"
+        relationship: "direct"
+      - path: "loco-core/src/semantic/env/builtins.rs"
+        relationship: "direct"
+      - path: "loco-core/src/parser/pretty/expr.rs"
+        relationship: "direct"
+      - path: "loco-core/src/parser/pretty/stmt.rs"
+        relationship: "direct"
+      - path: "loco-core/src/semantic/check/resolve.rs"
+        relationship: "direct"
+      - path: "loco-core/src/semantic/check/namespace.rs"
+        relationship: "direct"
+      - path: "loco-core/src/semantic/check/typechecker.rs"
+        relationship: "direct"
+      - path: "loco-core/src/compile.rs"
+        relationship: "direct"
+      - path: "loco-core/src/codegen/hw/allocator.rs"
+        relationship: "direct"
+      - path: "loco-core/src/core/id_vec.rs"
+        relationship: "supporting"
+
+    concepts_affected:
+      - "EXRAIL opcode correctness (SIGNAL, ROSTER, ONTIME/ONCLOCKTIME, POM, and a dead-code opcode-spelling sweep)"
+      - "pretty-printer round-trip (block tail expressions, statement semicolons)"
+      - "name resolution forward-visibility, import filtering, and visibility enforcement"
+      - "HW allocation error handling and VPIN-overflow safety"
+
+    implementation_areas:
+      - "codegen/ir"
+      - "codegen/render"
+      - "codegen/lower/device"
+      - "codegen/hw/allocator"
+      - "parser/pretty"
+      - "semantic/check/resolve"
+      - "semantic/check/namespace"
+      - "semantic/check/typechecker"
+      - "compile"
+
+    tests:
+      - path: "loco-core/src/codegen/render/mod.rs"
+        kind: "inline"
+        count: 12
+      - path: "loco-core/src/parser/pretty/mod.rs"
+        kind: "inline"
+        count: 7
+      - path: "loco-core/src/semantic/check/resolve.rs"
+        kind: "inline"
+        count: 3
+      - path: "loco-core/src/semantic/check/namespace.rs"
+        kind: "inline"
+        count: 3
+      - path: "loco-core/src/compile.rs"
+        kind: "inline"
+        count: 1
+      - path: "loco-core/src/codegen/hw/allocator.rs"
+        kind: "inline"
+        count: 1
+
+    behavior_changes:
+      - "new signal { pin: N } is now new signal { red_pin: N, amber_pin: N, green_pin: N } — BREAKING CHANGE to Rail source syntax. SIGNAL definitions now render real 3-pin EXRAIL (SIGNAL(red,amber,green)) instead of a Rust Debug string (SIGNAL(Standard,25)) that could not compile."
+      - "ROSTER definitions (auto-generated for every loco device) now render two strings (ROSTER(id, \"name\", \"\")) instead of a numeric address as the 2nd argument, which was never valid EXRAIL"
+      - "a dozen previously-dead opcode paths (stash, LCC, sound, route-state, consist, DCC activate/read-loco/pom, wait-while-red, speed-rel, ONTIME/ONCLOCKTIME) now render correct EXRAIL text/arity instead of fabricated or misspelled opcodes, ahead of the P1 gaps that would have made them live"
+      - "the pretty-printer (not wired into the compile pipeline, but has its own test suite) now round-trips block tail expressions and statement semicolons correctly instead of silently dropping values on reparse"
+      - "a top-level let referenced by a proc defined earlier in the same file now resolves correctly instead of a confusing 'cannot find in this scope' error"
+      - "import helper::{OnlyThis} no longer leaks helper's other types; a Private proc is no longer callable via wildcard import or a qualified path from outside its module; a qualified path (helper::bar()) is no longer silently shadowed by a same-named local variable"
+      - "a board-level HW allocation failure (duplicate address, out-of-range, VPIN overflow) now fails the whole compile instead of returning Ok(...) with a silently-misconfigured hardware setup"
+      - "cargo build --release for loco-core compiles again (was already broken before this session — see change-2026-0722-002's note on core/id_vec.rs)"
+
+    potentially_affected_sections:
+      - id: "report.ch03.rail-language"
+        reason: "signal device's field list changed from one pin to three (red_pin/amber_pin/green_pin) — a breaking Rail syntax change"
+        confidence: "definite"
+        notes: "Update any report example using `new signal { pin: N }`."
+      - id: "report.ch04.rendering"
+        reason: "SIGNAL/ROSTER/ONTIME/ONCLOCKTIME/POM and a dozen dead-code opcodes corrected in the render layer"
+        confidence: "definite"
+      - id: "report.ch04.name-resolution"
+        reason: "forward visibility, import filtering, visibility enforcement, and qualified-path shadowing all fixed in resolve.rs/namespace.rs"
+        confidence: "definite"
+      - id: "report.ch04.type-checking"
+        reason: "check_module split into a two-pass (bindings first, then everything else) for forward-visibility"
+        confidence: "definite"
+      - id: "report.ch03.memory-model"
+        reason: "core/id_vec.rs's release-build fix (see change-2026-0722-002)"
+        confidence: "possible"
+      - id: "report.ch05.unit-tests"
+        reason: "27 new inline tests added across render/mod.rs, pretty/mod.rs, resolve.rs, namespace.rs, compile.rs, allocator.rs"
+        confidence: "likely"
+
+    notes: |
+      This batch closes the remaining COMPILER_REVIEW.md findings not covered
+      by change-2026-0722-002 (the three confirmed-live crashes): §1.7/§1.8
+      (pretty-printer), §2.3/§2.4/§2.5/§2.11 (name resolution), §4.3/§4.6b (HW
+      allocation), §5.2/§5.3/§5.5/§5.6/§5.8 (EXRAIL opcode correctness). Full
+      technical writeup is in COMPILER_REVIEW.md's per-section [FIXED
+      2026-07-22] annotations, the top-findings summary (§0), and the
+      severity table at the bottom.
+
+      Two items worth flagging explicitly for whoever revises the report:
+      (1) The `signal` device's Rail-level syntax changed (1 pin -> 3 pins,
+      `red_pin`/`amber_pin`/`green_pin`) — a genuine breaking change, not
+      just an internal codegen fix, since real EXRAIL SIGNAL needs 3 VPINs
+      (red/amber/green) and there was previously no way to express that.
+      (2) §4.6b's VPIN-overflow fix is defensive code for a condition that's
+      very likely unreachable today given HardwareConfig's u8-bounded
+      fields (max 256 addresses x 255 pins/board = 65280, under u16::MAX) —
+      the regression test can only exercise the boundary just below
+      overflow, not genuine overflow itself. Correct to fix, but flagging so
+      the report doesn't claim this specific scenario was empirically
+      reproduced end-to-end (§2.10's crash and §4.3's board-error gate WERE
+      reproduced end-to-end; this one specifically was not).
+
+      §2.13 (folder imports can't support qualified proc calls), §1.1/§1.2
+      (parser bugs), §3.3/§3.5 (type-checker anti-patterns), §5.7 (VPin
+      negative-range issue), §5.9 (no string escaping), and the CLI/§4.4-4.5
+      findings remain open — not part of this batch's scope.
+    git_branch: "report-restructuring"
+
   - id: "change-2026-0722-002"
     date: "2026-07-22"
     summary: "Fix three confirmed-live compiler crashes: duplicate top-level names, condition-method-outside-if, reference to type-errored binding"

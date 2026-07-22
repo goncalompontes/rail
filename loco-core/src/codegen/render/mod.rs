@@ -105,16 +105,18 @@ mod tests {
     #[test]
     fn render_signal_definition() {
         let program = ExrailProgram {
-            items: vec![            ExrailItem::Definition(ExrailDefinition::Signal {
-                id: SignalId::new_checked(1),
-                kind: SignalKind::Standard,
-                vpin: VPin::new_checked(25),
+            items: vec![ExrailItem::Definition(ExrailDefinition::Signal {
+                id: SignalId::new_checked(23),
+                red: VPin::new_checked(23),
+                amber: VPin::new_checked(24),
+                green: VPin::new_checked(25),
             })],
         };
         let mut buf = Vec::new();
         program.write(&mut buf).unwrap();
         let output = String::from_utf8(buf).unwrap();
-        assert!(output.contains("SIGNAL(Standard, 25)"));
+        assert!(output.contains("SIGNAL(23, 24, 25)"), "got: {output}");
+        assert!(!output.contains("Standard"), "must not render a Rust Debug string, got: {output}");
     }
 
     #[test]
@@ -198,7 +200,7 @@ mod tests {
                 profile: ServoProfile::Medium, description: None,
             }),
             ExrailItem::Definition(ExrailDefinition::Roster {
-                id: LocoId::new_checked(1), address: 42, name: Some("MyLoco".into()),
+                id: LocoId::new_checked(1), name: "MyLoco".into(), functions: String::new(),
             }),
         ];
         let program = ExrailProgram { items };
@@ -208,7 +210,7 @@ mod tests {
         assert!(output.contains("TURNOUT(1, 1, 0)"));
         assert!(output.contains("PIN_TURNOUT(2, 5)"));
         assert!(output.contains("SERVO_TURNOUT(3, 6, 200, 100, MEDIUM)"));
-        assert!(output.contains("ROSTER(1, 42, \"MyLoco\")"));
+        assert!(output.contains("ROSTER(1, \"MyLoco\", \"\")"));
     }
 
     #[test]
@@ -219,10 +221,7 @@ mod tests {
                 block: ExrailBlock {
                     stmts: vec![ExrailStmt::If {
                         condition: IfCondition::All {
-                            conditions: vec![
-                                IfCondition::Active { vpin: VPin::new_checked(1) },
-                                IfCondition::Closed { turnout_id: TurnoutId::new_checked(2) },
-                            ],
+                            vpins: vec![VPin::new_checked(1), VPin::new_checked(2)],
                         },
                         then_block: ExrailBlock { stmts: vec![] },
                         else_block: ExrailBlock { stmts: vec![] },
@@ -233,7 +232,7 @@ mod tests {
         let mut buf = Vec::new();
         program.write(&mut buf).unwrap();
         let output = String::from_utf8(buf).unwrap();
-        assert!(output.contains("IFALL(ACTIVE(1), CLOSED(2))"));
+        assert!(output.contains("IF_ALL(1, 2)"));
     }
 
     #[test]
@@ -405,5 +404,132 @@ mod tests {
             output.contains("AUTOMATION(1, \"Loop\")"),
             "Automation should include description"
         );
+    }
+
+    /// Render a single `ExrailStmt` inside a bare sequence and return the
+    /// full output text — helper for the opcode-spelling regression tests
+    /// below (COMPILER_REVIEW.md §5.3/§5.5/§5.8).
+    fn render_stmt_text(stmt: ExrailStmt) -> String {
+        let program = ExrailProgram {
+            items: vec![ExrailItem::Sequence(ExrailSequence::Sequence {
+                id: SequenceId::new_checked(1),
+                block: ExrailBlock { stmts: vec![stmt] },
+            })],
+        };
+        let mut buf = Vec::new();
+        program.write(&mut buf).unwrap();
+        String::from_utf8(buf).unwrap()
+    }
+
+    #[test]
+    fn render_wait_while_red_correct_name() {
+        let output = render_stmt_text(ExrailStmt::Wait(WaitCommand::WaitRed {
+            signal_id: SignalId::new_checked(1),
+        }));
+        assert!(output.contains("WAIT_WHILE_RED(1)"), "got: {output}");
+        assert!(!output.contains("WAITRED"), "got: {output}");
+    }
+
+    #[test]
+    fn render_speed_rel_correct_name() {
+        let output = render_stmt_text(ExrailStmt::Loco(LocoCommand::SpeedRel { delta: -10 }));
+        assert!(output.contains("SPEED_REL(-10)"), "got: {output}");
+        assert!(!output.contains("SPEEDREL"), "got: {output}");
+    }
+
+    #[test]
+    fn render_play_track_correct_name() {
+        let output = render_stmt_text(ExrailStmt::Sound(SoundCommand::PlayTrack {
+            vpin: VPin::new_checked(1), track: 2, volume: 3,
+        }));
+        assert!(output.contains("PLAY_TRACK(1, 2, 3)"), "got: {output}");
+        assert!(!output.contains("PLAYTRACK"), "got: {output}");
+    }
+
+    #[test]
+    fn render_stash_opcodes_correct_names() {
+        let pickup = render_stmt_text(ExrailStmt::Stash(StashCommand::PickupStash { stash_id: StashId::new_checked(1) }));
+        assert!(pickup.contains("PICKUP_STASH(1)"), "got: {pickup}");
+        let clear = render_stmt_text(ExrailStmt::Stash(StashCommand::ClearStash { stash_id: StashId::new_checked(1) }));
+        assert!(clear.contains("CLEAR_STASH(1)"), "got: {clear}");
+        let clear_all = render_stmt_text(ExrailStmt::Stash(StashCommand::ClearAllStash));
+        assert!(clear_all.contains("CLEAR_ALL_STASH"), "got: {clear_all}");
+        let clear_any = render_stmt_text(ExrailStmt::Stash(StashCommand::ClearAnyStash));
+        assert!(clear_any.contains("CLEAR_ANY_STASH"), "got: {clear_any}");
+    }
+
+    #[test]
+    fn render_lcc_opcodes_correct_names() {
+        let send = render_stmt_text(ExrailStmt::Lcc(LccCommand::Send { event_id: 1 }));
+        assert!(send.contains("LCC(1)"), "got: {send}");
+        let send_sender = render_stmt_text(ExrailStmt::Lcc(LccCommand::SendWithSender { sender_id: 1, event_id: 2 }));
+        assert!(send_sender.contains("LCCX(1, 2)"), "got: {send_sender}");
+        let acc_on = render_stmt_text(ExrailStmt::Lcc(LccCommand::AccOn { event_id: 1 }));
+        assert!(acc_on.contains("ACON(1)"), "got: {acc_on}");
+        let acc_off = render_stmt_text(ExrailStmt::Lcc(LccCommand::AccOff { event_id: 1 }));
+        assert!(acc_off.contains("ACOF(1)"), "got: {acc_off}");
+    }
+
+    #[test]
+    fn render_dcc_activate_correct_arity() {
+        let output = render_stmt_text(ExrailStmt::Dcc(DccCommand::Activate {
+            address: DccAddress::new_checked(1), subaddr: DccSubaddr::new_checked(2),
+        }));
+        assert!(output.contains("ACTIVATE(1, 2)"), "got: {output}");
+        assert!(!output.contains("DCC("), "got: {output}");
+    }
+
+    #[test]
+    fn render_dcc_read_loco_correct_name() {
+        let output = render_stmt_text(ExrailStmt::Dcc(DccCommand::ReadLoco));
+        assert!(output.contains("READ_LOCO"), "got: {output}");
+        assert!(!output.contains("READLOCO"), "got: {output}");
+    }
+
+    #[test]
+    fn render_pom_correct_arity() {
+        let output = render_stmt_text(ExrailStmt::Dcc(DccCommand::Pom { cv: 5, value: 10 }));
+        assert!(output.contains("POM(5, 10)"), "got: {output}");
+    }
+
+    #[test]
+    fn render_route_opcodes_correct_names() {
+        let active = render_stmt_text(ExrailStmt::Route(RouteCommand::SetActive { route_id: RouteId::new_checked(1) }));
+        assert!(active.contains("ROUTE_ACTIVE(1)"), "got: {active}");
+        assert!(!active.contains("ROUTE(1).ACTIVE"), "got: {active}");
+        let caption = render_stmt_text(ExrailStmt::Route(RouteCommand::SetCaption {
+            route_id: RouteId::new_checked(1), caption: "hi".into(),
+        }));
+        assert!(caption.contains("ROUTE_CAPTION(1, \"hi\")"), "got: {caption}");
+    }
+
+    #[test]
+    fn render_consist_opcodes_correct_arity() {
+        let build = render_stmt_text(ExrailStmt::Consist(ConsistCommand::Build { loco_id: LocoId::new_checked(1) }));
+        assert!(build.contains("BUILD_CONSIST(1)"), "got: {build}");
+        let brk = render_stmt_text(ExrailStmt::Consist(ConsistCommand::Break));
+        assert!(brk.contains("BREAK_CONSIST"), "got: {brk}");
+    }
+
+    #[test]
+    fn render_ontime_correct_arity() {
+        let program = ExrailProgram {
+            items: vec![ExrailItem::EventHandler(EventTrigger::OnTime { minute_of_day: 480 })],
+        };
+        let mut buf = Vec::new();
+        program.write(&mut buf).unwrap();
+        let output = String::from_utf8(buf).unwrap();
+        assert!(output.contains("ONTIME(480)"), "got: {output}");
+    }
+
+    #[test]
+    fn render_onclocktime_correct_arity() {
+        let program = ExrailProgram {
+            items: vec![ExrailItem::EventHandler(EventTrigger::OnClockTime { hours: 8, minutes: 0 })],
+        };
+        let mut buf = Vec::new();
+        program.write(&mut buf).unwrap();
+        let output = String::from_utf8(buf).unwrap();
+        assert!(output.contains("ONCLOCKTIME(8, 0)"), "got: {output}");
     }
 }

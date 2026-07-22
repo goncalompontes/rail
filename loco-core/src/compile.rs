@@ -15,7 +15,7 @@ use crate::shared::diagnostic::Diagnostic;
 use crate::codegen::hw::allocator::AllocationResult;
 use crate::codegen::hw::config::HardwareConfig;
 use crate::codegen::ir::ExrailProgram;
-use crate::error::{CompileError, LowerError};
+use crate::error::{CompileError, LowerError, LowerErrorKind};
 use crate::optimizer::driver::Optimizer;
 use crate::semantic::check::builder::HirBuilder;
 use crate::semantic::check::typechecker::{TcSnapshot, TypeChecker};
@@ -191,6 +191,28 @@ impl Session {
             pins: allocate_result.pins,
         };
 
+        // Board-level allocation failures (duplicate address, out-of-range,
+        // VPIN overflow) have no downstream detector of their own — unlike
+        // device-pin failures, which happen to get caught later by
+        // codegen::lower's UnallocatedPin check. Gate here so neither
+        // failure class can silently produce Ok(...) with a misconfigured
+        // hardware setup, and so the precise message survives instead of
+        // being replaced by that generic downstream one.
+        if !allocation.errors.is_empty() {
+            return Err(PipelineError::LowerErrors(
+                allocation
+                    .errors
+                    .iter()
+                    .map(|message| {
+                        LowerError::new(
+                            LowerErrorKind::AllocationFailed { message: message.clone() },
+                            (0..0).into(),
+                        )
+                    })
+                    .collect(),
+            ));
+        }
+
         // ── Stage 5: Optimization ─────────────────────────────────────
         let hir = {
             let mut optimizer = Optimizer::new(hir);
@@ -295,6 +317,38 @@ mod tests {
             }],
             instance: vec![BoardInstance { type_name: "GPIO".into(), count: 1, address: None }],
         }
+    }
+
+    /// §4.3 regression: a board-level HW allocation failure (here, asking
+    /// for more board instances than the address range can hold) must
+    /// fail the whole pipeline instead of returning `Ok(...)` with a
+    /// silently-misconfigured hardware setup.
+    #[test]
+    fn compile_fails_on_board_allocation_error() {
+        use crate::codegen::hw::config::{AddressRange, BoardInstance, BoardType, PinCapabilities, PinKind};
+        let hw = HardwareConfig {
+            board: vec![BoardType {
+                name: "GPIO".into(), description: None,
+                // Only one address available (0x20..=0x20)...
+                address_range: AddressRange { start: 0x20, end: 0x20 },
+                pins: PinCapabilities { kind: vec![PinKind::DigitalOut], count: 16 },
+            }],
+            // ...but two instances requested.
+            instance: vec![BoardInstance { type_name: "GPIO".into(), count: 2, address: None }],
+        };
+        let tmp = std::env::temp_dir().join("rail-cf-alloc-gate");
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        std::fs::write(tmp.join("main.rail"), "pub proc main() {}\n").unwrap();
+        let arena = Bump::new();
+        match Session::new().compile(&tmp, &hw, &arena) {
+            Ok(_) => panic!("expected board allocation failure to abort the pipeline"),
+            Err(PipelineError::LowerErrors(errors)) => {
+                assert!(!errors.is_empty(), "expected at least one LowerError");
+            }
+            Err(other) => panic!("expected PipelineError::LowerErrors, got: {other:?}"),
+        }
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 
     #[test]

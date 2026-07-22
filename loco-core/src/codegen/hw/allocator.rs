@@ -86,7 +86,7 @@ pub fn allocate(config: &HardwareConfig) -> AllocationResult {
     let mut next_vpin: u16 = 0;
 
     // Phase 1: collect all explicitly-address instances
-    for inst in &config.instance {
+    'phase1: for inst in &config.instance {
         if let Some(addr) = inst.address {
             let Some(board_type) = find_board_type(config, &inst.type_name) else {
                 errors.push(format!("unknown board type `{}`", inst.type_name));
@@ -117,13 +117,20 @@ pub fn allocate(config: &HardwareConfig) -> AllocationResult {
             });
             match next_vpin.checked_add(board_type.pins.count as u16) {
                 Some(v) => next_vpin = v,
-                None => errors.push("VPIN overflow: too many boards allocated".into()),
+                None => {
+                    errors.push("VPIN overflow: too many boards allocated".into());
+                    // next_vpin can't advance further — stop allocating
+                    // entirely (across all remaining instances too), or
+                    // every later board would be handed this same stale
+                    // offset (a real double-allocation, not just an error).
+                    break 'phase1;
+                }
             }
         }
     }
 
     // Phase 2: auto-allocate count-based instances
-    for inst in &config.instance {
+    'phase2: for inst in &config.instance {
         let board_type = match find_board_type(config, &inst.type_name) {
             Some(bt) => bt,
             None => continue, // error already reported in Phase 1
@@ -158,7 +165,10 @@ pub fn allocate(config: &HardwareConfig) -> AllocationResult {
             });
             match next_vpin.checked_add(board_type.pins.count as u16) {
                 Some(v) => next_vpin = v,
-                None => errors.push("VPIN overflow: too many boards allocated".into()),
+                None => {
+                    errors.push("VPIN overflow: too many boards allocated".into());
+                    break 'phase2;
+                }
             }
         }
     }
@@ -281,5 +291,54 @@ mod tests {
         };
         let result = allocate(&config);
         assert!(!result.errors.is_empty());
+    }
+
+    /// §4.6b regression: allocating right up to the address-space limit
+    /// (256 boards × 255 pins = 65280, just under u16::MAX) must not
+    /// spuriously report a VPIN overflow or hand out overlapping
+    /// `vpin_offset` ranges. This is the largest allocation reachable
+    /// through `HardwareConfig`'s u8-bounded fields — the actual overflow
+    /// branch (`next_vpin.checked_add` returning `None`) is defensive code
+    /// for a case that can't currently be triggered through valid config
+    /// values (256 addresses × 255 pins/board tops out at 65280, which
+    /// never crosses 65535) — this test is the closest reachable boundary
+    /// check, confirming the `break` fix doesn't false-positive there.
+    #[test]
+    fn max_realistic_allocation_has_no_overlapping_vpin_ranges() {
+        let config = HardwareConfig {
+            board: vec![BoardType {
+                name: "Big".into(),
+                description: None,
+                // 0x00..=0xFE (255 addresses) — avoids the *separate*,
+                // already-tracked §4.6 bug where a full 256-address range
+                // truncates `available.len() as u8` to 0; unrelated to
+                // this test's target (§4.6b).
+                address_range: AddressRange { start: 0x00, end: 0xFE },
+                pins: PinCapabilities { kind: vec![PinKind::DigitalOut], count: 255 },
+            }],
+            instance: vec![BoardInstance {
+                type_name: "Big".into(),
+                count: 255, // u8::MAX, but capped by 255 available addresses
+                address: None,
+            }],
+        };
+        let result = allocate(&config);
+        assert!(result.errors.is_empty(), "unexpected errors: {:?}", result.errors);
+        assert_eq!(result.boards.len(), 255);
+        // No two boards should claim overlapping VPIN ranges.
+        let mut ranges: Vec<(u16, u16)> = result
+            .boards
+            .iter()
+            .map(|b| (b.vpin_offset, b.vpin_offset + b.pins.count as u16))
+            .collect();
+        ranges.sort();
+        for i in 1..ranges.len() {
+            assert!(
+                ranges[i - 1].1 <= ranges[i].0,
+                "overlapping VPIN ranges: {:?} and {:?}",
+                ranges[i - 1],
+                ranges[i]
+            );
+        }
     }
 }

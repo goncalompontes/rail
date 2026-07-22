@@ -352,7 +352,7 @@ mod tests {
                 nid(),
             ))],
         );
-        assert_eq!(Ast(prog).to_string(), "proc foo() {\n    42\n}");
+        assert_eq!(Ast(prog).to_string(), "proc foo() {\n    42;\n}");
     }
 
     #[test]
@@ -653,7 +653,7 @@ mod tests {
         let stmts = [Stmt::Expr(lit)];
         let b = block(&arena, &stmts);
         let prog = program(&arena, &[ProgramItem::Startup(b)]);
-        assert_eq!(Ast(prog).to_string(), "startup {\n    1\n}");
+        assert_eq!(Ast(prog).to_string(), "startup {\n    1;\n}");
     }
 
     #[test]
@@ -900,5 +900,78 @@ mod tests {
             ))],
         );
         assert!(Ast(prog).to_string().contains("3.14"));
+    }
+
+    // ── Round-trip tests (parse -> print -> reparse -> print) ──────────
+    //
+    // COMPILER_REVIEW.md §1.7/§1.8: the pretty-printer previously dropped
+    // every block's tail expression and omitted the required `;` after
+    // plain statements/bindings. These tests parse real source text (not
+    // hand-built AST) and check the printer reaches a fixed point after
+    // one reparse — comparing the two *printed* strings rather than the
+    // printed string to the original source, since formatting legitimately
+    // differs from source. A fixed-point mismatch is exactly what catches
+    // the "compounding" bug where a missing `;` gets silently reclassified
+    // as a block's tail on reparse, dropping the value a second time.
+
+    fn parse_source(src: &str) -> &'static Program<'static, SimpleSpan> {
+        use crate::parser::{lexer, ParseState};
+        use chumsky::Parser;
+
+        // Leak the arena so the parsed tree can outlive this function —
+        // fine for tests, which run once and exit.
+        let arena: &'static Bump = Box::leak(Box::new(Bump::new()));
+        let stream = lexer::token_stream(src);
+        let mut state = ParseState::new(arena);
+        crate::parser::combinator::program::program_parser()
+            .parse_with_state(stream, &mut state)
+            .into_result()
+            .unwrap_or_else(|errs| panic!("parse failed for {src:?}: {errs:?}"))
+    }
+
+    fn assert_round_trips(src: &str) {
+        let prog1 = parse_source(src);
+        let printed = Ast(prog1).to_string();
+        let prog2 = parse_source(&printed);
+        let reprinted = Ast(prog2).to_string();
+        assert_eq!(
+            printed, reprinted,
+            "not idempotent after one round-trip for source: {src:?}"
+        );
+    }
+
+    #[test]
+    fn round_trip_tail_expr() {
+        assert_round_trips("proc f() { let x = 1; x }");
+    }
+
+    #[test]
+    fn round_trip_bare_tail_no_stmts() {
+        assert_round_trips("proc f() { 42 }");
+    }
+
+    #[test]
+    fn round_trip_two_statements() {
+        assert_round_trips("proc f() { 42; true; }");
+    }
+
+    #[test]
+    fn round_trip_binding_statements() {
+        assert_round_trips("proc f() { let x = 1; let y = 2; }");
+    }
+
+    #[test]
+    fn round_trip_single_statement_compounding_case() {
+        assert_round_trips("proc f() { 42; }");
+    }
+
+    #[test]
+    fn round_trip_mixed_statements_and_tail() {
+        assert_round_trips("proc f() { let x = 1; launch g(); x + 1 }");
+    }
+
+    #[test]
+    fn round_trip_empty_block_control() {
+        assert_round_trips("proc f() { }");
     }
 }

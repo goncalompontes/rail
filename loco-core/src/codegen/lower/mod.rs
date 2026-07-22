@@ -194,15 +194,11 @@ mod tests {
         assert_eq!(exrail.items.len(), 1, "expected 1 item");
         match &exrail.items[0] {
             ExrailItem::Definition(ExrailDefinition::Roster {
-                id, address, name,
+                id, name, functions,
             }) => {
                 assert_eq!(id.get(), 3, "expected LocoId 3 from DCC address");
-                assert_eq!(*address, 3, "expected address 3");
-                assert_eq!(
-                    name.as_deref(),
-                    Some("loco_3"),
-                    "expected default name"
-                );
+                assert_eq!(name, "loco_3", "expected default name");
+                assert_eq!(functions, "", "expected empty functions string (no Rail syntax for it yet)");
             }
             other => panic!("expected Roster definition, got {:?}", other),
         }
@@ -776,12 +772,12 @@ mod tests {
             methods: SmolVec::new(),
             pin_requirements: vec![None],
         });
-        // Init body: signal with vpin=1
+        // Init body: signal with red=1, amber=2, green=3
         let mut init_exprs = IdVec::new();
         let init_root = init_exprs.insert(HirExpr {
             kind: HirExprKind::Const(Value::Device {
                 def: signal_id,
-                fields: vec![Value::Int(1)].into(),
+                fields: vec![Value::Int(1), Value::Int(2), Value::Int(3)].into(),
             }),
             ty: Ty::Device(signal_id),
             span: (0..0).into(),
@@ -795,7 +791,7 @@ mod tests {
         let device_expr = body_exprs.insert(HirExpr {
             kind: HirExprKind::Const(Value::Device {
                 def: signal_id,
-                fields: vec![Value::Int(1)].into(),
+                fields: vec![Value::Int(1), Value::Int(2), Value::Int(3)].into(),
             }),
             ty: Ty::Device(signal_id),
             span: (0..0).into(),

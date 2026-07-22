@@ -158,13 +158,17 @@ impl<S> DisplayWith for Block<'_, S> {
 
     fn fmt_with(&self, f: &mut fmt::Formatter<'_>, ctx: &mut PrettyCtx) -> fmt::Result {
         f.write_str("{")?;
-        if self.stmts.is_empty() {
+        if self.stmts.is_empty() && self.tail.is_none() {
             return f.write_str(" }");
         }
         ctx.nest(f, |ctx, f| {
             for stmt in self.stmts {
                 ctx.newline(f)?;
                 stmt.fmt_with(f, ctx)?;
+            }
+            if let Some(tail) = &self.tail {
+                ctx.newline(f)?;
+                tail.fmt_with(f, ctx)?;
             }
             Ok(())
         })?;

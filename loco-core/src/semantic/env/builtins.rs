@@ -38,7 +38,7 @@ const DEVICE_TYPES: &[(&str, DeviceKind, &[(&str, Ty)], &[(&str, &[(&str, Ty)])]
     (
         "signal",
         DeviceKind::Signal,
-        &[("pin", Ty::Pin)],
+        &[("red_pin", Ty::Pin), ("amber_pin", Ty::Pin), ("green_pin", Ty::Pin)],
         &[
             ("red", &[]),
             ("green", &[]),
@@ -47,7 +47,7 @@ const DEVICE_TYPES: &[(&str, DeviceKind, &[(&str, Ty)], &[(&str, &[(&str, Ty)])]
             ("is_green", &[]),
             ("is_amber", &[]),
         ],
-        &[Some(PinKind::DigitalOut)],
+        &[Some(PinKind::DigitalOut), Some(PinKind::DigitalOut), Some(PinKind::DigitalOut)],
     ),
     (
         "sensor",

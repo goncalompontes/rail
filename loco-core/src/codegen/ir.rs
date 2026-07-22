@@ -56,17 +56,6 @@ pub struct HalDeclaration {
     pub board_number: u8,
 }
 
-// ── Signal kind ───────────────────────────────────────────
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SignalKind {
-    Standard,
-    SignalH,
-    Servo,
-    Virtual,
-    DCC,
-}
-
 // ── Servo profile ─────────────────────────────────────────
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -105,10 +94,13 @@ pub enum ExrailDefinition {
         id: TurnoutId,
         description: Option<String>,
     },
+    /// `SIGNAL(red, amber, green)` — three VPINs, no such thing as a
+    /// single-pin signal in real EXRAIL.
     Signal {
         id: SignalId,
-        kind: SignalKind,
-        vpin: VPin,
+        red: VPin,
+        amber: VPin,
+        green: VPin,
     },
     DccSignal {
         id: SignalId,
@@ -126,10 +118,15 @@ pub enum ExrailDefinition {
         id: SensorId,
         vpin: VPin,
     },
+    /// `ROSTER(loco_id, name, functions)` — two strings, no numeric
+    /// address (the `id` itself is the DCC address, same as everywhere
+    /// else a loco is referenced). `functions` is a DCC-EX function-label
+    /// definition string (e.g. "Headlight/Bell*/Horn") — Rail has no
+    /// syntax to specify this yet, so it's always empty for now.
     Roster {
         id: LocoId,
-        address: u64,
-        name: Option<String>,
+        name: String,
+        functions: String,
     },
     DccTurntable {
         id: TurntableId,
@@ -323,8 +320,8 @@ pub enum WaitCommand {
     AtLt { vpin: VPin, value: u64 },
     AtTimeout { vpin: VPin, timeout_ms: DelayMs },
     WaitRed { signal_id: SignalId },
-    WaitAmber { signal_id: SignalId },
-    WaitGreen { signal_id: SignalId },
+    // No WaitAmber/WaitGreen — EXRAIL has no blocking wait for amber/green,
+    // only WAIT_WHILE_RED.
     WaitForTt { turntable_id: TurntableId },
 }
 
@@ -389,7 +386,9 @@ pub enum RouteCommand {
 
 #[derive(Debug, Clone)]
 pub enum ConsistCommand {
-    Build { lead_id: LocoId, trail_id: LocoId },
+    /// `BUILD_CONSIST(loco_id)` — real EXRAIL takes a single loco, not a
+    /// lead/trail pair; there's no "trailing loco" concept in the macro.
+    Build { loco_id: LocoId },
     Break,
 }
 
@@ -411,11 +410,14 @@ pub enum OutputCommand {
 
 #[derive(Debug, Clone)]
 pub enum DccCommand {
-    Activate { address: DccAddress },
+    Activate { address: DccAddress, subaddr: DccSubaddr },
     ReadLoco,
     Join,
     Unjoin,
-    Pom { loco_id: LocoId, cv: u64, value: u64 },
+    /// `POM(cv, value)` — operates on the currently-`SETLOCO`'d loco;
+    /// there's no per-cab form (that would be `XPOM`, not currently
+    /// modeled — no Rail syntax constructs this yet).
+    Pom { cv: u64, value: u64 },
 }
 
 // ── Sound commands ──────────────────────────────────────
@@ -469,8 +471,11 @@ pub enum IfCondition {
     RouteHidden { route_id: RouteId },
     RouteDisabled { route_id: RouteId },
     TtPosition { turntable_id: TurntableId, position: u64 },
-    All { conditions: Vec<IfCondition> },
-    Any { conditions: Vec<IfCondition> },
+    /// `IF_ALL(vpin, vpin, ...)` — a flat VPIN list; EXRAIL has no way to
+    /// mix heterogeneous sub-conditions (ACTIVE/CLOSED/RED/etc.) in one
+    /// IF_ALL/IF_ANY.
+    All { vpins: Vec<VPin> },
+    Any { vpins: Vec<VPin> },
 }
 
 // ── Event triggers ───────────────────────────────────────
@@ -487,8 +492,10 @@ pub enum EventTrigger {
     OnSensor { vpin: VPin },
     OnActivate { addr: DccAddress, subaddr: DccSubaddr },
     OnDeactivate { addr: DccAddress, subaddr: DccSubaddr },
-    OnTime { hours: u8, minutes: u8 },
-    OnClockTime { minutes: u64 },
+    /// `ONTIME(minute_of_day)` — one arg.
+    OnTime { minute_of_day: u16 },
+    /// `ONCLOCKTIME(hours, minutes)` — two args.
+    OnClockTime { hours: u8, minutes: u8 },
     OnClockMins { minutes: u64 },
     OnBitmap { vpin: VPin },
     OnBlockEnter { block_id: BlockId },

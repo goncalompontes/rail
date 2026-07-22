@@ -84,10 +84,21 @@ impl<'env, 'prog> TypeChecker<'env, 'prog> {
             errors,
         );
 
+        // Top-level bindings are checked first, in their own pass, so their
+        // types are already defined by the time any proc body (which may
+        // reference a binding declared later in the file) is checked —
+        // matches the forward visibility procs/composites already get via
+        // declare()/define() running before typechecking starts.
+        for item in file.program.items {
+            if let ProgramItem::Binding(def) = item {
+                Self::check_binding(&mut ctx, def);
+            }
+        }
+
         for item in file.program.items {
             match item {
                 ProgramItem::Proc(def) => Self::check_proc(&mut ctx, def),
-                ProgramItem::Binding(def) => Self::check_binding(&mut ctx, def),
+                ProgramItem::Binding(_) => {} // already checked above
                 ProgramItem::Route(def) => Self::check_body_with_loco(&mut ctx, def.body),
                 ProgramItem::Automation(def) => Self::check_body_with_loco(&mut ctx, def.body),
                 ProgramItem::Startup(block) => Self::check_startup(&mut ctx, block),

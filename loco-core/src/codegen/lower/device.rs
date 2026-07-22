@@ -162,16 +162,16 @@ impl<'a> LowerCtx<'a> {
                         id, vpin, red, amber, green })
                 }
                 DeviceKind::Signal => {
-                    let vpin = extract_vpin(&fields[0], &mut self.errors, root.span);
-                    // Pin-based signals use VPIN as the identifier in EXRAIL commands.
-                    let id = SignalId::new_checked(vpin.get());
+                    let red = extract_vpin(&fields[0], &mut self.errors, root.span);
+                    let amber = extract_vpin(&fields[1], &mut self.errors, root.span);
+                    let green = extract_vpin(&fields[2], &mut self.errors, root.span);
+                    // Pin-based signals use the red VPIN as the identifier
+                    // in EXRAIL commands (IFRED/IFAMBER/etc. address the
+                    // signal by its red pin per SPEC.md).
+                    let id = SignalId::new_checked(red.get());
                     self.signal_map.insert(*def, id);
                     self.bind_signal_map.insert(bind_id, id);
-                    ExrailItem::Definition(ExrailDefinition::Signal {
-                        id,
-                        kind: SignalKind::Standard,
-                        vpin,
-                    })
+                    ExrailItem::Definition(ExrailDefinition::Signal { id, red, amber, green })
                 }
                 DeviceKind::Sensor => {
                     continue; // handled above
@@ -206,15 +206,15 @@ impl<'a> LowerCtx<'a> {
                         }
                     };
                     let name = match fields.get(1) {
-                        Some(Value::String(s)) => Some(interner::resolve(*s).to_string()),
-                        _ => Some(format!("loco_{}", id.get())),
+                        Some(Value::String(s)) => interner::resolve(*s).to_string(),
+                        _ => format!("loco_{}", id.get()),
                     };
                     self.loco_map.insert(*def, id);
                     self.bind_loco_map.insert(bind_id, id);
                     ExrailItem::Definition(ExrailDefinition::Roster {
                         id,
-                        address: addr_val as u64,
                         name,
+                        functions: String::new(),
                     })
                 }
                 DeviceKind::ImplicitLoco => {
@@ -223,16 +223,11 @@ impl<'a> LowerCtx<'a> {
                 DeviceKind::Roster => {
                     let loco_id =
                         extract_loco_id(&fields[0], &mut self.errors, root.span);
-                    let address = match &fields[0] {
-                        Value::Int(n) => *n as u64,
-                        _ => 0,
-                    };
                     let name = extract_string(&fields[1], &mut self.errors, root.span);
-                    let name = if name.is_empty() { None } else { Some(name) };
                     ExrailItem::Definition(ExrailDefinition::Roster {
                         id: loco_id,
-                        address,
                         name,
+                        functions: String::new(),
                     })
                 }
             };

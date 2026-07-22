@@ -55,7 +55,7 @@ fn render_stmt(stmt: &ExrailStmt, depth: usize, w: &mut impl Write) -> std::io::
             SignalCommand::Green { signal_id } => writeln!(w, "{indent}GREEN({})", signal_id)?,
             SignalCommand::Drive { signal_id } => writeln!(w, "{indent}DRIVE({})", signal_id)?,
             SignalCommand::Aspect { signal_id, value } => writeln!(w, "{indent}ASPECT({}, {})", signal_id, value)?,
-            SignalCommand::WaitRed { signal_id } => writeln!(w, "{indent}WAITRED({})", signal_id)?,
+            SignalCommand::WaitRed { signal_id } => writeln!(w, "{indent}WAIT_WHILE_RED({})", signal_id)?,
         },
         ExrailStmt::Loco(cmd) => match cmd {
             LocoCommand::Fwd { speed } => writeln!(w, "{indent}FWD({})", speed)?,
@@ -65,7 +65,7 @@ fn render_stmt(stmt: &ExrailStmt, depth: usize, w: &mut impl Write) -> std::io::
             LocoCommand::EStopAll => writeln!(w, "{indent}ESTOP")?,
             LocoCommand::SpeedUp { steps } => writeln!(w, "{indent}SPEEDUP({})", steps)?,
             LocoCommand::SlowDown { steps } => writeln!(w, "{indent}SLOWDOWN({})", steps)?,
-            LocoCommand::SpeedRel { delta } => writeln!(w, "{indent}SPEEDREL({})", delta)?,
+            LocoCommand::SpeedRel { delta } => writeln!(w, "{indent}SPEED_REL({})", delta)?,
             LocoCommand::Momentum { value } => writeln!(w, "{indent}MOMENTUM({})", value)?,
             LocoCommand::Invert => writeln!(w, "{indent}INVERT_DIRECTION")?,
             LocoCommand::SaveSpeed => writeln!(w, "{indent}SAVE_SPEED")?,
@@ -126,9 +126,7 @@ fn render_stmt(stmt: &ExrailStmt, depth: usize, w: &mut impl Write) -> std::io::
             WaitCommand::AtGte { vpin, value } => writeln!(w, "{indent}ATGTE({}, {})", vpin, value)?,
             WaitCommand::AtLt { vpin, value } => writeln!(w, "{indent}ATLT({}, {})", vpin, value)?,
             WaitCommand::AtTimeout { vpin, timeout_ms } => writeln!(w, "{indent}ATTIMEOUT({}, {})", vpin, timeout_ms)?,
-            WaitCommand::WaitRed { signal_id } => writeln!(w, "{indent}WAITRED({})", signal_id)?,
-            WaitCommand::WaitAmber { signal_id } => writeln!(w, "{indent}WAITAMBER({})", signal_id)?,
-            WaitCommand::WaitGreen { signal_id } => writeln!(w, "{indent}WAITGREEN({})", signal_id)?,
+            WaitCommand::WaitRed { signal_id } => writeln!(w, "{indent}WAIT_WHILE_RED({})", signal_id)?,
             WaitCommand::WaitForTt { turntable_id } => writeln!(w, "{indent}WAITFORTT({})", turntable_id)?,
         },
         ExrailStmt::ControlFlow(cmd) => match cmd {
@@ -154,21 +152,21 @@ fn render_stmt(stmt: &ExrailStmt, depth: usize, w: &mut impl Write) -> std::io::
         },
         ExrailStmt::Stash(cmd) => match cmd {
             StashCommand::Stash { stash_id } => writeln!(w, "{indent}STASH({})", stash_id)?,
-            StashCommand::PickupStash { stash_id } => writeln!(w, "{indent}PICKUPSTASH({})", stash_id)?,
-            StashCommand::ClearStash { stash_id } => writeln!(w, "{indent}CLEARSTASH({})", stash_id)?,
-            StashCommand::ClearAllStash => writeln!(w, "{indent}CLEARALLSTASH")?,
-            StashCommand::ClearAnyStash => writeln!(w, "{indent}CLEARANYSTASH")?,
+            StashCommand::PickupStash { stash_id } => writeln!(w, "{indent}PICKUP_STASH({})", stash_id)?,
+            StashCommand::ClearStash { stash_id } => writeln!(w, "{indent}CLEAR_STASH({})", stash_id)?,
+            StashCommand::ClearAllStash => writeln!(w, "{indent}CLEAR_ALL_STASH")?,
+            StashCommand::ClearAnyStash => writeln!(w, "{indent}CLEAR_ANY_STASH")?,
         },
         ExrailStmt::Route(cmd) => match cmd {
-            RouteCommand::SetActive { route_id } => writeln!(w, "{indent}ROUTE({}).ACTIVE()", route_id)?,
-            RouteCommand::SetInactive { route_id } => writeln!(w, "{indent}ROUTE({}).INACTIVE()", route_id)?,
-            RouteCommand::SetHidden { route_id } => writeln!(w, "{indent}ROUTE({}).HIDDEN()", route_id)?,
-            RouteCommand::SetDisabled { route_id } => writeln!(w, "{indent}ROUTE({}).DISABLED()", route_id)?,
-            RouteCommand::SetCaption { route_id, caption } => writeln!(w, "{indent}ROUTE({}).CAPTION(\"{}\")", route_id, caption)?,
+            RouteCommand::SetActive { route_id } => writeln!(w, "{indent}ROUTE_ACTIVE({})", route_id)?,
+            RouteCommand::SetInactive { route_id } => writeln!(w, "{indent}ROUTE_INACTIVE({})", route_id)?,
+            RouteCommand::SetHidden { route_id } => writeln!(w, "{indent}ROUTE_HIDDEN({})", route_id)?,
+            RouteCommand::SetDisabled { route_id } => writeln!(w, "{indent}ROUTE_DISABLED({})", route_id)?,
+            RouteCommand::SetCaption { route_id, caption } => writeln!(w, "{indent}ROUTE_CAPTION({}, \"{}\")", route_id, caption)?,
         },
         ExrailStmt::Consist(cmd) => match cmd {
-            ConsistCommand::Build { lead_id, trail_id } => writeln!(w, "{indent}CONSIST({}, {})", lead_id, trail_id)?,
-            ConsistCommand::Break => writeln!(w, "{indent}CONSIST_BREAK")?,
+            ConsistCommand::Build { loco_id } => writeln!(w, "{indent}BUILD_CONSIST({})", loco_id)?,
+            ConsistCommand::Break => writeln!(w, "{indent}BREAK_CONSIST")?,
         },
         ExrailStmt::Output(cmd) => match cmd {
             OutputCommand::Print { text } => writeln!(w, "{indent}PRINT(\"{}\")", text)?,
@@ -181,28 +179,28 @@ fn render_stmt(stmt: &ExrailStmt, depth: usize, w: &mut impl Write) -> std::io::
             OutputCommand::Parse { text } => writeln!(w, "{indent}PARSE(\"{}\")", text)?,
         },
         ExrailStmt::Dcc(cmd) => match cmd {
-            DccCommand::Activate { address } => writeln!(w, "{indent}DCC({})", address)?,
-            DccCommand::ReadLoco => writeln!(w, "{indent}READLOCO")?,
+            DccCommand::Activate { address, subaddr } => writeln!(w, "{indent}ACTIVATE({}, {})", address, subaddr)?,
+            DccCommand::ReadLoco => writeln!(w, "{indent}READ_LOCO")?,
             DccCommand::Join => writeln!(w, "{indent}JOIN")?,
             DccCommand::Unjoin => writeln!(w, "{indent}UNJOIN")?,
-            DccCommand::Pom { loco_id, cv, value } => writeln!(w, "{indent}POM({}, {}, {})", loco_id, cv, value)?,
+            DccCommand::Pom { cv, value } => writeln!(w, "{indent}POM({}, {})", cv, value)?,
         },
         ExrailStmt::Sound(cmd) => match cmd {
-            SoundCommand::PlayTrack { vpin, track, volume } => writeln!(w, "{indent}PLAYTRACK({}, {}, {})", vpin, track, volume)?,
-            SoundCommand::PlayRepeat { vpin, track, volume } => writeln!(w, "{indent}PLAYREPEAT({}, {}, {})", vpin, track, volume)?,
-            SoundCommand::PlayStop { vpin } => writeln!(w, "{indent}PLAYSTOP({})", vpin)?,
-            SoundCommand::PlayPause { vpin } => writeln!(w, "{indent}PLAYPAUSE({})", vpin)?,
-            SoundCommand::PlayResume { vpin } => writeln!(w, "{indent}PLAYRESUME({})", vpin)?,
-            SoundCommand::PlayReset { vpin } => writeln!(w, "{indent}PLAYRESET({})", vpin)?,
-            SoundCommand::PlayVolume { vpin, volume } => writeln!(w, "{indent}PLAYVOLUME({}, {})", vpin, volume)?,
-            SoundCommand::PlayEq { vpin, eq } => writeln!(w, "{indent}PLAYEQ({}, \"{}\")", vpin, eq)?,
-            SoundCommand::PlayFolder { vpin, folder } => writeln!(w, "{indent}PLAYFOLDER({}, {})", vpin, folder)?,
+            SoundCommand::PlayTrack { vpin, track, volume } => writeln!(w, "{indent}PLAY_TRACK({}, {}, {})", vpin, track, volume)?,
+            SoundCommand::PlayRepeat { vpin, track, volume } => writeln!(w, "{indent}PLAY_REPEAT({}, {}, {})", vpin, track, volume)?,
+            SoundCommand::PlayStop { vpin } => writeln!(w, "{indent}PLAY_STOP({})", vpin)?,
+            SoundCommand::PlayPause { vpin } => writeln!(w, "{indent}PLAY_PAUSE({})", vpin)?,
+            SoundCommand::PlayResume { vpin } => writeln!(w, "{indent}PLAY_RESUME({})", vpin)?,
+            SoundCommand::PlayReset { vpin } => writeln!(w, "{indent}PLAY_RESET({})", vpin)?,
+            SoundCommand::PlayVolume { vpin, volume } => writeln!(w, "{indent}PLAY_VOLUME({}, {})", vpin, volume)?,
+            SoundCommand::PlayEq { vpin, eq } => writeln!(w, "{indent}PLAY_EQ({}, \"{}\")", vpin, eq)?,
+            SoundCommand::PlayFolder { vpin, folder } => writeln!(w, "{indent}PLAY_FOLDER({}, {})", vpin, folder)?,
         },
         ExrailStmt::Lcc(cmd) => match cmd {
-            LccCommand::Send { event_id } => writeln!(w, "{indent}LCC_SEND({})", event_id)?,
-            LccCommand::SendWithSender { sender_id, event_id } => writeln!(w, "{indent}LCC_SEND({}, {})", sender_id, event_id)?,
-            LccCommand::AccOn { event_id } => writeln!(w, "{indent}LCC_ACCON({})", event_id)?,
-            LccCommand::AccOff { event_id } => writeln!(w, "{indent}LCC_ACCOFF({})", event_id)?,
+            LccCommand::Send { event_id } => writeln!(w, "{indent}LCC({})", event_id)?,
+            LccCommand::SendWithSender { sender_id, event_id } => writeln!(w, "{indent}LCCX({}, {})", sender_id, event_id)?,
+            LccCommand::AccOn { event_id } => writeln!(w, "{indent}ACON({})", event_id)?,
+            LccCommand::AccOff { event_id } => writeln!(w, "{indent}ACOF({})", event_id)?,
         },
         ExrailStmt::If { condition, then_block, else_block } => {
             render_if_condition(condition, &indent, w)?;
@@ -243,67 +241,21 @@ fn render_if_condition(cond: &IfCondition, indent: &str, w: &mut impl Write) -> 
         IfCondition::TtPosition { turntable_id, position } => {
             writeln!(w, "{indent}IFTTPOSITION({}, {})", turntable_id, position)?
         }
-        IfCondition::All { conditions } => {
-            write!(w, "{indent}IFALL(")?;
-            for (i, sub) in conditions.iter().enumerate() {
+        IfCondition::All { vpins } => {
+            write!(w, "{indent}IF_ALL(")?;
+            for (i, vpin) in vpins.iter().enumerate() {
                 if i > 0 { write!(w, ", ")?; }
-                render_if_condition_inline(sub, w)?;
+                write!(w, "{}", vpin)?;
             }
             writeln!(w, ")")?;
         }
-        IfCondition::Any { conditions } => {
-            write!(w, "{indent}IFANY(")?;
-            for (i, sub) in conditions.iter().enumerate() {
+        IfCondition::Any { vpins } => {
+            write!(w, "{indent}IF_ANY(")?;
+            for (i, vpin) in vpins.iter().enumerate() {
                 if i > 0 { write!(w, ", ")?; }
-                render_if_condition_inline(sub, w)?;
+                write!(w, "{}", vpin)?;
             }
             writeln!(w, ")")?;
-        }
-    }
-    Ok(())
-}
-
-fn render_if_condition_inline(cond: &IfCondition, w: &mut impl Write) -> std::io::Result<()> {
-    match cond {
-        IfCondition::Active { vpin } => write!(w, "ACTIVE({})", vpin)?,
-        IfCondition::NotActive { vpin } => write!(w, "NOTACTIVE({})", vpin)?,
-        IfCondition::Closed { turnout_id } => write!(w, "CLOSED({})", turnout_id)?,
-        IfCondition::Thrown { turnout_id } => write!(w, "THROWN({})", turnout_id)?,
-        IfCondition::Red { signal_id } => write!(w, "RED({})", signal_id)?,
-        IfCondition::Amber { signal_id } => write!(w, "AMBER({})", signal_id)?,
-        IfCondition::Green { signal_id } => write!(w, "GREEN({})", signal_id)?,
-        IfCondition::Gte { vpin, value } => write!(w, "GTE({}, {})", vpin, value)?,
-        IfCondition::Lt { vpin, value } => write!(w, "LT({}, {})", vpin, value)?,
-        IfCondition::Random { percent } => write!(w, "RANDOM({})", percent)?,
-        IfCondition::Timeout => write!(w, "TIMEOUT")?,
-        IfCondition::Reserved { block_id } => write!(w, "RESERVED({})", block_id)?,
-        IfCondition::Loco { loco_id } => write!(w, "LOCO({})", loco_id)?,
-        IfCondition::Stash { stash_id } => write!(w, "STASH({})", stash_id)?,
-        IfCondition::StashedHere { stash_id } => write!(w, "STASHEDHERE({})", stash_id)?,
-        IfCondition::BitmapAll { vpin, mask } => write!(w, "BITMAPALL({}, {})", vpin, mask)?,
-        IfCondition::BitmapAny { vpin, mask } => write!(w, "BITMAPANY({}, {})", vpin, mask)?,
-        IfCondition::RouteActive { route_id } => write!(w, "ROUTEACTIVE({})", route_id)?,
-        IfCondition::RouteInactive { route_id } => write!(w, "ROUTEINACTIVE({})", route_id)?,
-        IfCondition::RouteHidden { route_id } => write!(w, "ROUTEHIDDEN({})", route_id)?,
-        IfCondition::RouteDisabled { route_id } => write!(w, "ROUTEDISABLED({})", route_id)?,
-        IfCondition::TtPosition { turntable_id, position } => {
-            write!(w, "TTPOSITION({}, {})", turntable_id, position)?
-        }
-        IfCondition::All { conditions } => {
-            write!(w, "ALL(")?;
-            for (i, sub) in conditions.iter().enumerate() {
-                if i > 0 { write!(w, ", ")?; }
-                render_if_condition_inline(sub, w)?;
-            }
-            write!(w, ")")?;
-        }
-        IfCondition::Any { conditions } => {
-            write!(w, "ANY(")?;
-            for (i, sub) in conditions.iter().enumerate() {
-                if i > 0 { write!(w, ", ")?; }
-                render_if_condition_inline(sub, w)?;
-            }
-            write!(w, ")")?;
         }
     }
     Ok(())
