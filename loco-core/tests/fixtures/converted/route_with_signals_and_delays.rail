@@ -1,0 +1,27 @@
+// Converted from dccex_examples_page.h, example 5 ("Route with Signals and Delays"):
+//   SIGNAL(22,23,24)
+//   SIGNAL(25,0,26)
+//   ROUTE(1,"Coal Yard exit")
+//      RED(22)
+//      THROW(1)
+//      CLOSE(7)
+//      DELAY(5000)
+//      GREEN(25)
+//   DONE
+// Direct 1:1 translation. The original's second SIGNAL has a 0 (unused)
+// amber pin — Rail's `signal` always allocates all 3 pins, so this uses a
+// real amber pin instead; behaviorally equivalent for this route (amber is
+// never referenced).
+
+let s_home = new signal {}
+let s_exit = new signal {}
+let t1 = new turnout {}
+let t7 = new turnout {}
+
+route coal_yard_exit = "Coal Yard exit" {
+    s_home.red();
+    t1.throw();
+    t7.close();
+    delay(5000);
+    s_exit.green();
+}

@@ -801,7 +801,7 @@ pub proc main() {\n\
     /// compilation anywhere — dead code from before the device-method
     /// rewrite). `delay`/`delay_mins`/`delay_random` are now real builtin
     /// free (non-device) functions lowering to real `DELAY`/`DELAYMINS`/
-    /// `RANDWAIT` EXRAIL commands.
+    /// `DELAYRANDOM` EXRAIL commands.
     #[test]
     fn compile_delay_emits_delay_macro() {
         assert_device_compiles(
@@ -823,12 +823,12 @@ pub proc main() {\n\
     }
 
     #[test]
-    fn compile_delay_random_emits_randwait_macro() {
+    fn compile_delay_random_emits_delayrandom_macro() {
         assert_device_compiles(
             &HardwareConfig::default(),
             "route r = \"r\" {\n    delay_random(1000, 2000);\n}\n",
             "delay-random",
-            "RANDWAIT(1000, 2000)",
+            "DELAYRANDOM(1000, 2000)",
         );
     }
 

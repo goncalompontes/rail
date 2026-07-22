@@ -1270,7 +1270,7 @@ patterns that don't need a real sensor (`let gate = new pin {}; gate.latch();`).
 
 **Free (non-device) functions**, callable anywhere without a receiver:
 `delay(ms)` → `DELAY(ms)`, `delay_mins(mins)` → `DELAYMINS(mins)`,
-`delay_random(min_ms, max_ms)` → `RANDWAIT(min_ms, max_ms)`.
+`delay_random(min_ms, max_ms)` → `DELAYRANDOM(min_ms, max_ms)`.
 
 `profile` (on `servo_turnout`/`servo_signal`) must be one of `"instant"`,
 `"fast"`, `"medium"`, `"slow"`, or `"bounce"` (case-insensitive), matching

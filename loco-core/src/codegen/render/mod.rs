@@ -4,12 +4,24 @@
 //! using `std::io::Write` — no intermediate `String` allocation.
 //!
 //! The output includes:
-//! - `#ifndef` / `#define` / `#include "EXRAIL2.h"` preamble
+//! - `#include "EXRAIL2.h"` preamble
 //! - Definition declarations (`PIN_TURNOUT`, `SIGNAL`, etc.)
 //! - `SEQUENCE`/`ROUTE`/`AUTOMATION` blocks with instructions
 //! - Event handler `ON*` macros
 //! - `IF` / `ELSE` / `ENDIF` nested blocks
-//! - `#endif` closing guard
+//!
+//! Deliberately **no** `#ifndef`/`#define` include guard, even though this
+//! is a `.h` file — unlike an ordinary C++ header, CommandStation-EX's own
+//! build re-`#include`s `myAutomation.h` multiple times with different
+//! macro definitions active each time (`EXRAILAsserts.h`'s compile-time
+//! sequence-duplication/pin-blacklist checks, `EXRAILMacros.h`'s real
+//! code-generation pass) — an include guard would make every pass after
+//! the first see an empty file, silently defeating those checks or (found
+//! via this repo's own IR-level fuzzer against real firmware) breaking
+//! the build outright the moment a sequence body uses a macro not given a
+//! harmless definition in that pass. Real DCC-EX example files
+//! (`myAutomation.example.h`) have no guard either — this matches that
+//! convention, not an oversight.
 
 mod definitions;
 mod escape;
@@ -35,8 +47,6 @@ impl ExrailProgram {
     /// This is the core rendering method. Use it to write to files,
     /// buffers, stdout, or any other `Write` implementation.
     pub fn write(&self, w: &mut impl Write) -> std::io::Result<()> {
-        writeln!(w, "#ifndef myAutomation_h")?;
-        writeln!(w, "#define myAutomation_h")?;
         writeln!(w, "#include \"EXRAIL2.h\"")?;
         writeln!(w)?;
 
@@ -60,19 +70,23 @@ impl ExrailProgram {
             }
         }
 
-        writeln!(w)?;
-        writeln!(w, "#endif")?;
         Ok(())
     }
 }
 
+/// Real EXRAIL macros (`SERVO_TURNOUT`, `FADE`) splice this directly into
+/// `PCA9685::ProfileType::<name>` (see `IO_Servo.h`'s real enum, PascalCase
+/// — `Instant`/`Fast`/`Medium`/`Slow`/`Bounce`) — not all-caps, which an
+/// earlier version of this function emitted, confirmed broken against real
+/// firmware by `examples/fuzz_exrail_ir.rs` (`'BOUNCE' is not a member of
+/// 'PCA9685::ProfileType'`).
 fn servo_profile_str(profile: ServoProfile) -> &'static str {
     match profile {
-        ServoProfile::Instant => "INSTANT",
-        ServoProfile::Fast => "FAST",
-        ServoProfile::Medium => "MEDIUM",
-        ServoProfile::Slow => "SLOW",
-        ServoProfile::Bounce => "BOUNCE",
+        ServoProfile::Instant => "Instant",
+        ServoProfile::Fast => "Fast",
+        ServoProfile::Medium => "Medium",
+        ServoProfile::Slow => "Slow",
+        ServoProfile::Bounce => "Bounce",
     }
 }
 
@@ -87,10 +101,42 @@ mod tests {
         let mut buf = Vec::new();
         program.write(&mut buf).unwrap();
         let output = String::from_utf8(buf).unwrap();
-        assert!(output.contains("#ifndef myAutomation_h"));
-        assert!(output.contains("#define myAutomation_h"));
         assert!(output.contains("#include \"EXRAIL2.h\""));
-        assert!(output.contains("#endif"));
+    }
+
+    /// Regression: an earlier version of this renderer wrapped output in
+    /// an `#ifndef myAutomation_h` / `#define myAutomation_h` / `#endif`
+    /// include guard, matching ordinary C++ header hygiene — but
+    /// CommandStation-EX's own build deliberately `#include`s
+    /// `myAutomation.h` multiple times with different macro definitions
+    /// active per pass (`EXRAILAsserts.h`'s compile-time sequence-
+    /// duplication check, `EXRAILMacros.h`'s real code generation). A
+    /// guard makes every pass after the first see an empty file — this
+    /// was caught for real by `examples/fuzz_exrail_ir.rs`: a generated
+    /// `SEQUENCE` containing `JOIN`/`BLINK`/`LATCH`/`UNJOIN` failed to
+    /// compile against real CommandStation-EX with
+    /// `'compileTimeSequenceList' was not declared in this scope`,
+    /// because the guard let the *first* `#include` (the assert pass)
+    /// consume the file, forcing raw undefined-macro tokens into a
+    /// `constexpr` array initializer. Real DCC-EX example files
+    /// (`myAutomation.example.h`) have no guard either.
+    #[test]
+    fn render_never_emits_an_include_guard() {
+        let program = ExrailProgram {
+            items: vec![ExrailItem::Sequence(ExrailSequence::Sequence {
+                id: SequenceId::new_checked(1),
+                block: ExrailBlock { stmts: vec![] },
+            })],
+        };
+        let mut buf = Vec::new();
+        program.write(&mut buf).unwrap();
+        let output = String::from_utf8(buf).unwrap();
+        assert!(
+            !output.contains("#ifndef") && !output.contains("#define myAutomation_h"),
+            "renderer must never emit an include guard — myAutomation.h is \
+             deliberately #include'd multiple times by CommandStation-EX's \
+             own build, got:\n{output}"
+        );
     }
 
     #[test]
@@ -294,7 +340,7 @@ mod tests {
         let output = String::from_utf8(buf).unwrap();
         assert!(output.contains("TURNOUT(1, 1, 0)"));
         assert!(output.contains("PIN_TURNOUT(2, 5)"));
-        assert!(output.contains("SERVO_TURNOUT(3, 6, 200, 100, MEDIUM)"));
+        assert!(output.contains("SERVO_TURNOUT(3, 6, 200, 100, Medium)"));
         assert!(output.contains("ROSTER(1, \"MyLoco\", \"\")"));
     }
 

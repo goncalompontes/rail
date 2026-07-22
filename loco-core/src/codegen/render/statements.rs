@@ -195,8 +195,16 @@ fn render_stmt(stmt: &ExrailStmt, depth: usize, w: &mut impl Write) -> std::io::
             TimingCommand::Delay { ms } => writeln!(w, "{indent}DELAY({})", ms)?,
             TimingCommand::DelayMins { mins } => writeln!(w, "{indent}DELAYMINS({})", mins)?,
             TimingCommand::DelayMs { ms } => writeln!(w, "{indent}DELAYMS({})", ms)?,
+            // Not `RANDWAIT` — that's only the internal opcode name
+            // (`OPCODE_RANDWAIT`) `DELAYRANDOM`'s macro expansion uses
+            // internally; the real user-facing macro is `DELAYRANDOM`
+            // (confirmed against `EXRAILMacros.h`'s real definition, and
+            // matches every real-world example fetched this session).
+            // Found via `examples/fuzz_exrail_ir.rs`: a generated
+            // `RANDWAIT(...)` call failed with `'RANDWAIT' was not
+            // declared in this scope` against real firmware.
             TimingCommand::RandWait { min_ms, max_ms } => {
-                writeln!(w, "{indent}RANDWAIT({}, {})", min_ms, max_ms)?
+                writeln!(w, "{indent}DELAYRANDOM({}, {})", min_ms, max_ms)?
             }
         },
         ExrailStmt::Wait(cmd) => match cmd {

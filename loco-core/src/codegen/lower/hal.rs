@@ -74,7 +74,7 @@ mod tests {
         }
         match &items[1] {
             ExrailItem::Hal(hal) => {
-                assert_eq!(hal.driver_macro, "Servo_PCA9685");
+                assert_eq!(hal.driver_macro, "PCA9685");
                 assert_eq!(hal.first_vpin, 116);
                 assert_eq!(hal.i2c_address, 0x40);
             }

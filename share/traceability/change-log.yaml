@@ -8,6 +8,143 @@
 # Format version: 1
 
 changes:
+  - id: "change-2026-0722-014"
+    date: "2026-07-22"
+    summary: "Add an IR-level fuzzer (examples/fuzz_exrail_ir.rs) that renders random programs and compiles them against real CommandStation-EX firmware; it immediately found and fixed 5 real renderer bugs that had passed every existing unit test"
+    author: "agent"
+
+    affected_files:
+      - path: "loco-core/examples/fuzz_exrail_ir.rs"
+        relationship: "direct"
+      - path: "loco-core/src/codegen/render/mod.rs"
+        relationship: "direct"
+      - path: "loco-core/src/codegen/render/definitions.rs"
+        relationship: "direct"
+      - path: "loco-core/src/codegen/render/statements.rs"
+        relationship: "direct"
+      - path: "loco-core/src/codegen/hw/config.rs"
+        relationship: "direct"
+      - path: "share/docs/COMPILE_VERIFICATION.md"
+        relationship: "direct"
+      - path: "share/docs/GAP_REGISTER.md"
+        relationship: "direct"
+
+    concepts_affected:
+      - "EXRAIL renderer correctness (verified against real firmware, not just unit tests)"
+      - "HAL driver naming"
+      - "servo profile string casing"
+      - "sensor declaration macro"
+      - "random-delay macro naming"
+
+    implementation_areas:
+      - "loco-core/examples (new IR-level fuzzer)"
+      - "codegen/render (5 bug fixes)"
+      - "codegen/hw/config (HalDriver::Pca9685Servo macro name fix)"
+
+    tests:
+      - path: "loco-core/src/codegen/render/mod.rs"
+        kind: "inline"
+        count: 1
+
+    behavior_changes:
+      - "new examples/fuzz_exrail_ir.rs: builds random-but-structurally-valid ExrailProgram values directly from codegen::ir types (bypassing Rail source and the HW allocator), renders each, and shells out to share/scripts/verify-exrail-compiles.sh to compile against real CommandStation-EX. A dependency-free splitmix64 PRNG avoids adding `rand` as a dependency for what's a one-off exploratory tool. Covers a representative core of the IR (not literally every *Command variant — Consist/Sound/Lcc/Stash/RemoteLoco/ExplicitLoco and the full EventTrigger/IfCondition catalogs are out of scope for this pass)."
+      - "renderer no longer emits an #ifndef/#define/#endif include guard around myAutomation.h — real CommandStation-EX deliberately #includes it multiple times with different macro definitions per compile-time-check pass, which the guard broke (the first real bug the fuzzer surfaced, and the one requiring the most investigation to root-cause)"
+      - "ExrailDefinition::Sensor now renders JMRI_SENSOR(vpin) instead of the fabricated SENSOR(id, vpin) — real EXRAIL has no sensor declaration macro at all"
+      - "servo_profile_str now renders PascalCase (Instant/Fast/Medium/Slow/Bounce) matching PCA9685::ProfileType's real enum, not the previous all-caps"
+      - "HalDriver::Pca9685Servo::macro_name() now returns PCA9685, not the fabricated Servo_PCA9685 — this corrects a false verification claim in share/docs/COMPILE_VERIFICATION.md from earlier this session (that HAL(Servo_PCA9685, ...) had been confirmed compiling against real firmware; a fresh, reproducible compile attempt against current master shows it never has)"
+      - "TimingCommand::RandWait (delay_random) now renders DELAYRANDOM(min_ms, max_ms), not RANDWAIT — RANDWAIT is only the internal opcode name DELAYRANDOM's own macro expansion uses, never a user-facing macro"
+      - "GAP_REGISTER.md documents a 6th real, confirmed (not just suspected) bug found this way, not fixed: sensor.latch()/pin.latch()/unlatch() pass the receiver's ordinary auto-allocated VPIN through to LATCH/UNLATCH, but those macros static_assert their id into a separate 0-255 range distinct from general VPIN space — a 10-run fuzz sample got 4/10 real compiles passing, with every other failure being exactly this same assertion"
+
+    potentially_affected_sections:
+      - id: "report.ch04.verification"
+        reason: "new fuzz-testing methodology and the bugs it found are worth documenting as part of the verification story"
+        confidence: "definite"
+
+    report_review_status:
+      - section_id: "report.ch04.verification"
+        reviewed: false
+        reviewed_date: null
+        reviewer: null
+
+    notes: |
+      Part 3b of the 3-part plan from change-2026-0722-012, completing it.
+      This is the clearest validation yet of why real-firmware compile
+      verification matters distinctly from unit tests: all 5 fixed bugs
+      (wrong include-guard behavior, a fabricated sensor macro, wrong
+      servo-profile casing, a fabricated HAL driver name, and a wrong
+      random-delay macro name) had 100% unit test coverage passing — every
+      one only checked "does the output contain a plausible-looking
+      string," never "does this string mean anything to a real compiler."
+      The include-guard bug in particular required real archaeology
+      through CommandStation-EX's own EXRAILAsserts.h/EXRAILMacros.h
+      multi-pass macro system to root-cause correctly rather than
+      papering over the symptom. The Pca9685Servo naming bug is notable
+      for directly contradicting an earlier session's own claimed
+      verification (share/docs/COMPILE_VERIFICATION.md) — that claim did
+      not hold up against a fresh, reproducible compile attempt.
+
+    git_commit: null
+    git_branch: "report-restructuring"
+
+  - id: "change-2026-0722-013"
+    date: "2026-07-22"
+    summary: "Add a real-world EXRAIL example corpus (18 fetched files, 9 hand-converted + compiled Rail equivalents) as a new tests/exrail_examples.rs suite, documenting concrete gaps found along the way"
+    author: "agent"
+
+    affected_files:
+      - path: "loco-core/tests/exrail_examples.rs"
+        relationship: "direct"
+      - path: "loco-core/tests/fixtures/real_exrail"
+        relationship: "direct"
+      - path: "loco-core/tests/fixtures/converted"
+        relationship: "direct"
+      - path: "share/docs/GAP_REGISTER.md"
+        relationship: "direct"
+
+    concepts_affected:
+      - "real-world EXRAIL compatibility"
+      - "test suite structure (top-level tests/*.rs for auto-discovery)"
+
+    implementation_areas:
+      - "loco-core/tests (new top-level integration test)"
+
+    tests:
+      - path: "loco-core/tests/exrail_examples.rs"
+        kind: "integration"
+        count: 2
+
+    behavior_changes:
+      - "new loco-core/tests/exrail_examples.rs — deliberately placed directly under tests/ (not nested in a subdirectory) so Cargo's test auto-discovery actually picks it up, unlike the old deleted tests/e2e/ suite. Compiles every .rail file under tests/fixtures/converted/ through the real Session::compile API and asserts success; a second test guards that the raw reference corpus (tests/fixtures/real_exrail/*.h) doesn't silently disappear unnoticed."
+      - "18 real EXRAIL files fetched (DCC-EX's own myAutomation.example.h, DCC-EX's documented examples page with 18 distinct snippets, and 10 real user layouts from public GitHub repos via gh api code search) into tests/fixtures/real_exrail/ as reference/provenance — not compiled directly, Rail doesn't parse EXRAIL"
+      - "9 of those hand-converted to equivalent .rail source exercising real device/command usage (turnouts, signals, sensors, servo/DCC turnouts, event handlers, delay family, the new pin type) — all compile successfully"
+      - "GAP_REGISTER.md updated with concrete findings from real-world usage that static analysis alone didn't surface: ambient/implicit loco control confirmed completely unreachable (not just blocked-by-design as previously documented), plus newly-found gaps (PRINT/SERIAL, SET_TRACK, ROUTE_CAPTION/ACTIVE/INACTIVE/HIDDEN, JOIN/UNJOIN/READ_LOCO, STEALTH C++ escape hatches, and 4 more HAL device types real layouts use beyond the 3 currently supported)"
+
+    potentially_affected_sections:
+      - id: "report.ch03.testing"
+        reason: "new real-world compatibility test suite worth mentioning alongside the inline pipeline tests"
+        confidence: "likely"
+
+    report_review_status:
+      - section_id: "report.ch03.testing"
+        reviewed: false
+        reviewed_date: null
+        reviewer: null
+
+    notes: |
+      Part 3a of the 3-part plan from change-2026-0722-012. Full 1:1
+      conversion of all 18 fetched files wasn't attempted — several rely
+      almost entirely on constructs with no Rail equivalent (ambient loco,
+      STEALTH C++ callbacks, custom HAL drivers, WiThrottle route-caption
+      commands), making a faithful full port impossible without first
+      closing those gaps. Converted a representative subset covering the
+      breadth of currently-expressible constructs instead, and recorded
+      what couldn't be converted and why, per the plan's own "record as
+      not-yet-expressible rather than expanding scope" guidance. Part 3b
+      (IR-level fuzz + real-firmware compile) is separate, not yet done.
+
+    git_commit: null
+    git_branch: "report-restructuring"
+
   - id: "change-2026-0722-012"
     date: "2026-07-22"
     summary: "Add delay/delay_mins/delay_random free intrinsics, new sensor/signal wait/pin methods, and a new generic pin device type — closing the highest-value missing-EXRAIL-command gaps per user-scoped plan"

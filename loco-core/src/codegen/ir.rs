@@ -46,7 +46,7 @@ pub enum ExrailItem {
 
 /// A HAL board declaration — one `HAL(driver, firstVpin, numPins, i2cAddress)`
 /// line, matching the real per-driver arg shape common I2C expander drivers
-/// (`MCP23017`/`PCF8574`/`Servo_PCA9685`) use.
+/// (`MCP23017`/`PCF8574`/`PCA9685`) use.
 #[derive(Debug, Clone)]
 pub struct HalDeclaration {
     /// The literal HAL macro identifier, e.g. `"MCP23017"`.

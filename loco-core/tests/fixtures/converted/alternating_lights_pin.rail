@@ -1,0 +1,24 @@
+// Converted from dccex_examples_page.h, example 8 ("Alternating Lights
+// Sequence"):
+//   SEQUENCE(66)
+//     SET(164) RESET(165) DELAY(500)
+//     SET(165) RESET(164) DELAY(500)
+//   FOLLOW(66)
+// Direct translation of the SET/RESET/DELAY portion using the new generic
+// `pin` device type. `FOLLOW(66)` (loop the sequence back to its own
+// start) has no Rail equivalent yet — deliberately deferred per
+// GAP_REGISTER.md (ControlFlowCommand::Follow needs "current sequence"
+// context design work) — so this converts to a route that runs the
+// alternation once instead of looping forever.
+
+let light_a = new pin {}
+let light_b = new pin {}
+
+route alternating_lights = "Alternating lights" {
+    light_a.set();
+    light_b.reset();
+    delay(500);
+    light_b.set();
+    light_a.reset();
+    delay(500);
+}

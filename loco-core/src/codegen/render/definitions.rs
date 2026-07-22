@@ -51,8 +51,21 @@ pub fn render_definition(def: &ExrailDefinition, w: &mut impl Write) -> std::io:
         } => {
             writeln!(w, "SERVO_SIGNAL({}, {}, {}, {})", vpin, red, amber, green)?;
         }
-        ExrailDefinition::Sensor { id, vpin, .. } => {
-            writeln!(w, "SENSOR({}, {})", id, vpin)?;
+        ExrailDefinition::Sensor { vpin, .. } => {
+            // Not `SENSOR(id, vpin)` — that macro doesn't exist in real
+            // EXRAIL (confirmed against CommandStation-EX's own
+            // EXRAILMacros.h via this repo's IR-level fuzzer against real
+            // firmware: it broke every build that included one, with
+            // "expected constructor, destructor, or type conversion
+            // before '(' token"). Sensors have no separate declaration
+            // step at all in real EXRAIL — AT(vpin)/AFTER(vpin)/IF(vpin)
+            // reference the raw VPIN directly — so `JMRI_SENSOR(vpin)` is
+            // the closest real equivalent: it exposes the vpin as a
+            // JMRI-visible sensor, the only sensor-related declaration
+            // macro that actually exists. `id` (this compiler's own
+            // internal SensorId bookkeeping) has no real-EXRAIL
+            // counterpart to render here.
+            writeln!(w, "JMRI_SENSOR({})", vpin)?;
         }
         ExrailDefinition::Roster {
             id,

@@ -1,0 +1,26 @@
+// Converted from dccex_examples_page.h, examples 6+7 ("Turnout Change
+// Automation - Throw/Close"):
+//   ONTHROW(8)  THROW(9) RED(22) DELAY(2000) GREEN(25) DONE
+//   ONCLOSE(8)  CLOSE(9) RED(25) DELAY(2000) GREEN(22) DONE
+// Direct translation using Rail's `on <condition> { ... }` event handlers
+// with the real device-condition trigger methods (`is_thrown`/`is_closed`),
+// matching this codebase's own 6-supported-trigger event handler feature.
+
+let t8 = new turnout {}
+let t9 = new turnout {}
+let s1 = new signal {}
+let s2 = new signal {}
+
+on t8.is_thrown() {
+    t9.throw();
+    s1.red();
+    delay(2000);
+    s2.green();
+}
+
+on t8.is_closed() {
+    t9.close();
+    s2.red();
+    delay(2000);
+    s1.green();
+}

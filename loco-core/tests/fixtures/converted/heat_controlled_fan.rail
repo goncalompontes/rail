@@ -1,0 +1,24 @@
+// Converted from kmltechio_lumber_district.h's fan controller sequence:
+//   SEQUENCE(SEQ_FAN_CTL)
+//     AUTOSTART
+//     ATGTE(SENS_HEAT, HEAT_ON_VAL)   SET(PIN_FAN)
+//     ATLT(SENS_HEAT, HEAT_OFF_VAL)   RESET(PIN_FAN)
+//     FOLLOW(SEQ_FAN_CTL)
+//   DONE
+// Direct translation of the ATGTE/ATLT/SET/RESET portion using `sensor`'s
+// new wait_gte/wait_lt methods and the new generic `pin` type's set/reset.
+// `AUTOSTART` (this sequence being the boot-time entry point) and
+// `FOLLOW(SEQ_FAN_CTL)` (looping back to the start) have no Rail
+// equivalent yet — deliberately deferred, see GAP_REGISTER.md — so this
+// converts to a plain route instead, run once rather than as the startup
+// sequence in an infinite loop.
+
+let heat_sensor = new sensor {}
+let fan = new pin {}
+
+route fan_control = "Fan control" {
+    heat_sensor.wait_gte(150);
+    fan.set();
+    heat_sensor.wait_lt(140);
+    fan.reset();
+}

@@ -45,11 +45,32 @@ i2cAddress)` argument shape is correct for each:
 
 - `HAL(MCP23017, 100, 16, 0x20)`
 - `HAL(PCF8574, 100, 8, 0x38)`
-- `HAL(Servo_PCA9685, 108, 16, 0x40)`
+- `HAL(PCA9685, 108, 16, 0x40)`
 
 alongside ordinary EXRAIL output (`PIN_TURNOUT`, `SEQUENCE`/`THROW`/`DONE`),
 all compiling cleanly against upstream `CommandStation-EX` (`master`) for the
 `mega2560` target.
+
+**Correction (2026-07-22, found via `examples/fuzz_exrail_ir.rs`):** an
+earlier revision of this document (and the compiler's own `HalDriver`
+mapping) claimed `HAL(Servo_PCA9685, ...)` as the verified PCA9685 servo
+driver form. That identifier does not exist anywhere in
+`DCC-EX/CommandStation-EX` — the real class is `PCA9685`
+(`PCA9685::create(...)`, see `IO_Servo.h`) — and a real compile attempt
+against current `master` fails with `'Servo_PCA9685' has not been
+declared`. Whatever the earlier claim was based on, it didn't hold up
+against a fresh, reproducible real-firmware compile; `HalDriver::macro_name()`
+and this table are now corrected to `PCA9685`. Two more real bugs were
+found and fixed the same way in the same session: the renderer's servo
+profile strings were uppercase (`MEDIUM`) instead of the real
+`PCA9685::ProfileType`'s PascalCase (`Medium`), and `ExrailDefinition::Sensor`
+rendered a completely fabricated `SENSOR(id, vpin)` macro — real EXRAIL has
+no sensor declaration macro at all (sensors are referenced directly by
+VPIN in `AT`/`AFTER`/`IF`); the closest real equivalent, `JMRI_SENSOR(vpin)`,
+is used now. This is exactly the failure mode this script (and the fuzzer
+built on top of it) exists to catch — all three had passed every existing
+unit test, since those only checked for a plausible-looking rendered
+string, never a real compile.
 
 ## Deferred: direct ecosystem integration
 

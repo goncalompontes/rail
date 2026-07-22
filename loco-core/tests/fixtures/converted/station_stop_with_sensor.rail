@@ -1,0 +1,33 @@
+// Converted from dccex_examples_page.h, example 10 ("Station with Signal
+// Control"):
+//   SIGNAL(22,23,24)
+//   AUTOMATION(4,"Round in circles")
+//      FWD(50)
+//      AT(40)
+//         STOP
+//         DELAYRANDOM(5000,20000)
+//         GREEN(22)
+//         DELAY(2500)
+//         FWD(30)
+//         AFTER(40)
+//         RED(22)
+//         FOLLOW(4)
+// The ambient-loco commands (`FWD`/`STOP` with no device binding) have no
+// Rail equivalent yet — deliberately deferred, ambient/implicit-loco
+// context is blocked on a language design decision (see GAP_REGISTER.md,
+// "loco.stop/set_speed on explicit locos") — and `FOLLOW(4)` likewise
+// (ControlFlowCommand::Follow, deferred). This converts the expressible
+// remainder: the station sensor wait, randomized dwell, and signal control,
+// using `sensor.at()`/`sensor.after()` and `delay_random`.
+
+let station_sensor = new sensor {}
+let station_signal = new signal {}
+
+route station_stop = "Round in circles" {
+    station_sensor.at();
+    delay_random(5000, 20000);
+    station_signal.green();
+    delay(2500);
+    station_sensor.after(50);
+    station_signal.red();
+}

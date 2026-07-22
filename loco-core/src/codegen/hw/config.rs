@@ -20,7 +20,7 @@ pub enum PinKind {
 // ── HAL driver ───────────────────────────────────────────
 
 /// Identifies which real DCC-EX HAL driver a board type maps to — the literal
-/// macro CommandStation-EX expects (`MCP23017`, `PCF8574`, `Servo_PCA9685`),
+/// macro CommandStation-EX expects (`MCP23017`, `PCF8574`, `PCA9685`),
 /// distinct from `BoardType.name` (a free-text label the user picks).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "PascalCase")]
@@ -33,12 +33,20 @@ pub enum HalDriver {
 impl HalDriver {
     /// The literal HAL macro identifier CommandStation-EX expects, e.g.
     /// `HAL(MCP23017, ...)`.
+    ///
+    /// `Pca9685Servo` maps to the literal identifier `PCA9685` — real
+    /// CommandStation-EX's servo-driver class is `class PCA9685pwm` /
+    /// documented usage `PCA9685::create(...)` (see `IO_Servo.h`); an
+    /// earlier version of this mapping used the fabricated
+    /// `Servo_PCA9685`, which doesn't exist anywhere in the firmware and
+    /// fails with `'Servo_PCA9685' has not been declared` — caught by
+    /// `examples/fuzz_exrail_ir.rs` against real firmware.
     #[must_use]
     pub fn macro_name(self) -> &'static str {
         match self {
             HalDriver::Mcp23017 => "MCP23017",
             HalDriver::Pcf8574 => "PCF8574",
-            HalDriver::Pca9685Servo => "Servo_PCA9685",
+            HalDriver::Pca9685Servo => "PCA9685",
         }
     }
 }

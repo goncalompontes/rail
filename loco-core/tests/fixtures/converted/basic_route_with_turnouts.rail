@@ -1,0 +1,14 @@
+// Converted from dccex_examples_page.h, example 4 ("Basic Route with Turnouts"):
+//   ROUTE(1,"Coal Yard exit")
+//     THROW(1)
+//     CLOSE(7)
+//   DONE
+// Direct 1:1 translation — turnout throw/close in a route, no gaps.
+
+let t1 = new turnout {}
+let t7 = new turnout {}
+
+route coal_yard_exit = "Coal Yard exit" {
+    t1.throw();
+    t7.close();
+}

@@ -1,0 +1,13 @@
+// Inspired by real layouts using signal aspects for warning indicators
+// (e.g. bmrg_holgat's custom analog-driven signal effects, which use raw
+// STEALTH C++ callbacks not expressible in Rail at all — this instead
+// exercises the equivalent *expressible* subset: a real signal with a
+// blinking red aspect, added this session as `signal.blink_red()`).
+
+let warning_signal = new signal {}
+
+route flash_warning = "Flash warning signal" {
+    warning_signal.blink_red(500, 500);
+    delay(5000);
+    warning_signal.red();
+}

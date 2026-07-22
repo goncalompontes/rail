@@ -1,0 +1,13 @@
+// Inspired by real layouts that address turnouts by DCC accessory address
+// rather than a raw Arduino pin (e.g. petegsx_nucleo_test.h's PIN_TURNOUT
+// macro pattern, generalized to the DCC-address form real EXRAIL also
+// supports via plain `TURNOUT(id, addr, subaddr)`). Exercises `dcc_turnout`
+// end to end, added this session alongside servo_turnout/virtual_turnout.
+
+let points_25 = new dcc_turnout { addr: 25, subaddr: 0 }
+
+route set_points_25 = "Set points 25" {
+    points_25.throw();
+    delay(500);
+    points_25.close();
+}

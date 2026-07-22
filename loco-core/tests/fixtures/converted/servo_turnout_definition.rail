@@ -1,0 +1,15 @@
+// Converted from dccex_examples_page.h, example 3 ("Servo Turnout
+// Definition"):
+//   SERVO_TURNOUT(200, 101, 450, 110, Slow, "Example slow turnout/point definition")
+// Direct translation using Rail's `servo_turnout` device type — the
+// description string ("Example slow turnout/point definition") has no
+// Rail-level field to carry it (device definitions have no description
+// field in the current DEVICE_TYPES model), so it's dropped; the vpin
+// (200) is auto-allocated rather than user-specified, matching how every
+// other Pin-typed field works in Rail.
+
+let point = new servo_turnout { active: 450, inactive: 110, profile: "slow" }
+
+route example_point = "Example slow turnout/point" {
+    point.throw();
+}
