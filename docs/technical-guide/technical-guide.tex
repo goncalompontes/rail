@@ -1,0 +1,326 @@
+\documentclass[a4paper,openright,twoside,11pt]{report}
+
+\usepackage[utf8]{inputenc}
+\usepackage[portuguese,english]{babel}
+\addto{\captionsportuguese}{\renewcommand{\contentsname}{Contents}}
+\addto{\captionsportuguese}{\renewcommand{\listfigurename}{List of Figures}}
+\addto{\captionsportuguese}{\renewcommand{\listtablename}{List of Tables}}
+
+\usepackage{graphicx}
+\usepackage{url}
+\usepackage[table]{xcolor}
+
+\usepackage{listings}
+\lstdefinelanguage{Rust}{
+  keywords={fn,let,mut,ref,struct,enum,impl,trait,mod,use,pub,crate,self,super,where,for,while,loop,if,else,match,return,break,continue,as,in,type,const,static,unsafe,extern,async,await,move},
+  keywordstyle=\bfseries\color{blue},
+  ndkeywords={true,false,Some,None,Ok,Err,Box,Vec,String,Option,Result,u8,u16,u32,u64,i8,i16,i32,i64,usize,isize,bool,char,str},
+  ndkeywordstyle=\color{purple},
+  sensitive=true,
+  comment=[l]{//},
+  morecomment=[s]{/*}{*/},
+  commentstyle=\color{gray}\itshape,
+  stringstyle=\color{red},
+  morestring=[b]",
+  morestring=[b]',
+}
+\lstdefinelanguage{Rail}{
+  keywords={startup,loop,on,off,delay,pin,route,proc,call,if,else,while,let,input,output,turnout,signal,sensor},
+  keywordstyle=\bfseries\color{blue},
+  sensitive=true,
+  comment=[l]{//},
+  commentstyle=\color{gray}\itshape,
+  stringstyle=\color{red},
+  morestring=[b]",
+}
+\lstset{
+  basicstyle=\ttfamily\small,
+  breaklines=true,
+  frame=single,
+  numbers=left,
+  numberstyle=\tiny\color{gray},
+  captionpos=b,
+  xleftmargin=2em,
+}
+
+\usepackage[colorlinks=true,linkcolor=blue,citecolor=blue,urlcolor=blue]{hyperref}
+
+\setlength{\textheight}{24.00cm}
+\setlength{\textwidth}{15.50cm}
+\setlength{\topmargin}{0.35cm}
+\setlength{\headheight}{0cm}
+\setlength{\headsep}{0cm}
+\setlength{\oddsidemargin}{0.25cm}
+\setlength{\evensidemargin}{0.25cm}
+
+\title{
+   \vspace{-50mm}
+   \begin{minipage}[l]{\textwidth}
+      \hspace{-20mm}\resizebox{75mm}{!}{\includegraphics{./figures/logoISELnew2.png}}\\
+   \end{minipage}\\[20mm]
+   {\bf Loco: Technical Guide \\ Project Organization, Installation and Usage}
+}
+
+\author{
+\begin{tabular}{ll}
+              & Gon\c{c}alo Pontes \\
+\end{tabular}}
+
+\date{Julho de 2026}
+
+\begin{document}
+\pagenumbering{roman}
+\thispagestyle{empty}
+\maketitle
+
+\baselineskip 18pt
+
+\newpage
+\thispagestyle{empty}
+
+\cleardoublepage
+\tableofcontents
+\cleardoublepage
+
+\setcounter{page}{1}
+\pagenumbering{arabic}
+
+\chapter{Overview}
+
+Loco (crate names \texttt{loco-core} / \texttt{loco-cli}) is a domain-specific
+language compiler for model railroad automation. It compiles a high-level
+Rail source language (\texttt{.rail} files) into DCC-EX CommandStation EXRAIL
+C++ headers (\texttt{myAutomation.h}), letting a user describe layout
+behaviour --- turnouts, signals, sensors, and automation logic --- in a
+concise syntax instead of hand-writing EXRAIL macros.
+
+The project is implemented in Rust and organized as a two-crate Cargo
+workspace:
+
+\begin{itemize}
+  \item \texttt{loco-core} --- the compiler library: lexer, parser, semantic
+    analysis, optimizer, and EXRAIL code generation.
+  \item \texttt{loco-cli} --- the command-line front end (\texttt{init},
+    \texttt{check}, \texttt{build}, \texttt{config}, \texttt{install}).
+\end{itemize}
+
+This document is a minimal technical reference: where the code lives, how it
+is organized, and how to build, install and use it. For language syntax and
+in-depth design rationale see the documents listed in
+Section~\ref{sec:further-docs}.
+
+\chapter{Repository Layout}
+\label{ch:layout}
+
+The repository root is a Cargo workspace (see \texttt{Cargo.toml}) with two
+members, \texttt{loco-core} and \texttt{loco-cli}, plus a \texttt{share/}
+directory holding documentation:
+
+\begin{footnotesize}
+\begin{verbatim}
+rail/
+|-- Cargo.toml            Workspace root
+|-- rust-toolchain.toml   Pins the Rust nightly toolchain
+|-- loco-core/            Compiler library
+|   `-- src/
+|       |-- compile.rs    Session::compile() -- pipeline entry point
+|       |-- parser/       Lexer, combinator parser, AST, pretty printer
+|       |-- semantic/     Name resolution, type checker, HIR builder
+|       |-- optimizer/    HW allocation, const fold, specialize, inline, DCE
+|       |-- codegen/      EXRAIL lowering, rendering, HW configuration
+|       |-- core/         Id, IdVec, IdMap -- typed unique identifiers
+|       |-- shared/       Diagnostics, string interner
+|       |-- stdlib/       Embedded prelude and built-in device types
+|       `-- error.rs      CompileError, LowerError
+|-- loco-cli/              CLI binary
+|   `-- src/
+|       |-- main.rs
+|       `-- commands/     init, check, build, config, install
+`-- share/                 Documentation
+    `-- docs/
+        |-- RAIL_SYNTAX.md    Language reference
+        |-- GAP_REGISTER.md   Tracked EXRAIL coverage gaps
+        |-- USER_GUIDE.md     CLI usage guide
+        `-- api/              API reference
+\end{verbatim}
+\end{footnotesize}
+
+Each pipeline stage in \texttt{loco-core} lives in its own module and
+produces the input consumed by the next stage; there is no incremental or
+query-based recompilation. Diagnostics are per-stage and typed
+(\texttt{Diagnostic} for parsing/resolution, \texttt{CompileError} for type
+checking, \texttt{LowerError} for EXRAIL lowering), aggregated into
+\texttt{PipelineError}. A stage's errors short-circuit the pipeline, so later
+stages can assume earlier stages already succeeded.
+
+\chapter{Compiler Architecture}
+
+Compilation is driven by \texttt{Session::compile()} in
+\texttt{loco-core/src/compile.rs} and runs as a straight-line pipeline:
+
+\begin{verbatim}
+Source (.rail files)
+  -> Lexer (logos)
+  -> Parser (chumsky combinators) -> arena-allocated AST
+  -> Env::build (name resolution, two-phase, prelude injection)
+  -> TypeChecker::check -> TcSnapshot
+  -> HirBuilder::build -> HirProgram
+  -> HW allocation -> assigns VPINs to device definitions
+  -> Optimizer (const-fold, specialize, inline, DCE)
+  -> lower_to_exrail -> ExrailProgram
+  -> render -> myAutomation.h (C++ header)
+\end{verbatim}
+
+Two implementation details are worth knowing when reading the code:
+
+\begin{itemize}
+  \item \textbf{Arena allocation}: the AST is bump-allocated
+    (\texttt{bumpalo::Bump}) and lives for the \texttt{'prog} lifetime
+    threaded through \texttt{Session::compile}; most AST/IR types borrow
+    from this arena rather than owning their data.
+  \item \textbf{Typed IDs}: name resolution produces typed unique IDs, not
+    raw indices (\texttt{core/id.rs}, \texttt{core/id\_vec.rs},
+    \texttt{core/id\_map.rs}). Distinct ID kinds are distinct Rust types, so
+    cross-kind mixups are caught at compile time.
+\end{itemize}
+
+Hardware allocation runs between HIR construction and optimization, not
+during code generation: \texttt{HardwareConfig} (board types and instances,
+declared in a project's \texttt{hardware.toml} and parsed by
+\path{codegen/hw/config.rs}) drives VPIN (virtual pin) assignment in
+\path{optimizer/passes/allocate.rs}. Physical pins are hidden from
+user-facing Rail syntax --- users declare devices, and allocation assigns
+pins to them.
+
+\chapter{Installation}
+
+Loco requires Rust \textbf{nightly} (the exact channel is pinned in
+\texttt{rust-toolchain.toml} and picked up automatically by \texttt{rustup}
+in the project directory).
+
+\begin{lstlisting}[language=bash,caption={Build from source}]
+git clone https://github.com/pontes/rail
+cd rail
+cargo build --release
+./target/release/loco-cli --help
+\end{lstlisting}
+
+The resulting binary is \texttt{loco-cli}; it can also be run directly
+through Cargo during development with \texttt{cargo run --bin loco-cli --
+<args>}.
+
+\section{Verifying the build}
+
+\begin{lstlisting}[language=bash,caption={Build and test the whole workspace}]
+cargo build --workspace
+cargo test --workspace
+cargo clippy --workspace -- -D warnings
+cargo fmt --check
+\end{lstlisting}
+
+CI (\texttt{.github/workflows/ci.yml}) runs this same build/test/clippy/fmt
+sequence across Ubuntu, Windows and macOS, on both the stable and nightly
+toolchains.
+
+\chapter{Usage}
+
+\section{Creating a project}
+
+\begin{lstlisting}[language=bash,caption={Initialize a new Rail project}]
+loco-cli init my-layout
+cd my-layout
+\end{lstlisting}
+
+\texttt{init} interactively prompts for project name, description and
+author, and creates:
+
+\begin{center}
+\begin{tabular}{lp{9cm}}
+\hline
+\textbf{File} & \textbf{Contents} \\
+\hline
+\texttt{src/main.rail} & Entry point with a starter \texttt{startup} block \\
+\texttt{hardware.toml} & Hardware configuration (board types \& instances) \\
+\texttt{rail.toml} & Project metadata (name, version, description, authors) \\
+\texttt{.gitignore} & Standard ignores (\texttt{target/}, swap files, \ldots) \\
+\hline
+\end{tabular}
+\end{center}
+
+\section{Checking and building}
+
+\begin{lstlisting}[language=bash,caption={Validate and compile a project}]
+loco-cli check                              # type-check only
+loco-cli build                              # compile to build/
+loco-cli build --output-dir out             # custom output dir
+loco-cli build --manifest-path my-layout    # build another project
+\end{lstlisting}
+
+\texttt{build} runs the full pipeline described in the previous chapter and
+writes two files:
+
+\begin{center}
+\begin{tabular}{lp{9cm}}
+\hline
+\textbf{File} & \textbf{Description} \\
+\hline
+\texttt{build/myAutomation.h} & Compiled EXRAIL header --- upload to the DCC-EX CommandStation \\
+\texttt{build/wiring\_report.txt} & VPIN assignment table (board/pin $\rightarrow$ device) \\
+\hline
+\end{tabular}
+\end{center}
+
+\section{Hardware configuration}
+
+Board types and physical board instances are declared in
+\texttt{hardware.toml} and managed interactively:
+
+\begin{lstlisting}[language=bash,caption={Managing hardware configuration}]
+loco-cli config list              # show current board types and instances
+loco-cli config board add         # add a new board type definition
+loco-cli config instance add      # add a board instance
+\end{lstlisting}
+
+\section{A minimal Rail source file}
+
+\begin{lstlisting}[language=Rail,caption={src/main.rail}]
+startup {
+    pin PB7 = output
+    loop {
+        on PB7
+        delay 1000
+        off PB7
+        delay 1000
+    }
+}
+\end{lstlisting}
+
+\chapter{Development Workflow}
+
+\begin{itemize}
+  \item Run a single test by name substring, per crate:
+  \begin{lstlisting}[language=bash]
+cargo test -p loco-core -- semantic::type_check
+cargo test -p loco-cli -- cli_tests::some_test
+  \end{lstlisting}
+  \item Inline \texttt{\#[cfg(test)] mod tests} blocks alongside the
+    implementation are the convention for pipeline-stage and end-to-end
+    tests (e.g. \texttt{compile.rs}); CLI integration tests live in
+    \texttt{loco-cli/tests/cli\_tests.rs}.
+  \item \texttt{loco-core/src/lib.rs} enables \texttt{\#![warn(clippy::pedantic)]}
+    --- new code should stay compliant or add a scoped \texttt{\#[allow]}
+    with justification.
+\end{itemize}
+
+\section{Further documentation}
+\label{sec:further-docs}
+
+\begin{itemize}
+  \item \texttt{share/docs/RAIL\_SYNTAX.md} --- the language grammar/reference.
+  \item \texttt{share/docs/GAP\_REGISTER.md} --- tracked gaps between current
+    EXRAIL lowering and full EXRAIL feature coverage.
+  \item \texttt{share/docs/USER\_GUIDE.md} --- detailed CLI usage guide.
+  \item \texttt{share/CONTRIBUTING.md} --- contribution guidelines.
+\end{itemize}
+
+\end{document}
