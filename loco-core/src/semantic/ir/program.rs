@@ -9,6 +9,7 @@ use crate::core::id::Id;
 use crate::core::id_map::IdMap;
 use crate::core::id_vec::IdVec;
 use crate::semantic::ir::ty::{BindDef, CompDef, ProcDef, ProcKind, Ty};
+use crate::semantic::ir::free_intrinsic::FreeIntrinsicCall;
 use crate::semantic::ir::value::{IntrinsicCall, Value};
 use crate::semantic::check::store::DefStore;
 
@@ -101,6 +102,9 @@ pub enum HirExprKind {
     },
     /// A call to a known compiler intrinsic (device method).
     IntrinsicCall(IntrinsicCall),
+    /// A call to a known compiler intrinsic with no device receiver
+    /// (e.g. `delay(ms)`).
+    FreeIntrinsicCall(FreeIntrinsicCall),
     /// A field access on a composite value: `receiver.field`.
     FieldAccess {
         receiver: Id<HirExpr>,
@@ -204,6 +208,9 @@ impl IdVec<HirExpr> {
             HirExprKind::IntrinsicCall(ic) => {
                 ic.for_each_child(|child| visit(self, child));
             }
+            HirExprKind::FreeIntrinsicCall(fc) => {
+                fc.for_each_child(|child| visit(self, child));
+            }
             HirExprKind::Block(hir_block) => {
                 fn foreach(
                     stmts: &[HirStmt],
@@ -282,6 +289,13 @@ impl IdVec<HirExpr> {
                 // a closure borrowing `ic` from `self`).
                 let mut ids = Vec::new();
                 ic.for_each_child(|id| ids.push(id));
+                for child_id in ids {
+                    visit(self, child_id);
+                }
+            }
+            HirExprKind::FreeIntrinsicCall(fc) => {
+                let mut ids = Vec::new();
+                fc.for_each_child(|id| ids.push(id));
                 for child_id in ids {
                     visit(self, child_id);
                 }

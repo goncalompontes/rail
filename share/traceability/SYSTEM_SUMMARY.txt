@@ -1,0 +1,334 @@
+================================================================================
+CHANGE-IMPACT TRACKING WORKFLOW — SYSTEM SUMMARY
+================================================================================
+
+WHAT WAS CREATED:
+
+✓ change-log.yaml
+  → Structured log where coding agents record implementation changes
+  → Includes: ID, date, summary, affected files, concepts, tests,
+    behavior changes, potentially affected report sections, confidence levels
+
+✓ analyze-impact.py
+  → Python tool that identifies affected report sections for code changes
+  → Run: python3 analyze-impact.py <file1> [<file2> ...]
+  → Output: categorized report sections (definite/likely/possible)
+  → Tested and working
+
+✓ TRACEABILITY.md (updated)
+  → Added "Change-Impact Tracking Workflow" section
+  → Explains two-phase workflow and impact analysis
+  → Integrated with existing bidirectional mapping
+
+✓ CHANGE_WORKFLOW.md (primary guide)
+  → 400+ lines covering 7 sections (A–F)
+  → A. How coding agents record changes (with templates)
+  → B. How to perform impact analysis (manual + automated)
+  → C. How writing agents consume change records
+  → D. How to mark report sections as reviewed
+  → E. How to handle unmapped concepts
+  → F. Example workflow: complete scenario
+
+✓ QUICK_START.md
+  → Minimal workflow for agents (5 minutes)
+  → Copy-paste templates
+  → Relationship types & confidence levels reference
+
+✓ AGENT_WORKFLOW.md
+  → Step-by-step guide for coding agents (10 minutes)
+  → 9 steps from change identification to recording
+  → Minimal example for quick reference
+  → Common issues & answers
+
+✓ README.md
+  → Directory navigation guide
+  → Quick navigation by task/role
+  → File guide with audience info
+  → Common tasks with commands
+
+✓ SYSTEM_OVERVIEW.md
+  → Comprehensive system explanation
+  → Architecture & design principles
+  → Complete workflows with diagrams
+  → Use cases, advantages, FAQ
+
+✓ INDEX.md
+  → Quick reference index
+  → Navigation by role
+  → File relationships & common tasks
+  → Starting points by task
+
+================================================================================
+HOW TO USE THIS WORKFLOW
+================================================================================
+
+FOR CODING AGENTS (after implementing a change):
+
+1. Identify changed files:
+   git diff --name-only HEAD~1 HEAD
+
+2. Run impact analysis:
+   cd share/traceability/
+   python3 analyze-impact.py ../../loco-core/src/your/changed/files.rs
+
+3. Record the change in change-log.yaml:
+   - Copy report section IDs from impact analysis output
+   - Fill in template with: ID, date, summary, affected files, concepts,
+     behavior changes, report sections, confidence level, notes
+
+4. Optional: commit
+   git add change-log.yaml
+   git commit -m "Record change: your description"
+
+⏱️  Time required: 5–10 minutes per change
+
+Detailed guide: AGENT_WORKFLOW.md (step-by-step)
+Quick reference: QUICK_START.md (minimal)
+
+
+FOR WRITING AGENTS (during report revision):
+
+1. Review accumulated changes:
+   Review change-log.yaml entries
+
+2. Prioritize by confidence:
+   Start with "definite" sections (highest impact)
+
+3. For each affected section:
+   a. Read the change record's notes
+   b. Open the report section
+   c. Inspect the implementation (files listed in change record)
+   d. Verify claims, examples, counts match current code
+   e. Update report if needed
+   f. Mark section as reviewed in change-log.yaml
+
+4. Handle unmapped concepts:
+   Update unresolved-traceability.yaml if significant
+
+Detailed guide: CHANGE_WORKFLOW.md § C
+
+================================================================================
+KEY FEATURES
+================================================================================
+
+✓ Lightweight
+  → YAML format, minimal required fields
+  → 5-10 minutes per change record
+
+✓ Repository-friendly
+  → Text files work well in git
+  → Additive only (no deletions)
+  → No automatic modifications
+
+✓ Non-invasive
+  → Doesn't modify implementation code
+  → Doesn't automatically rewrite report
+  → Human decision-making preserved
+
+✓ Automated Where Possible
+  → analyze-impact.py finds affected sections automatically
+  → No manual mapping lookups needed
+
+✓ Integrated with Existing System
+  → Leverages existing report-to-code.yaml mapping
+  → No duplication of metadata
+  → Works with code-to-report.yaml reverse index
+
+✓ Audit Trail
+  → All changes recorded with date/author
+  → Tracks review status (reviewed/not reviewed)
+  → Shows reasoning & confidence levels
+
+================================================================================
+COMPLETE WORKFLOW PHASES
+================================================================================
+
+PHASE 1: CHANGE RECORDING (During Development)
+┌────────────────────────────────────────────────────────────────┐
+│ Coding Agent:                                                  │
+│ 1. Implement feature/fix/optimization                          │
+│ 2. Identify changed files                                      │
+│ 3. Run: python3 analyze-impact.py <files>                      │
+│ 4. Record change in change-log.yaml                            │
+│    • Change ID and date                                        │
+│    • Affected files & concepts                                 │
+│    • Report sections (from step 3)                             │
+│    • Confidence & notes                                        │
+│    • Tests & behavior changes                                  │
+│ 5. Optional: commit                                            │
+│                                                                │
+│ Result: Change recorded for future review                      │
+└────────────────────────────────────────────────────────────────┘
+                              ↓
+              (changes accumulate in change-log.yaml)
+                              ↓
+PHASE 2: REPORT REVISION (During Writing)
+┌────────────────────────────────────────────────────────────────┐
+│ Writing Agent:                                                 │
+│ 1. Review accumulated changes in change-log.yaml               │
+│ 2. Prioritize sections by confidence level                     │
+│ 3. For each affected section:                                  │
+│    a. Read report section                                      │
+│    b. Inspect implementation (files in change record)          │
+│    c. Verify claims, examples, counts                          │
+│    d. Update report if needed                                  │
+│    e. Mark section as reviewed in change-log.yaml              │
+│ 4. Handle unmapped concepts (if any)                           │
+│                                                                │
+│ Result: Report synchronized with implementation changes        │
+└────────────────────────────────────────────────────────────────┘
+
+================================================================================
+QUICK REFERENCE: CHANGE RECORD FIELDS
+================================================================================
+
+Required:
+  id:                        "change-YYYY-MMDD-NNN"  (unique ID, stable)
+  date:                      "YYYY-MM-DD"             (ISO format)
+  summary:                   "One-line description"   (for scanning)
+  author:                    "name or agent-id"       (attribution)
+  affected_files:            [list of paths]          (what changed)
+  concepts_affected:         [list of concepts]       (domain-level, not impl details)
+  potentially_affected_sections:  [list]              (report IDs + confidence)
+
+Optional but helpful:
+  behavior_changes:          [list]                   (user-facing changes)
+  tests:                     [list of test entries]   (test counts/additions)
+  implementation_areas:      [list]                   (which subsystems touched)
+  notes:                     "guidance for writing agent"
+  report_review_status:      [tracking of reviews]    (for audit trail)
+
+Confidence levels: "definite", "likely", "possible"
+Relationships: "direct", "supporting", "conceptual", "verification"
+
+================================================================================
+DOCUMENTATION FILES
+================================================================================
+
+Quick References:
+  INDEX.md             ← Start here (1 page quick reference)
+  README.md            ← Navigation guide by role/task
+  QUICK_START.md       ← Minimal 5-minute workflow
+
+Detailed Guides:
+  AGENT_WORKFLOW.md    ← Step-by-step for coding agents (recommended)
+  CHANGE_WORKFLOW.md   ← Full 7-section guide (A–F)
+  SYSTEM_OVERVIEW.md   ← Comprehensive system explanation
+  TRACEABILITY.md      ← Bidirectional mapping + change workflow
+
+Data Files:
+  change-log.yaml      ← Accumulated change records (you write to this)
+  report-to-code.yaml  ← Canonical mapping (edit if report structure changes)
+  code-to-report.yaml  ← Generated reverse index (don't edit, regenerate)
+  unresolved-traceability.yaml ← Known gaps (update during revision)
+
+Tools:
+  analyze-impact.py    ← Impact analysis (run after code changes)
+  generate-reverse.py  ← Regenerate reverse mapping (after editing report-to-code.yaml)
+
+================================================================================
+EXAMPLE: HOW A FUTURE CODING AGENT SHOULD USE THIS
+================================================================================
+
+Agent has just implemented dead code elimination optimization pass:
+
+STEP 1: Analyze impact
+  $ cd share/traceability/
+  $ python3 analyze-impact.py \
+      ../../loco-core/src/optimizer/passes/dce.rs \
+      ../../loco-core/src/optimizer/driver.rs
+
+  Output:
+  [DEFINITE] report.ch04.optimization
+  [DEFINITE] report.ch03.architecture
+  [LIKELY] report.ch05.unit-tests
+
+STEP 2: Record change in change-log.yaml
+  - id: "change-2026-0722-001"
+  - date: "2026-07-22"
+  - summary: "Implement dead code elimination optimizer pass"
+  - affected_files: [{path: "loco-core/src/optimizer/passes/dce.rs", relationship: "direct"}, ...]
+  - concepts_affected: ["dead code elimination", "liveness analysis", "optimizer fixed-point loop"]
+  - tests: [{path: "loco-core/src/optimizer/passes/dce.rs", kind: "inline", count: 12}, ...]
+  - behavior_changes: ["dead HIR expressions eliminated before lowering", "binaries 3-8% smaller"]
+  - potentially_affected_sections:
+      - id: "report.ch04.optimization"
+        confidence: "definite"
+        notes: "Update optimizer pass list; verify algorithm example"
+      - id: "report.ch03.architecture"
+        confidence: "definite"
+        notes: "Pipeline section mentions all passes; ensure DCE listed"
+      - id: "report.ch05.unit-tests"
+        confidence: "likely"
+        notes: "Table 5.2 has test counts; may need updating"
+
+STEP 3: Optional commit
+  $ git add share/traceability/change-log.yaml
+  $ git commit -m "Record change: implement dead code elimination"
+
+RESULT: Change is recorded. Writing agent will see it during next report revision.
+
+================================================================================
+KEY BENEFITS
+================================================================================
+
+For Coding Agents:
+  • Quick, structured way to document changes
+  • Minimal overhead (5-10 minutes per change)
+  • Helps writing agent understand context
+  • No need to manually search mappings (tool does it)
+
+For Writing Agents:
+  • Prioritized checklist of sections to review
+  • Guidance from coding agents (notes field)
+  • Audit trail of what changed and when
+  • Prevent stale sections from going unnoticed
+
+For Maintainers:
+  • Complete history of changes and impacts
+  • Identifies gaps in current mappings
+  • Helps assess report completeness
+  • Foundation for future automation
+
+For Project:
+  • Report stays synchronized with implementation
+  • No "stale" claims that don't match code
+  • Audit trail for future reference
+  • Repository-friendly format (good for git)
+
+================================================================================
+NEXT STEPS
+================================================================================
+
+1. Familiarize yourself with the system:
+   → Read: INDEX.md (quick overview)
+   → Or:   SYSTEM_OVERVIEW.md (comprehensive)
+
+2. When you make an implementation change:
+   → Follow: AGENT_WORKFLOW.md (step-by-step)
+   → Or:     QUICK_START.md (minimal template)
+
+3. During report revision:
+   → Follow: CHANGE_WORKFLOW.md § C
+   → Use change-log.yaml as your review checklist
+
+4. If you have questions:
+   → Check: README.md (navigation by task)
+   → Or:    FAQ section in SYSTEM_OVERVIEW.md
+
+================================================================================
+SYSTEM STATUS: READY TO USE
+================================================================================
+
+✓ change-log.yaml          created
+✓ analyze-impact.py        created & tested
+✓ Documentation (6 files)  created
+✓ Integration with existing system complete
+✓ No modifications to implementation or report
+
+The system is lightweight, repository-friendly, and ready for immediate use.
+
+Start recording changes today. Review and update the report during the next
+major revision.
+
+================================================================================

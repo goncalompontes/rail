@@ -9,7 +9,6 @@ pub proc green(id: Int) { }
 pub proc amber(id: Int) { }
 pub proc set(id: Int) { }
 pub proc reset(id: Int) { }
-pub proc delay(ms: Int) { }
 pub proc wait(id: Int) { }
 
 pub proc stop(id: Int) { }

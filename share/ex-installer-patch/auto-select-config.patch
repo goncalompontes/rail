@@ -1,0 +1,95 @@
+diff --git i/ex_installer/__main__.py w/ex_installer/__main__.py
+index 9f4aa5a..1884fd3 100644
+--- i/ex_installer/__main__.py
++++ w/ex_installer/__main__.py
+@@ -34,13 +34,16 @@ from ex_installer.ex_installer import EXInstaller
+ from ex_installer.file_manager import FileManager as fm
+ 
+ 
+-def main(debug, fake):
++def main(debug, fake, auto_config_dir=None):
+     """
+     Main method to start the application.
+ 
+     Arguments:
+         debug (boolean) - Accept command line option -D|--debug to enable debug logging
+         fake (boolean) - Accept command line option -F|--fake to enable a fake Arduino USB device for testing/demo
++        auto_config_dir (str) - Accept command line option --auto-config-dir to automatically select an existing
++                                 config.h/myAutomation.h directory instead of requiring the user to browse for one
++                                 (used by Rail's `loco-cli install`; not intended for interactive use)
+     """
+ 
+     # Set up logger
+@@ -67,6 +70,8 @@ def main(debug, fake):
+     # Start the app
+     _log.debug("EX-Installer launched")
+     app = EXInstaller()
++    if auto_config_dir:
++        app.set_auto_config_dir(auto_config_dir)
+ 
+     # Do OS specific stuff for scaling and SSL
+     if sys.platform == "darwin":
+@@ -107,6 +112,10 @@ if __name__ == "__main__":
+     parser = argparse.ArgumentParser()
+     parser.add_argument("-D", "--debug", action="store_true", help="Set debug log level")
+     parser.add_argument("-F", "--fake", action="store_true", help="Enable fake Arduino device for demo purposes")
++    parser.add_argument("--auto-config-dir", default=None,
++                        help="Directory containing a pre-generated config.h/myAutomation.h to automatically select, "
++                             "skipping the manual 'Use Existing Config Files' browse step (used by Rail's "
++                             "loco-cli install; not intended for interactive use)")
+ 
+     # Read arguments
+     args = parser.parse_args()
+@@ -124,4 +133,4 @@ if __name__ == "__main__":
+         fake = False
+ 
+     # Start the app
+-    main(debug, fake)
++    main(debug, fake, args.auto_config_dir)
+diff --git i/ex_installer/ex_installer.py w/ex_installer/ex_installer.py
+index 417d118..fedeb8d 100644
+--- i/ex_installer/ex_installer.py
++++ w/ex_installer/ex_installer.py
+@@ -126,6 +126,7 @@ class EXInstaller(ctk.CTk):
+         self.use_existing = False  # needed for backing up to select_version_config
+         self.advanced_config = False  # needed for backing up
+         self.fake = False  # set fake Arduino USB device to false by default
++        self.auto_config_dir = None  # set by --auto-config-dir, used by Rail's loco-cli install
+ 
+         # Create basic menu for Info -> About
+         self.menubar = Menu(self)
+@@ -324,6 +325,14 @@ class EXInstaller(ctk.CTk):
+         """
+         self.fake = True
+ 
++    def set_auto_config_dir(self, path):
++        """
++        If specified via --auto-config-dir, remember the directory so
++        select_version_config can automatically select it instead of
++        requiring the user to browse for one (used by Rail's loco-cli install)
++        """
++        self.auto_config_dir = path
++
+     def save_preference(self, key, value):
+         """
+         Method to save the specified key/value pair to the user preference file
+diff --git i/ex_installer/select_version_config.py w/ex_installer/select_version_config.py
+index ceefc0d..42651fd 100644
+--- i/ex_installer/select_version_config.py
++++ w/ex_installer/select_version_config.py
+@@ -102,6 +102,15 @@ class SelectVersionConfig(WindowLayout):
+         self.branch_name = pd[self.product]["default_branch"]
+         self.setup_local_repo("setup_local_repo")
+ 
++        # If launched with --auto-config-dir (Rail's loco-cli install), select
++        # it automatically instead of requiring the user to browse for one -
++        # mirrors browse_configdir()'s own side effects exactly.
++        auto_config_dir = getattr(self.master, "auto_config_dir", None)
++        if auto_config_dir and self.product == "ex_commandstation":
++            self.config_path.set(auto_config_dir)
++            self.config_option.set(1)
++            self.set_next_config()
++
+     def setup_version_frame(self):
+         grid_options = {"padx": 5, "pady": 5}
+ 

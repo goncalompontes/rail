@@ -109,6 +109,28 @@ device_methods! {
     SensorAt() = "at";
     SensorIsActive() = "is_active";
     SensorAfter(ms: Id<HirExpr>) = "after";
+    // Shared with the generic `pin` device type (both resolve identically
+    // via `read_vpin`, which reads the receiver's own field data regardless
+    // of `DeviceKind`) — `DeviceMethod::from_name` is a flat, receiver-type-
+    // agnostic name lookup (see `infer_method_call`), so "latch"/"unlatch"
+    // can only ever map to one variant each, not one per device kind.
+    Latch() = "latch";
+    Unlatch() = "unlatch";
+    SensorWaitGte(value: Id<HirExpr>) = "wait_gte";
+    SensorWaitLt(value: Id<HirExpr>) = "wait_lt";
+    SensorWaitTimeout(ms: Id<HirExpr>) = "wait_timeout";
+    SignalWaitRed() = "wait_red";
+    SignalBlinkRed(on_ms: Id<HirExpr>, off_ms: Id<HirExpr>) = "blink_red";
+    SignalBlinkAmber(on_ms: Id<HirExpr>, off_ms: Id<HirExpr>) = "blink_amber";
+    SignalBlinkGreen(on_ms: Id<HirExpr>, off_ms: Id<HirExpr>) = "blink_green";
+    SignalFadeRed(value: Id<HirExpr>, ms: Id<HirExpr>) = "fade_red";
+    SignalFadeAmber(value: Id<HirExpr>, ms: Id<HirExpr>) = "fade_amber";
+    SignalFadeGreen(value: Id<HirExpr>, ms: Id<HirExpr>) = "fade_green";
+    PinSet() = "set";
+    PinReset() = "reset";
+    PinBlink(on_ms: Id<HirExpr>, off_ms: Id<HirExpr>) = "blink";
+    PinFade(value: Id<HirExpr>, ms: Id<HirExpr>) = "fade";
+    PinServo(position: Id<HirExpr>, profile: Id<HirExpr>, duration: Id<HirExpr>) = "servo";
     LocoForward(speed: Id<HirExpr>) = "forward";
     LocoReverse(speed: Id<HirExpr>) = "reverse";
     LocoStop() = "stop";

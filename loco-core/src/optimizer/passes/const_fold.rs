@@ -389,7 +389,10 @@ fn const_fold_expr(exprs: &mut IdVec<HirExpr>, id: Id<HirExpr>, ctx: &mut Ctx, c
             }
         }
         HirExprKind::Block(block) => const_fold_block(block, ctx, changed),
-        HirExprKind::IntrinsicCall(_) | HirExprKind::Const(_) | HirExprKind::Call { .. } => {}
+        HirExprKind::IntrinsicCall(_)
+        | HirExprKind::FreeIntrinsicCall(_)
+        | HirExprKind::Const(_)
+        | HirExprKind::Call { .. } => {}
         _ => {}
     }
 }

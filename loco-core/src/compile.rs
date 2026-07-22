@@ -247,10 +247,7 @@ mod tests {
 
     /// Create a minimal `HardwareConfig` with no boards for testing.
     fn empty_hw_config() -> HardwareConfig {
-        HardwareConfig {
-            board: vec![],
-            instance: vec![],
-        }
+        HardwareConfig::default()
     }
 
     #[test]
@@ -308,12 +305,13 @@ mod tests {
 
     fn test_hw_config() -> HardwareConfig {
         use crate::codegen::hw::config::{
-            AddressRange, BoardInstance, BoardType, PinCapabilities, PinKind,
+            AddressRange, BoardInstance, BoardType, HalDriver, PinCapabilities, PinKind,
         };
         HardwareConfig {
             board: vec![BoardType {
                 name: "GPIO".into(),
                 description: None,
+                driver: HalDriver::Mcp23017,
                 address_range: AddressRange {
                     start: 0x20,
                     end: 0x27,
@@ -328,6 +326,37 @@ mod tests {
                 count: 1,
                 address: None,
             }],
+            vpin_floor: 0,
+        }
+    }
+
+    /// Like `test_hw_config`, but with a PWM-capable board (mirroring the
+    /// `Pca9685Servo` board `loco-cli init` seeds by default) for device
+    /// types whose fields need a PWM pin (`servo_turnout`, `servo_signal`).
+    fn test_pwm_hw_config() -> HardwareConfig {
+        use crate::codegen::hw::config::{
+            AddressRange, BoardInstance, BoardType, HalDriver, PinCapabilities, PinKind,
+        };
+        HardwareConfig {
+            board: vec![BoardType {
+                name: "PWM".into(),
+                description: None,
+                driver: HalDriver::Pca9685Servo,
+                address_range: AddressRange {
+                    start: 0x40,
+                    end: 0x47,
+                },
+                pins: PinCapabilities {
+                    kind: vec![PinKind::PWM],
+                    count: 16,
+                },
+            }],
+            instance: vec![BoardInstance {
+                type_name: "PWM".into(),
+                count: 1,
+                address: None,
+            }],
+            vpin_floor: 0,
         }
     }
 
@@ -338,12 +367,13 @@ mod tests {
     #[test]
     fn compile_fails_on_board_allocation_error() {
         use crate::codegen::hw::config::{
-            AddressRange, BoardInstance, BoardType, PinCapabilities, PinKind,
+            AddressRange, BoardInstance, BoardType, HalDriver, PinCapabilities, PinKind,
         };
         let hw = HardwareConfig {
             board: vec![BoardType {
                 name: "GPIO".into(),
                 description: None,
+                driver: HalDriver::Mcp23017,
                 // Only one address available (0x20..=0x20)...
                 address_range: AddressRange {
                     start: 0x20,
@@ -360,6 +390,7 @@ mod tests {
                 count: 2,
                 address: None,
             }],
+            vpin_floor: 0,
         };
         let tmp = std::env::temp_dir().join("rail-cf-alloc-gate");
         let _ = std::fs::remove_dir_all(&tmp);
@@ -514,6 +545,291 @@ pub proc main() {\n\
             Err(e) => panic!("compilation failed: {e}"),
         }
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// Regression: `route`/`automation` declarations are never called from
+    /// other Rail code by design (there's no Rail syntax to call one) —
+    /// they exist to be selected externally via WiThrottle/JMRI, exactly
+    /// like `startup` and event handlers. DCE's `remove_dead_procs` used
+    /// to only root `startup` and event handlers, so every `route`/
+    /// `automation` in a program was unconditionally treated as dead code
+    /// and its body silently vanished from the generated EXRAIL — no
+    /// error, no warning, just an empty program. Fixed by also rooting
+    /// every `Route`/`Automation`-kind proc unconditionally.
+    #[test]
+    fn compile_route_survives_dce_even_when_never_called() {
+        let hw = test_hw_config();
+        let tmp = std::env::temp_dir().join("rail-cf-route-dce");
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        std::fs::write(
+            tmp.join("main.rail"),
+            "let t = new turnout {}\nroute main = \"Main Route\" {\n    t.throw();\n}\n",
+        )
+        .unwrap();
+        let arena = Bump::new();
+        let out = Session::new().compile(&tmp, &hw, &arena).unwrap();
+        let mut buf = Vec::new();
+        out.exrail.write(&mut buf).unwrap();
+        let rendered = String::from_utf8_lossy(&buf);
+        assert!(
+            rendered.contains("ROUTE") && rendered.contains("THROW"),
+            "route body was dropped by DCE, got:\n{rendered}"
+        );
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// Complementary case to `compile_route_survives_dce_even_when_never_called`:
+    /// a plain `pub proc` that nothing calls, launches, forks, or sends is
+    /// correctly treated as dead code by DCE and produces no sequence at
+    /// all — this is intended behavior, not a bug. `pub` only governs
+    /// cross-module import visibility; it is not an EXRAIL-level "external
+    /// entry point" marker the way `route`/`automation`/`startup`/event
+    /// handlers are. Asserted explicitly so this distinction stays
+    /// regression-proof and doesn't get miscategorized as a bug again.
+    #[test]
+    fn compile_uncalled_pub_proc_is_correctly_dropped_by_dce() {
+        let hw = test_hw_config();
+        let tmp = std::env::temp_dir().join("rail-cf-uncalled-pub-proc-dce");
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        std::fs::write(
+            tmp.join("main.rail"),
+            "let t = new turnout {}\npub proc main() {\n    t.throw();\n}\n",
+        )
+        .unwrap();
+        let arena = Bump::new();
+        let out = Session::new().compile(&tmp, &hw, &arena).unwrap();
+        let mut buf = Vec::new();
+        out.exrail.write(&mut buf).unwrap();
+        let rendered = String::from_utf8_lossy(&buf);
+        assert!(
+            !rendered.contains("SEQUENCE") && !rendered.contains("THROW"),
+            "expected the uncalled pub proc's body to be dropped by DCE, got:\n{rendered}"
+        );
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// Compiles a small program through the full pipeline and asserts the
+    /// rendered output contains `expected_macro` — shared helper for the 5
+    /// newly-exposed device type tests below.
+    fn assert_device_compiles(hw: &HardwareConfig, source: &str, test_name: &str, expected_macro: &str) {
+        let tmp = std::env::temp_dir().join(format!("rail-cf-devtype-{test_name}"));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        std::fs::write(tmp.join("main.rail"), source).unwrap();
+        let arena = Bump::new();
+        let out = match Session::new().compile(&tmp, hw, &arena) {
+            Ok(out) => out,
+            Err(e) => panic!("compilation failed for {test_name}: {e:?}"),
+        };
+        let mut buf = Vec::new();
+        out.exrail.write(&mut buf).unwrap();
+        let rendered = String::from_utf8_lossy(&buf);
+        assert!(
+            rendered.contains(expected_macro),
+            "expected {test_name} output to contain {expected_macro:?}, got:\n{rendered}"
+        );
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn compile_servo_turnout_emits_servo_turnout_macro() {
+        assert_device_compiles(
+            &test_pwm_hw_config(),
+            "let t = new servo_turnout { active: 100, inactive: 40, profile: \"medium\" }\nroute r = \"r\" {\n    t.throw();\n}\n",
+            "servo-turnout",
+            "SERVO_TURNOUT(",
+        );
+    }
+
+    #[test]
+    fn compile_dcc_turnout_emits_dcc_address_turnout_macro() {
+        assert_device_compiles(
+            &HardwareConfig::default(),
+            "let t = new dcc_turnout { addr: 25, subaddr: 0 }\nroute r = \"r\" {\n    t.throw();\n}\n",
+            "dcc-turnout",
+            "TURNOUT(1, 25, 0)",
+        );
+    }
+
+    #[test]
+    fn compile_virtual_turnout_emits_turnout_macro() {
+        assert_device_compiles(
+            &HardwareConfig::default(),
+            "let t = new virtual_turnout {}\nroute r = \"r\" {\n    t.throw();\n}\n",
+            "virtual-turnout",
+            "TURNOUT(",
+        );
+    }
+
+    #[test]
+    fn compile_dcc_signal_emits_dcc_signal_macro() {
+        assert_device_compiles(
+            &HardwareConfig::default(),
+            "let s = new dcc_signal { addr: 25, subaddr: 0 }\nroute r = \"r\" {\n    s.red();\n}\n",
+            "dcc-signal",
+            "DCC_SIGNAL(",
+        );
+    }
+
+    #[test]
+    fn compile_servo_signal_emits_servo_signal_macro() {
+        assert_device_compiles(
+            &test_pwm_hw_config(),
+            "let s = new servo_signal { red: 100, amber: 90, green: 80 }\nroute r = \"r\" {\n    s.red();\n}\n",
+            "servo-signal",
+            "SERVO_SIGNAL(",
+        );
+    }
+
+    #[test]
+    fn compile_sensor_latch_unlatch_emit_latch_macros() {
+        assert_device_compiles(
+            &test_hw_config(),
+            "let s = new sensor {}\nroute r = \"r\" {\n    s.latch();\n    s.unlatch();\n}\n",
+            "sensor-latch",
+            "LATCH(",
+        );
+    }
+
+    #[test]
+    fn compile_sensor_wait_gte_emits_atgte_macro() {
+        assert_device_compiles(
+            &test_hw_config(),
+            "let s = new sensor {}\nroute r = \"r\" {\n    s.wait_gte(500);\n}\n",
+            "sensor-wait-gte",
+            "ATGTE(",
+        );
+    }
+
+    #[test]
+    fn compile_sensor_wait_lt_emits_atlt_macro() {
+        assert_device_compiles(
+            &test_hw_config(),
+            "let s = new sensor {}\nroute r = \"r\" {\n    s.wait_lt(500);\n}\n",
+            "sensor-wait-lt",
+            "ATLT(",
+        );
+    }
+
+    #[test]
+    fn compile_sensor_wait_timeout_emits_attimeout_macro() {
+        assert_device_compiles(
+            &test_hw_config(),
+            "let s = new sensor {}\nroute r = \"r\" {\n    s.wait_timeout(1000);\n}\n",
+            "sensor-wait-timeout",
+            "ATTIMEOUT(",
+        );
+    }
+
+    #[test]
+    fn compile_signal_wait_red_emits_wait_while_red_macro() {
+        assert_device_compiles(
+            &test_hw_config(),
+            "let s = new signal {}\nroute r = \"r\" {\n    s.wait_red();\n}\n",
+            "signal-wait-red",
+            "WAIT_WHILE_RED(",
+        );
+    }
+
+    #[test]
+    fn compile_signal_blink_emits_blink_macro() {
+        assert_device_compiles(
+            &test_hw_config(),
+            "let s = new signal {}\nroute r = \"r\" {\n    s.blink_red(500, 500);\n}\n",
+            "signal-blink",
+            "BLINK(",
+        );
+    }
+
+    #[test]
+    fn compile_signal_fade_emits_fade_macro() {
+        assert_device_compiles(
+            &test_hw_config(),
+            "let s = new signal {}\nroute r = \"r\" {\n    s.fade_green(128, 1000);\n}\n",
+            "signal-fade",
+            "FADE(",
+        );
+    }
+
+    #[test]
+    fn compile_pin_set_reset_emit_set_reset_macros() {
+        assert_device_compiles(
+            &test_hw_config(),
+            "let p = new pin {}\nroute r = \"r\" {\n    p.set();\n    p.reset();\n}\n",
+            "pin-set-reset",
+            "SET(",
+        );
+    }
+
+    #[test]
+    fn compile_pin_latch_unlatch_emit_latch_macros() {
+        assert_device_compiles(
+            &test_hw_config(),
+            "let p = new pin {}\nroute r = \"r\" {\n    p.latch();\n    p.unlatch();\n}\n",
+            "pin-latch-unlatch",
+            "LATCH(",
+        );
+    }
+
+    #[test]
+    fn compile_pin_blink_fade_emit_blink_fade_macros() {
+        assert_device_compiles(
+            &test_hw_config(),
+            "let p = new pin {}\nroute r = \"r\" {\n    p.blink(500, 500);\n    p.fade(128, 1000);\n}\n",
+            "pin-blink-fade",
+            "BLINK(",
+        );
+    }
+
+    #[test]
+    fn compile_pin_servo_emits_servo_macro() {
+        assert_device_compiles(
+            &test_hw_config(),
+            "let p = new pin {}\nroute r = \"r\" {\n    p.servo(90, \"medium\", 500);\n}\n",
+            "pin-servo",
+            "SERVO(",
+        );
+    }
+
+    /// Regression: `delay(ms)` used to be a completely dead language
+    /// feature — `prelude.rail` had a vestigial `pub proc delay(ms: Int) { }`
+    /// stub with an empty body and no wiring to `TimingCommand::Delay`
+    /// (that stdlib source file, and the `#[intrinsic(...)]` attribute
+    /// mechanism its own doc comment described, don't get injected into
+    /// compilation anywhere — dead code from before the device-method
+    /// rewrite). `delay`/`delay_mins`/`delay_random` are now real builtin
+    /// free (non-device) functions lowering to real `DELAY`/`DELAYMINS`/
+    /// `RANDWAIT` EXRAIL commands.
+    #[test]
+    fn compile_delay_emits_delay_macro() {
+        assert_device_compiles(
+            &HardwareConfig::default(),
+            "route r = \"r\" {\n    delay(1000);\n}\n",
+            "delay",
+            "DELAY(1000)",
+        );
+    }
+
+    #[test]
+    fn compile_delay_mins_emits_delaymins_macro() {
+        assert_device_compiles(
+            &HardwareConfig::default(),
+            "route r = \"r\" {\n    delay_mins(5);\n}\n",
+            "delay-mins",
+            "DELAYMINS(5)",
+        );
+    }
+
+    #[test]
+    fn compile_delay_random_emits_randwait_macro() {
+        assert_device_compiles(
+            &HardwareConfig::default(),
+            "route r = \"r\" {\n    delay_random(1000, 2000);\n}\n",
+            "delay-random",
+            "RANDWAIT(1000, 2000)",
+        );
     }
 
     #[test]

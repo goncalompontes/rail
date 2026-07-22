@@ -3,7 +3,11 @@ use std::io::Write;
 use super::super::ir::*;
 use super::statements::render_block;
 
-pub fn render_event_handler(trigger: &EventTrigger, block: &ExrailBlock, w: &mut impl Write) -> std::io::Result<()> {
+pub fn render_event_handler(
+    trigger: &EventTrigger,
+    block: &ExrailBlock,
+    w: &mut impl Write,
+) -> std::io::Result<()> {
     writeln!(w)?;
     match trigger {
         EventTrigger::OnChange { vpin } => writeln!(w, "ONCHANGE({})", vpin)?,
@@ -14,10 +18,16 @@ pub fn render_event_handler(trigger: &EventTrigger, block: &ExrailBlock, w: &mut
         EventTrigger::OnAmber { signal_id } => writeln!(w, "ONAMBER({})", signal_id)?,
         EventTrigger::OnGreen { signal_id } => writeln!(w, "ONGREEN({})", signal_id)?,
         EventTrigger::OnSensor { vpin } => writeln!(w, "ONSENSOR({})", vpin)?,
-        EventTrigger::OnActivate { addr, subaddr } => writeln!(w, "ONACTIVATE({}, {})", addr, subaddr)?,
-        EventTrigger::OnDeactivate { addr, subaddr } => writeln!(w, "ONDEACTIVATE({}, {})", addr, subaddr)?,
+        EventTrigger::OnActivate { addr, subaddr } => {
+            writeln!(w, "ONACTIVATE({}, {})", addr, subaddr)?
+        }
+        EventTrigger::OnDeactivate { addr, subaddr } => {
+            writeln!(w, "ONDEACTIVATE({}, {})", addr, subaddr)?
+        }
         EventTrigger::OnTime { minute_of_day } => writeln!(w, "ONTIME({})", minute_of_day)?,
-        EventTrigger::OnClockTime { hours, minutes } => writeln!(w, "ONCLOCKTIME({}, {})", hours, minutes)?,
+        EventTrigger::OnClockTime { hours, minutes } => {
+            writeln!(w, "ONCLOCKTIME({}, {})", hours, minutes)?
+        }
         EventTrigger::OnClockMins { minutes } => writeln!(w, "ONCLOCKMINS({})", minutes)?,
         EventTrigger::OnBitmap { vpin } => writeln!(w, "ONBITMAP({})", vpin)?,
         EventTrigger::OnBlockEnter { block_id } => writeln!(w, "ONBLOCKENTER({})", block_id)?,

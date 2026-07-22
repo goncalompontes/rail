@@ -4,9 +4,9 @@ use std::process;
 
 use bumpalo::Bump;
 
-use loco_core::compile::{PipelineError, Session};
 use loco_core::codegen::hw::config::HardwareConfig;
-use loco_core::diagnostics::{render_diagnostics, SourceCache};
+use loco_core::compile::{PipelineError, Session};
+use loco_core::diagnostics::{SourceCache, render_diagnostics};
 
 pub fn run(project_dir: &str) {
     let project_dir = Path::new(project_dir);
@@ -22,11 +22,10 @@ pub fn run(project_dir: &str) {
 
     // Load hardware config
     let hw_config = if hw_config_path.exists() {
-        let toml_str = fs::read_to_string(&hw_config_path)
-            .unwrap_or_else(|e| {
-                eprintln!("Error reading {}: {e}", hw_config_path.display());
-                process::exit(1);
-            });
+        let toml_str = fs::read_to_string(&hw_config_path).unwrap_or_else(|e| {
+            eprintln!("Error reading {}: {e}", hw_config_path.display());
+            process::exit(1);
+        });
         match HardwareConfig::parse(&toml_str) {
             Ok(cfg) => cfg,
             Err(errors) => {
@@ -38,10 +37,7 @@ pub fn run(project_dir: &str) {
         }
     } else {
         eprintln!("Warning: no hardware.toml found — using empty configuration");
-        HardwareConfig {
-            board: vec![],
-            instance: vec![],
-        }
+        HardwareConfig::default()
     };
 
     // Compile

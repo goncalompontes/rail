@@ -1,0 +1,2439 @@
+# Code-to-Report Reverse Mapping
+# Auto-generated from report-to-code.yaml.
+# Do not edit manually — run generate-reverse.py instead.
+# Generation date: see git history
+
+- code:
+    path: .github/workflows/ci.yml
+  concept:
+  - cross-platform support
+  - zero-warning clippy enforcement
+  - Rust nightly
+  - clippy compliance
+  - compilation speed
+  - five-tier testing approach
+  - dual license
+  - CI pipeline (GitHub Actions, Linux/macOS/Windows, stable/nightly)
+  - error message quality
+  - regression tests
+  - compatibility tests
+  - end-to-end tests
+  - unit tests
+  - CI integration
+  - testing strategy
+  report:
+  - report.ch03.non-functional-requirements
+  - report.ch05.testing
+  - report.ch05.testing-strategy
+  relationship: verification
+  change_impact: Changes may affect testing/evaluation sections
+- code:
+    path: /home/pontes/loco-emacs/
+  concept:
+  - Emacs integration
+  - Vim plugin
+  - Neovim plugin
+  - VS Code extension
+  - Helix config
+  - Zed extension
+  report:
+  - impl.editor-integrations
+  relationship: supporting
+  change_impact: Changes may affect supporting context in report
+- code:
+    path: /home/pontes/loco-helix/
+  concept:
+  - Emacs integration
+  - Vim plugin
+  - Neovim plugin
+  - VS Code extension
+  - Helix config
+  - Zed extension
+  report:
+  - impl.editor-integrations
+  relationship: supporting
+  change_impact: Changes may affect supporting context in report
+- code:
+    path: /home/pontes/loco-lang.github.io/
+  concept:
+  - loco-lang.github.io
+  report:
+  - impl.website
+  relationship: supporting
+  change_impact: Changes may affect supporting context in report
+- code:
+    path: /home/pontes/loco-neovim/
+  concept:
+  - Emacs integration
+  - Vim plugin
+  - Neovim plugin
+  - VS Code extension
+  - Helix config
+  - Zed extension
+  report:
+  - impl.editor-integrations
+  relationship: supporting
+  change_impact: Changes may affect supporting context in report
+- code:
+    path: /home/pontes/loco-vim/
+  concept:
+  - Emacs integration
+  - Vim plugin
+  - Neovim plugin
+  - VS Code extension
+  - Helix config
+  - Zed extension
+  report:
+  - impl.editor-integrations
+  relationship: supporting
+  change_impact: Changes may affect supporting context in report
+- code:
+    path: /home/pontes/loco-vscode/
+  concept:
+  - Emacs integration
+  - Vim plugin
+  - Neovim plugin
+  - VS Code extension
+  - Helix config
+  - Zed extension
+  report:
+  - impl.editor-integrations
+  relationship: supporting
+  change_impact: Changes may affect supporting context in report
+- code:
+    path: /home/pontes/loco-zed/
+  concept:
+  - Emacs integration
+  - Vim plugin
+  - Neovim plugin
+  - VS Code extension
+  - Helix config
+  - Zed extension
+  report:
+  - impl.editor-integrations
+  relationship: supporting
+  change_impact: Changes may affect supporting context in report
+- code:
+    path: /home/pontes/tree-sitter-loco/
+  concept:
+  - syntax highlighting
+  - tree-sitter grammar for Rail language
+  report:
+  - impl.tree-sitter
+  relationship: supporting
+  change_impact: Changes may affect supporting context in report
+- code:
+    path: Cargo.toml
+  concept:
+  - loco-core vs loco-cli separation
+  - workspace organization
+  report:
+  - report.ch03.crate-structure
+  relationship: direct
+  change_impact: Changes definitely affect reported implementation details
+- code:
+    path: README.md
+  concept:
+  - problem statement
+  - project context and motivation
+  - objectives
+  report:
+  - report.ch01.introduction
+  relationship: supporting
+  change_impact: Changes may affect supporting context in report
+- code:
+    path: clippy.toml
+  concept:
+  - cross-platform support
+  - zero-warning clippy enforcement
+  - Rust nightly
+  - clippy compliance
+  - compilation speed
+  - five-tier testing approach
+  - dual license
+  - CI pipeline (GitHub Actions, Linux/macOS/Windows, stable/nightly)
+  - error message quality
+  report:
+  - report.ch03.non-functional-requirements
+  - report.ch05.testing-strategy
+  relationship: verification
+  change_impact: Changes may affect testing/evaluation sections
+- code:
+    path: loco-cli/Cargo.toml
+  concept:
+  - Rust, logos, chumsky, bumpalo, lasso, ariadne
+  - parser library comparison (chumsky vs lalrpop vs pest)
+  - serde+toml, clap, dialoguer
+  - loco-core vs loco-cli separation
+  - workspace organization
+  report:
+  - report.ch03.crate-structure
+  - report.ch03.technology-choices
+  relationship: direct
+  change_impact: Changes definitely affect reported implementation details
+- code:
+    path: loco-cli/src/commands/build.rs
+  concept:
+  - device types, composites, procedures
+  - parsing, name resolution, type checking
+  - optimization, lowering, rendering
+  - EX-Installer source checkout management
+  - config board add / config instance add
+  - CLI tooling
+  - hardware allocation
+  - auto-select-config patch
+  - compile-to-directory shared pipeline
+  - init (project scaffolding)
+  - check (type-check only)
+  - manifest discovery
+  - build (full pipeline)
+  - loco-cli install subcommand
+  report:
+  - impl.ex-installer
+  - report.ch03.functional-requirements
+  - report.ch04.cli
+  relationship: direct
+  change_impact: Changes definitely affect reported implementation details
+- code:
+    path: loco-cli/src/commands/check.rs
+  concept:
+  - device types, composites, procedures
+  - parsing, name resolution, type checking
+  - optimization, lowering, rendering
+  - config board add / config instance add
+  - CLI tooling
+  - hardware allocation
+  - init (project scaffolding)
+  - check (type-check only)
+  - manifest discovery
+  - build (full pipeline)
+  report:
+  - report.ch03.functional-requirements
+  - report.ch04.cli
+  relationship: direct
+  change_impact: Changes definitely affect reported implementation details
+- code:
+    path: loco-cli/src/commands/config.rs
+  concept:
+  - configurable vpin_floor (default 100) avoiding onboard pin ranges
+  - pin capabilities (DigitalIn, DigitalOut)
+  - build (full pipeline)
+  - config board add / config instance add
+  - BoardType.driver (Mcp23017/Pcf8574/Pca9685Servo) for HAL() emission
+  - VPIN assignment
+  - init (project scaffolding)
+  - check (type-check only)
+  - board types and instances
+  - manifest discovery
+  - hardware.toml configuration
+  - I2C address ranges
+  report:
+  - report.ch03.hardware-config
+  - report.ch04.cli
+  relationship: direct
+  change_impact: Changes definitely affect reported implementation details
+- code:
+    path: loco-cli/src/commands/init.rs
+  concept:
+  - device types, composites, procedures
+  - parsing, name resolution, type checking
+  - optimization, lowering, rendering
+  - project scaffolding
+  - CLI tooling
+  - hardware allocation
+  - config board add / config instance add
+  - init (project scaffolding)
+  - check (type-check only)
+  - source layout
+  - manifest discovery
+  - build (full pipeline)
+  - rail.toml manifest
+  report:
+  - report.ch03.functional-requirements
+  - report.ch03.project-structure
+  - report.ch04.cli
+  relationship: direct
+  change_impact: Changes definitely affect reported implementation details
+- code:
+    path: loco-cli/src/commands/install.rs
+  concept:
+  - EX-Installer source checkout management
+  - compile-to-directory shared pipeline
+  - loco-cli install subcommand
+  - auto-select-config patch
+  report:
+  - impl.ex-installer
+  relationship: direct
+  change_impact: Changes definitely affect reported implementation details
+- code:
+    path: loco-cli/src/commands/mod.rs
+  concept:
+  - CLI tool
+  - automatic HW allocation
+  - config board add / config instance add
+  - init (project scaffolding)
+  - check (type-check only)
+  - pipeline stages (6 in Session::compile + CLI-level rendering)
+  - manifest discovery
+  - module system
+  - build (full pipeline)
+  report:
+  - report.ch01.solution-overview
+  - report.ch04.cli
+  relationship: supporting
+  change_impact: Changes may affect supporting context in report
+- code:
+    path: loco-cli/src/main.rs
+  concept:
+  - CLI tool
+  - objective assessment
+  - automatic HW allocation
+  - config board add / config instance add
+  - pipeline implementation (6 stages + CLI rendering)
+  - Rail language definition
+  - CLI tooling
+  - init (project scaffolding)
+  - check (type-check only)
+  - pipeline stages (6 in Session::compile + CLI-level rendering)
+  - manifest discovery
+  - module system
+  - build (full pipeline)
+  report:
+  - report.ch01.solution-overview
+  - report.ch04.cli
+  - report.ch06.results
+  relationship: direct
+  change_impact: Changes definitely affect reported implementation details
+- code:
+    path: loco-core/Cargo.toml
+  concept:
+  - Rust, logos, chumsky, bumpalo, lasso, ariadne
+  - parser library comparison (chumsky vs lalrpop vs pest)
+  - serde+toml, clap, dialoguer
+  - loco-core vs loco-cli separation
+  - workspace organization
+  report:
+  - report.ch03.crate-structure
+  - report.ch03.technology-choices
+  relationship: direct
+  change_impact: Changes definitely affect reported implementation details
+- code:
+    path: loco-core/src/codegen/hw/allocator.rs
+  concept:
+  - I2C reserved address range enforcement (0x00-0x07, 0x78-0x7F)
+  - configurable VPIN floor in hardware.toml (default 100)
+  - BoardType.driver (Mcp23017/Pcf8574/Pca9685Servo) for HAL() emission
+  - codegen tests
+  - pipeline implementation (6 stages + CLI rendering)
+  - DCC-EX firmware
+  - VPIN assignment
+  - unit test coverage by module
+  - VPIN assignment algorithm
+  - hardware.toml configuration
+  - optimizer tests
+  - pin capabilities (DigitalIn, DigitalOut)
+  - HAL() board declaration emission (HAL line per allocated board)
+  - Rail language definition
+  - device MakeComposite pin replacement
+  - type checker tests (19 error categories)
+  - BoardType.driver field (Mcp23017/Pcf8574/Pca9685Servo)
+  - DefStore tests
+  - configurable vpin_floor (default 100) avoiding onboard pin ranges
+  - AllocationResult
+  - allocation before optimization
+  - board instance VPIN range computation
+  - VPIN abstraction
+  - CLI tooling
+  - I2C address ranges
+  - HW allocation tests
+  - objective assessment
+  - I2C expansion boards
+  - board types and instances
+  - wiring report generation
+  report:
+  - report.ch02.dccex
+  - report.ch03.hardware-config
+  - report.ch04.hw-allocation
+  - report.ch05.unit-tests
+  - report.ch06.results
+  relationship: direct
+  change_impact: Changes definitely affect reported implementation details
+- code:
+    path: loco-core/src/codegen/hw/config.rs
+  concept:
+  - I2C reserved address range enforcement (0x00-0x07, 0x78-0x7F)
+  - configurable VPIN floor in hardware.toml (default 100)
+  - BoardType.driver (Mcp23017/Pcf8574/Pca9685Servo) for HAL() emission
+  - DCC-EX firmware
+  - VPIN assignment
+  - VPIN assignment algorithm
+  - hardware.toml configuration
+  - pin capabilities (DigitalIn, DigitalOut)
+  - HAL() board declaration emission (HAL line per allocated board)
+  - device MakeComposite pin replacement
+  - BoardType.driver field (Mcp23017/Pcf8574/Pca9685Servo)
+  - configurable vpin_floor (default 100) avoiding onboard pin ranges
+  - AllocationResult
+  - allocation before optimization
+  - board instance VPIN range computation
+  - VPIN abstraction
+  - I2C address ranges
+  - I2C expansion boards
+  - board types and instances
+  - wiring report generation
+  report:
+  - report.ch02.dccex
+  - report.ch03.hardware-config
+  - report.ch04.hw-allocation
+  relationship: direct
+  change_impact: Changes definitely affect reported implementation details
+- code:
+    path: loco-core/src/codegen/ir.rs
+  concept:
+  - sequences, routes, automations
+  - device definitions (TURNOUT, SIGNAL, SENSOR)
+  - startup sequence
+  - LowerCtx (sequence ID tracking, binding resolution)
+  - on <condition> { body } syntax
+  - timing and sensors
+  - block management
+  - device definition emission
+  - 6 condition-typed triggers (is_red/is_green/is_amber/is_closed/is_thrown/is_active)
+  - EXRAIL virtual machine
+  - conditions
+  - sequence structure
+  - 'two-subpass lowering (Pass 0: definitions, Pass 1: sequences)'
+  - device control
+  - real lowered bodies (replacing stubbed DONE-only output)
+  - EXRAIL macro language
+  - FreeIntrinsicCall lowering (DELAY/DELAYMINS/RANDWAIT)
+  - device definitions
+  - ONRED/ONAMBER/ONGREEN/ONCLOSE/ONTHROW/ONSENSOR opcodes
+  - IntrinsicCall to EXRAIL mapping
+  - flow control
+  - event handlers
+  - bytecode execution model
+  - procedure/route/automation distinction
+  - locomotive control
+  report:
+  - impl.event-handler-bodies
+  - report.appendix.exrail
+  - report.ch02.exrail
+  - report.ch04.lowering
+  relationship: direct
+  change_impact: Changes definitely affect reported implementation details
+- code:
+    path: loco-core/src/codegen/lower/ctx.rs
+  concept:
+  - startup sequence
+  - FreeIntrinsicCall lowering (DELAY/DELAYMINS/RANDWAIT)
+  - LowerCtx (sequence ID tracking, binding resolution)
+  - IntrinsicCall to EXRAIL mapping
+  - device definition emission
+  - procedure/route/automation distinction
+  - 'two-subpass lowering (Pass 0: definitions, Pass 1: sequences)'
+  report:
+  - report.ch04.lowering
+  relationship: direct
+  change_impact: Changes definitely affect reported implementation details
+- code:
+    path: loco-core/src/codegen/lower/device.rs
+  concept:
+  - startup sequence
+  - FreeIntrinsicCall lowering (DELAY/DELAYMINS/RANDWAIT)
+  - LowerCtx (sequence ID tracking, binding resolution)
+  - IntrinsicCall to EXRAIL mapping
+  - device definition emission
+  - procedure/route/automation distinction
+  - 'two-subpass lowering (Pass 0: definitions, Pass 1: sequences)'
+  report:
+  - report.ch04.lowering
+  relationship: direct
+  change_impact: Changes definitely affect reported implementation details
+- code:
+    path: loco-core/src/codegen/lower/events.rs
+  concept:
+  - real lowered bodies (replacing stubbed DONE-only output)
+  - 6 condition-typed triggers (is_red/is_green/is_amber/is_closed/is_thrown/is_active)
+  - ONRED/ONAMBER/ONGREEN/ONCLOSE/ONTHROW/ONSENSOR opcodes
+  - on <condition> { body } syntax
+  report:
+  - impl.event-handler-bodies
+  relationship: direct
+  change_impact: Changes definitely affect reported implementation details
+- code:
+    path: loco-core/src/codegen/lower/expr.rs
+  concept:
+  - loco.stop()/set_speed() unsupported on device-bound locos (P1 gap)
+  - real lowered bodies (replacing stubbed DONE-only output)
+  - startup sequence
+  - free_intrinsics! macro generating FreeIntrinsicCall
+  - FreeIntrinsicCall lowering (DELAY/DELAYMINS/RANDWAIT)
+  - 6 condition-typed triggers (is_red/is_green/is_amber/is_closed/is_thrown/is_active)
+  - loco.forward()/reverse() emit XFWD/XREV (real explicit-cab opcodes)
+  - LowerCtx (sequence ID tracking, binding resolution)
+  - on <condition> { body } syntax
+  - FREE_INTRINSICS table registered as global procs
+  - ONRED/ONAMBER/ONGREEN/ONCLOSE/ONTHROW/ONSENSOR opcodes
+  - loco.stop()/set_speed() are compile errors (no EXRAIL explicit-cab form)
+  - delay(ms) / delay_mins(mins) / delay_random(min_ms, max_ms)
+  - IntrinsicCall to EXRAIL mapping
+  - device definition emission
+  - loco.function_on()/function_off() emit XFON/XFOFF
+  - procedure/route/automation distinction
+  - 'two-subpass lowering (Pass 0: definitions, Pass 1: sequences)'
+  report:
+  - impl.event-handler-bodies
+  - impl.free-intrinsics
+  - impl.loco-method-status
+  - report.ch04.lowering
+  relationship: direct
+  change_impact: Changes definitely affect reported implementation details
+- code:
+    path: loco-core/src/codegen/lower/mod.rs
+  concept:
+  - device definitions (TURNOUT, SIGNAL, SENSOR)
+  - parsing, name resolution, type checking
+  - startup sequence
+  - deferred language features
+  - LowerCtx (sequence ID tracking, binding resolution)
+  - codegen tests
+  - unit test coverage by module
+  - device definition emission
+  - inlining implementation
+  - error model (Diagnostic, CompileError, LowerError)
+  - optimizer tests
+  - optimization, lowering, rendering
+  - AST arena allocation
+  - EXRAIL virtual machine
+  - hardware allocation
+  - actor state machine silent compilation
+  - type checker tests (19 error categories)
+  - DefStore tests
+  - 'two-subpass lowering (Pass 0: definitions, Pass 1: sequences)'
+  - device types, composites, procedures
+  - EXRAIL macro language
+  - FreeIntrinsicCall lowering (DELAY/DELAYMINS/RANDWAIT)
+  - CLI tooling
+  - procedure/route/automation distinction
+  - deferred language features (for, automation, layout, pin, float, string, char)
+  - typed ID pools
+  - pipeline stages (6 in Session::compile + CLI-level rendering)
+  - IntrinsicCall to EXRAIL mapping
+  - LSP integration
+  - WebAssembly build
+  - loco.stop()/set_speed() unsupported on device-bound locos (new P1 gap)
+  - HW allocation tests
+  - P0 gap resolution (loco context, AT, concurrency, dispatch)
+  - P0 gaps CLOSED (loco explicit-cab opcodes, AT/AFTER, launch/fork/send all working)
+  - event handlers
+  - bytecode execution model
+  - sequences, routes, automations
+  - pipeline orchestration
+  - P1 important gaps (inlining, RESERVE/FREE, FOLLOW, ROUTE/AUTOMATION labels)
+  - block reservation, sequence looping, route/automation labels
+  report:
+  - report.ch02.exrail
+  - report.ch03.architecture
+  - report.ch03.functional-requirements
+  - report.ch04.lowering
+  - report.ch05.limitations
+  - report.ch05.unit-tests
+  - report.ch06.future-work
+  relationship: direct
+  change_impact: Changes definitely affect reported implementation details
+- code:
+    path: loco-core/src/codegen/lower/sequence.rs
+  concept:
+  - startup sequence
+  - FreeIntrinsicCall lowering (DELAY/DELAYMINS/RANDWAIT)
+  - LowerCtx (sequence ID tracking, binding resolution)
+  - IntrinsicCall to EXRAIL mapping
+  - device definition emission
+  - procedure/route/automation distinction
+  - 'two-subpass lowering (Pass 0: definitions, Pass 1: sequences)'
+  report:
+  - report.ch04.lowering
+  relationship: direct
+  change_impact: Changes definitely affect reported implementation details
+- code:
+    path: loco-core/src/codegen/render/definitions.rs
+  concept:
+  - ROSTER(id,"name","") string emission
+  - C string literal escaping for safety
+  - device definition sorting
+  - DONE terminator
+  - escape of PRINT/SERIAL/BROADCAST/LCD text
+  - escape of ROSTER name/functions
+  - escape of ROUTE/AUTOMATION descriptions
+  - C string escaping (user-supplied strings escaped for C++ safety)
+  - SIGNAL(red,amber,green) 3-pin emission
+  - include guard structure
+  - myAutomation.h output
+  - wiring_report.txt generation
+  report:
+  - impl.renderer-escape
+  - report.ch04.rendering
+  relationship: direct
+  change_impact: Changes definitely affect reported implementation details
+- code:
+    path: loco-core/src/codegen/render/escape.rs
+  concept:
+  - escape of PRINT/SERIAL/BROADCAST/LCD text
+  - C string literal escaping for safety
+  - escape of ROUTE/AUTOMATION descriptions
+  - escape of ROSTER name/functions
+  report:
+  - impl.renderer-escape
+  relationship: direct
+  change_impact: Changes definitely affect reported implementation details
+- code:
+    path: loco-core/src/codegen/render/events.rs
+  concept:
+  - ROSTER(id,"name","") string emission
+  - real lowered bodies (replacing stubbed DONE-only output)
+  - device definition sorting
+  - DONE terminator
+  - 6 condition-typed triggers (is_red/is_green/is_amber/is_closed/is_thrown/is_active)
+  - C string escaping (user-supplied strings escaped for C++ safety)
+  - on <condition> { body } syntax
+  - ONRED/ONAMBER/ONGREEN/ONCLOSE/ONTHROW/ONSENSOR opcodes
+  - SIGNAL(red,amber,green) 3-pin emission
+  - include guard structure
+  - myAutomation.h output
+  - wiring_report.txt generation
+  report:
+  - impl.event-handler-bodies
+  - report.ch04.rendering
+  relationship: direct
+  change_impact: Changes definitely affect reported implementation details
+- code:
+    path: loco-core/src/codegen/render/mod.rs
+  concept:
+  - device definitions (TURNOUT, SIGNAL, SENSOR)
+  - C string literal escaping for safety
+  - parsing, name resolution, type checking
+  - codegen tests
+  - C string escaping (user-supplied strings escaped for C++ safety)
+  - unit test coverage by module
+  - error model (Diagnostic, CompileError, LowerError)
+  - optimizer tests
+  - optimization, lowering, rendering
+  - escape of PRINT/SERIAL/BROADCAST/LCD text
+  - AST arena allocation
+  - EXRAIL virtual machine
+  - hardware allocation
+  - type checker tests (19 error categories)
+  - myAutomation.h output
+  - DefStore tests
+  - ROSTER(id,"name","") string emission
+  - device types, composites, procedures
+  - EXRAIL macro language
+  - CLI tooling
+  - typed ID pools
+  - pipeline stages (6 in Session::compile + CLI-level rendering)
+  - include guard structure
+  - HW allocation tests
+  - device definition sorting
+  - DONE terminator
+  - escape of ROSTER name/functions
+  - escape of ROUTE/AUTOMATION descriptions
+  - event handlers
+  - SIGNAL(red,amber,green) 3-pin emission
+  - bytecode execution model
+  - sequences, routes, automations
+  - pipeline orchestration
+  - wiring_report.txt generation
+  report:
+  - impl.renderer-escape
+  - report.ch02.exrail
+  - report.ch03.architecture
+  - report.ch03.functional-requirements
+  - report.ch04.rendering
+  - report.ch05.unit-tests
+  relationship: direct
+  change_impact: Changes definitely affect reported implementation details
+- code:
+    path: loco-core/src/codegen/render/statements.rs
+  concept:
+  - ROSTER(id,"name","") string emission
+  - C string literal escaping for safety
+  - device definition sorting
+  - DONE terminator
+  - escape of PRINT/SERIAL/BROADCAST/LCD text
+  - escape of ROSTER name/functions
+  - escape of ROUTE/AUTOMATION descriptions
+  - C string escaping (user-supplied strings escaped for C++ safety)
+  - SIGNAL(red,amber,green) 3-pin emission
+  - include guard structure
+  - myAutomation.h output
+  - wiring_report.txt generation
+  report:
+  - impl.renderer-escape
+  - report.ch04.rendering
+  relationship: direct
+  change_impact: Changes definitely affect reported implementation details
+- code:
+    path: loco-core/src/codegen/types.rs
+  concept:
+  - ROSTER(id,"name","") string emission
+  - device definition sorting
+  - DONE terminator
+  - C string escaping (user-supplied strings escaped for C++ safety)
+  - SIGNAL(red,amber,green) 3-pin emission
+  - include guard structure
+  - myAutomation.h output
+  - wiring_report.txt generation
+  report:
+  - report.ch04.rendering
+  relationship: supporting
+  change_impact: Changes may affect supporting context in report
+- code:
+    path: loco-core/src/compile.rs
+  concept:
+  - parsing, name resolution, type checking
+  - multi-stage compiler pipeline
+  - compiler architecture
+  - codegen tests
+  - pipeline implementation (6 stages + CLI rendering)
+  - ariadne diagnostic rendering
+  - unit test coverage by module
+  - DSL compiler architecture
+  - module system
+  - per-stage error collection
+  - external vs embedded DSLs
+  - error model (Diagnostic, CompileError, LowerError)
+  - optimizer tests
+  - CLI tool
+  - optimization, lowering, rendering
+  - AST arena allocation
+  - technology choices
+  - From trait conversions to Diagnostic
+  - Rail language definition
+  - hardware allocation
+  - 8 LowerErrorKind variants
+  - type checker tests (19 error categories)
+  - PipelineError aggregation
+  - DefStore tests
+  - compile-time error checking
+  - three error types (Diagnostic, CompileError, LowerError)
+  - device types, composites, procedures
+  - automated HW pin allocation
+  - functional requirements
+  - CLI tooling
+  - full compiler pipeline implementation
+  - typed ID pools
+  - pipeline stages (6 in Session::compile + CLI-level rendering)
+  - Rail language design
+  - non-functional requirements
+  - validation and CI
+  - HW allocation tests
+  - objective assessment
+  - automatic HW allocation
+  - three error types
+  - 21 CompileErrorKind variants
+  - when to build a DSL
+  - pipeline orchestration
+  report:
+  - report.ch01.objectives
+  - report.ch01.solution-overview
+  - report.ch02.dsl
+  - report.ch03.architecture
+  - report.ch03.error-model
+  - report.ch03.functional-requirements
+  - report.ch03.requirements
+  - report.ch04.error-handling
+  - report.ch04.implementation
+  - report.ch05.unit-tests
+  - report.ch06.results
+  relationship: direct
+  change_impact: Changes definitely affect reported implementation details
+- code:
+    path: loco-core/src/core/id.rs
+  concept:
+  - error model (Diagnostic, CompileError, LowerError)
+  - AST arena allocation
+  - per-block expression pools
+  - bumpalo arena allocation
+  - typed ID pools
+  - pipeline stages (6 in Session::compile + CLI-level rendering)
+  - two-phase construction
+  - pipeline orchestration
+  report:
+  - report.ch03.architecture
+  - report.ch03.memory-model
+  relationship: direct
+  change_impact: Changes definitely affect reported implementation details
+- code:
+    path: loco-core/src/core/id_map.rs
+  concept:
+  - error model (Diagnostic, CompileError, LowerError)
+  - AST arena allocation
+  - per-block expression pools
+  - bumpalo arena allocation
+  - typed ID pools
+  - pipeline stages (6 in Session::compile + CLI-level rendering)
+  - two-phase construction
+  - pipeline orchestration
+  report:
+  - report.ch03.architecture
+  - report.ch03.memory-model
+  relationship: direct
+  change_impact: Changes definitely affect reported implementation details
+- code:
+    path: loco-core/src/core/id_vec.rs
+  concept:
+  - error model (Diagnostic, CompileError, LowerError)
+  - AST arena allocation
+  - per-block expression pools
+  - bumpalo arena allocation
+  - typed ID pools
+  - pipeline stages (6 in Session::compile + CLI-level rendering)
+  - two-phase construction
+  - pipeline orchestration
+  report:
+  - report.ch03.architecture
+  - report.ch03.memory-model
+  relationship: direct
+  change_impact: Changes definitely affect reported implementation details
+- code:
+    path: loco-core/src/error.rs
+  concept:
+  - error model (Diagnostic, CompileError, LowerError)
+  - no unification variables
+  - three error types (Diagnostic, CompileError, LowerError)
+  - method call resolution deferred from name resolution
+  - bottom-up type synthesis
+  - AST arena allocation
+  - key inference rules
+  - From trait conversions to Diagnostic
+  - ariadne diagnostic rendering
+  - 8 LowerErrorKind variants
+  - three error types
+  - typed ID pools
+  - pipeline stages (6 in Session::compile + CLI-level rendering)
+  - PipelineError aggregation
+  - TcSnapshot (nodes + resolved maps)
+  - 21 CompileErrorKind variants
+  - per-stage error collection
+  - pipeline orchestration
+  report:
+  - report.ch03.architecture
+  - report.ch03.error-model
+  - report.ch04.error-handling
+  - report.ch04.type-checking
+  relationship: direct
+  change_impact: Changes definitely affect reported implementation details
+- code:
+    path: loco-core/src/lib.rs
+  concept:
+  - compile-time error checking
+  - non-functional requirements
+  - CLI tool
+  - automated HW pin allocation
+  - validation and CI
+  - functional requirements
+  - multi-stage compiler pipeline
+  - compiler architecture
+  - automatic HW allocation
+  - objective assessment
+  - technology choices
+  - CLI tooling
+  - Rail language definition
+  - pipeline implementation (6 stages + CLI rendering)
+  - pipeline stages (6 in Session::compile + CLI-level rendering)
+  - module system
+  - Rail language design
+  report:
+  - report.ch01.objectives
+  - report.ch01.solution-overview
+  - report.ch03.requirements
+  - report.ch06.results
+  relationship: supporting
+  change_impact: Changes may affect supporting context in report
+- code:
+    path: loco-core/src/optimizer/driver.rs
+  concept:
+  - specialization (monomorphization, including device-typed args)
+  - error model (Diagnostic, CompileError, LowerError)
+  - convergence-based termination
+  - dead code elimination with liveness analysis
+  - pass ordering rationale
+  - AST arena allocation
+  - constant folding
+  - shared walk_block/walk_block_mut traversal utilities
+  - fixed-point optimization loop (unbounded, convergence-based)
+  - typed ID pools
+  - pipeline stages (6 in Session::compile + CLI-level rendering)
+  - route/automation unconditional DCE roots
+  - inlining (stub)
+  - unbounded fixed-point optimization loop (no 20-iteration cap)
+  - pipeline orchestration
+  report:
+  - impl.optimizer-unbounded
+  - report.ch03.architecture
+  - report.ch04.optimization
+  relationship: direct
+  change_impact: Changes definitely affect reported implementation details
+- code:
+    path: loco-core/src/optimizer/passes/allocate.rs
+  concept:
+  - parsing, name resolution, type checking
+  - I2C reserved address range enforcement (0x00-0x07, 0x78-0x7F)
+  - configurable VPIN floor in hardware.toml (default 100)
+  - BoardType.driver (Mcp23017/Pcf8574/Pca9685Servo) for HAL() emission
+  - VPIN assignment
+  - VPIN assignment algorithm
+  - hardware.toml configuration
+  - error model (Diagnostic, CompileError, LowerError)
+  - optimization, lowering, rendering
+  - pin capabilities (DigitalIn, DigitalOut)
+  - AST arena allocation
+  - HAL() board declaration emission (HAL line per allocated board)
+  - hardware allocation
+  - device MakeComposite pin replacement
+  - BoardType.driver field (Mcp23017/Pcf8574/Pca9685Servo)
+  - configurable vpin_floor (default 100) avoiding onboard pin ranges
+  - AllocationResult
+  - device types, composites, procedures
+  - board instance VPIN range computation
+  - allocation before optimization
+  - CLI tooling
+  - typed ID pools
+  - pipeline stages (6 in Session::compile + CLI-level rendering)
+  - I2C address ranges
+  - board types and instances
+  - wiring report generation
+  - pipeline orchestration
+  report:
+  - report.ch03.architecture
+  - report.ch03.functional-requirements
+  - report.ch03.hardware-config
+  - report.ch04.hw-allocation
+  relationship: direct
+  change_impact: Changes definitely affect reported implementation details
+- code:
+    path: loco-core/src/optimizer/passes/const_fold.rs
+  concept:
+  - specialization (monomorphization, including device-typed args)
+  - HW allocation tests
+  - dead code elimination with liveness analysis
+  - pass ordering rationale
+  - optimizer tests
+  - constant folding
+  - codegen tests
+  - shared walk_block/walk_block_mut traversal utilities
+  - fixed-point optimization loop (unbounded, convergence-based)
+  - unit test coverage by module
+  - type checker tests (19 error categories)
+  - route/automation unconditional DCE roots
+  - DefStore tests
+  - inlining (stub)
+  report:
+  - report.ch04.optimization
+  - report.ch05.unit-tests
+  relationship: direct
+  change_impact: Changes definitely affect reported implementation details
+- code:
+    path: loco-core/src/optimizer/passes/dce.rs
+  concept:
+  - specialization (monomorphization, including device-typed args)
+  - HW allocation tests
+  - dead code elimination with liveness analysis
+  - pass ordering rationale
+  - optimizer tests
+  - constant folding
+  - codegen tests
+  - shared walk_block/walk_block_mut traversal utilities
+  - fixed-point optimization loop (unbounded, convergence-based)
+  - unit test coverage by module
+  - type checker tests (19 error categories)
+  - route/automation unconditional DCE roots
+  - DefStore tests
+  - inlining (stub)
+  report:
+  - report.ch04.optimization
+  - report.ch05.unit-tests
+  relationship: direct
+  change_impact: Changes definitely affect reported implementation details
+- code:
+    path: loco-core/src/optimizer/passes/inline.rs
+  concept:
+  - dead code elimination with liveness analysis
+  - deferred language features
+  - codegen tests
+  - fixed-point optimization loop (unbounded, convergence-based)
+  - unit test coverage by module
+  - inlining implementation
+  - optimizer tests
+  - specialization (monomorphization, including device-typed args)
+  - constant folding
+  - actor state machine silent compilation
+  - type checker tests (19 error categories)
+  - DefStore tests
+  - pass ordering rationale
+  - deferred language features (for, automation, layout, pin, float, string, char)
+  - LSP integration
+  - route/automation unconditional DCE roots
+  - WebAssembly build
+  - loco.stop()/set_speed() unsupported on device-bound locos (new P1 gap)
+  - HW allocation tests
+  - P0 gap resolution (loco context, AT, concurrency, dispatch)
+  - P0 gaps CLOSED (loco explicit-cab opcodes, AT/AFTER, launch/fork/send all working)
+  - shared walk_block/walk_block_mut traversal utilities
+  - inlining (stub)
+  - P1 important gaps (inlining, RESERVE/FREE, FOLLOW, ROUTE/AUTOMATION labels)
+  - block reservation, sequence looping, route/automation labels
+  report:
+  - report.ch04.optimization
+  - report.ch05.limitations
+  - report.ch05.unit-tests
+  - report.ch06.future-work
+  relationship: direct
+  change_impact: Changes definitely affect reported implementation details
+- code:
+    path: loco-core/src/optimizer/passes/mod.rs
+  concept:
+  - convergence-based termination
+  - unbounded fixed-point optimization loop (no 20-iteration cap)
+  report:
+  - impl.optimizer-unbounded
+  relationship: supporting
+  change_impact: Changes may affect supporting context in report
+- code:
+    path: loco-core/src/optimizer/passes/specialize.rs
+  concept:
+  - specialization (monomorphization, including device-typed args)
+  - HW allocation tests
+  - dead code elimination with liveness analysis
+  - pass ordering rationale
+  - optimizer tests
+  - constant folding
+  - codegen tests
+  - shared walk_block/walk_block_mut traversal utilities
+  - fixed-point optimization loop (unbounded, convergence-based)
+  - unit test coverage by module
+  - type checker tests (19 error categories)
+  - route/automation unconditional DCE roots
+  - DefStore tests
+  - inlining (stub)
+  report:
+  - report.ch04.optimization
+  - report.ch05.unit-tests
+  relationship: direct
+  change_impact: Changes definitely affect reported implementation details
+- code:
+    path: loco-core/src/parser/ast.rs
+  concept:
+  - deferred language features
+  - EBNF grammar
+  - keywords
+  - per-block expression pools
+  - statements
+  - P1 important gaps (inlining, RESERVE/FREE, FOLLOW, ROUTE/AUTOMATION labels)
+  - lexical elements
+  - literals
+  - two-phase construction
+  - inlining implementation
+  - declarations
+  - error model (Diagnostic, CompileError, LowerError)
+  - built-in device types (turnout, servo_turnout, dcc_turnout, virtual_turnout, signal,
+    dcc_signal, servo_signal, sensor, loco, roster, pin)
+  - three namespaces (type, value, state)
+  - arena allocation with borrow checker
+  - AST arena allocation
+  - EXRAIL undocumented behaviors
+  - actor state machine silent compilation
+  - chumsky combinator parser
+  - program structure
+  - device fields (e.g. signal has red_pin, amber_pin, green_pin)
+  - arena allocation via ParseState
+  - import system
+  - deferred language features (for, automation, layout, pin, float, string, char)
+  - typed ID pools
+  - type system (Int, Bool, Pin, Condition, Device, Composite)
+  - pipeline stages (6 in Session::compile + CLI-level rendering)
+  - LSP integration
+  - expressions
+  - WebAssembly build
+  - loco.stop()/set_speed() unsupported on device-bound locos (new P1 gap)
+  - P0 gap resolution (loco context, AT, concurrency, dispatch)
+  - P0 gaps CLOSED (loco explicit-cab opcodes, AT/AFTER, launch/fork/send all working)
+  - declarations (bindings, procedures, composites)
+  - Pratt expression precedence (5 levels)
+  - AST type hierarchy (Program, ExprKind with 10 variants)
+  - DSL simplicity vs expressiveness tradeoff
+  - bumpalo arena allocation
+  - NodeId generation
+  - error recovery with chumsky::either
+  - event handler syntax (on <condition> { body })
+  - types
+  - pipeline orchestration
+  - Rail language syntax and semantics
+  - block reservation, sequence looping, route/automation labels
+  report:
+  - report.appendix.grammar
+  - report.ch03.architecture
+  - report.ch03.memory-model
+  - report.ch03.rail-language
+  - report.ch04.parser
+  - report.ch05.limitations
+  - report.ch06.challenges
+  - report.ch06.future-work
+  relationship: direct
+  change_impact: Changes definitely affect reported implementation details
+- code:
+    path: loco-core/src/parser/combinator/
+  concept:
+  - arena allocation via ParseState
+  - AST type hierarchy (Program, ExprKind with 10 variants)
+  - Pratt expression precedence (5 levels)
+  - NodeId generation
+  - error recovery with chumsky::either
+  - chumsky combinator parser
+  report:
+  - report.ch04.parser
+  relationship: direct
+  change_impact: Changes definitely affect reported implementation details
+- code:
+    path: loco-core/src/parser/combinator/event_handler.rs
+  concept:
+  - real lowered bodies (replacing stubbed DONE-only output)
+  - 6 condition-typed triggers (is_red/is_green/is_amber/is_closed/is_thrown/is_active)
+  - ONRED/ONAMBER/ONGREEN/ONCLOSE/ONTHROW/ONSENSOR opcodes
+  - on <condition> { body } syntax
+  report:
+  - impl.event-handler-bodies
+  relationship: direct
+  change_impact: Changes definitely affect reported implementation details
+- code:
+    path: loco-core/src/parser/lexer.rs
+  concept:
+  - codegen tests
+  - keywords
+  - statements
+  - unit test coverage by module
+  - lexical elements
+  - literals
+  - declarations
+  - logos-based lexer
+  - optimizer tests
+  - type checker tests (19 error categories)
+  - DefStore tests
+  - program structure
+  - zero-copy tokenization
+  - token types (28 keyword tokens, 17 punctuation tokens, 3 literal-carrying variants)
+  - identifier interning via lasso
+  - expressions
+  - HW allocation tests
+  - lex() and lex_with_errors() entry points
+  - types
+  - EBNF grammar
+  report:
+  - report.appendix.grammar
+  - report.ch04.lexer
+  - report.ch05.unit-tests
+  relationship: direct
+  change_impact: Changes definitely affect reported implementation details
+- code:
+    path: loco-core/src/parser/mod.rs
+  concept:
+  - arena allocation via ParseState
+  - device types, composites, procedures
+  - parsing, name resolution, type checking
+  - optimization, lowering, rendering
+  - AST type hierarchy (Program, ExprKind with 10 variants)
+  - CLI tooling
+  - hardware allocation
+  - Pratt expression precedence (5 levels)
+  - NodeId generation
+  - DSL compiler architecture
+  - chumsky combinator parser
+  - error recovery with chumsky::either
+  - when to build a DSL
+  - external vs embedded DSLs
+  report:
+  - report.ch02.dsl
+  - report.ch03.functional-requirements
+  - report.ch04.parser
+  relationship: direct
+  change_impact: Changes definitely affect reported implementation details
+- code:
+    path: loco-core/src/parser/pretty/mod.rs
+  concept:
+  - AST pretty printing for debugging
+  report:
+  - impl.pretty-printer
+  relationship: direct
+  change_impact: Changes definitely affect reported implementation details
+- code:
+    path: loco-core/src/semantic/check/builder.rs
+  concept:
+  - error model (Diagnostic, CompileError, LowerError)
+  - HirBlock per-block expression pools
+  - AST arena allocation
+  - per-block IdVec<HirExpr> scoping
+  - typed ID pools
+  - pipeline stages (6 in Session::compile + CLI-level rendering)
+  - HirProgram structure
+  - key translations (Lit→Const, Path→BindRef, Call→Call, MethodCall→IntrinsicCall)
+  - Id<HirExpr> cross-block aliasing prevention
+  - pipeline orchestration
+  report:
+  - report.ch03.architecture
+  - report.ch04.hir
+  relationship: direct
+  change_impact: Changes definitely affect reported implementation details
+- code:
+    path: loco-core/src/semantic/check/module_tree.rs
+  concept:
+  - device fields (e.g. signal has red_pin, amber_pin, green_pin)
+  - DefStore with two-phase ID construction
+  - file discovery (walkdir)
+  - declarations (bindings, procedures, composites)
+  - six-pass name resolution sub-pipeline
+  - import system
+  - RibStack lexical scoping
+  - name declaration (two-phase)
+  - type system (Int, Bool, Pin, Condition, Device, Composite)
+  - built-in device types (turnout, servo_turnout, dcc_turnout, virtual_turnout, signal,
+    dcc_signal, servo_signal, sensor, loco, roster, pin)
+  - event handler syntax (on <condition> { body })
+  - built-in registration
+  - import resolution with circular detection
+  - program structure
+  - Rail language syntax and semantics
+  - three namespaces (type, value, state)
+  report:
+  - report.ch03.rail-language
+  - report.ch04.name-resolution
+  relationship: direct
+  change_impact: Changes definitely affect reported implementation details
+- code:
+    path: loco-core/src/semantic/check/namespace.rs
+  concept:
+  - device fields (e.g. signal has red_pin, amber_pin, green_pin)
+  - DefStore with two-phase ID construction
+  - file discovery (walkdir)
+  - declarations (bindings, procedures, composites)
+  - six-pass name resolution sub-pipeline
+  - import system
+  - RibStack lexical scoping
+  - name declaration (two-phase)
+  - type system (Int, Bool, Pin, Condition, Device, Composite)
+  - built-in device types (turnout, servo_turnout, dcc_turnout, virtual_turnout, signal,
+    dcc_signal, servo_signal, sensor, loco, roster, pin)
+  - event handler syntax (on <condition> { body })
+  - built-in registration
+  - import resolution with circular detection
+  - program structure
+  - Rail language syntax and semantics
+  - three namespaces (type, value, state)
+  report:
+  - report.ch03.rail-language
+  - report.ch04.name-resolution
+  relationship: direct
+  change_impact: Changes definitely affect reported implementation details
+- code:
+    path: loco-core/src/semantic/check/resolve.rs
+  concept:
+  - DefStore with two-phase ID construction
+  - file discovery (walkdir)
+  - six-pass name resolution sub-pipeline
+  - RibStack lexical scoping
+  - built-in registration
+  - import resolution with circular detection
+  - name declaration (two-phase)
+  report:
+  - report.ch04.name-resolution
+  relationship: direct
+  change_impact: Changes definitely affect reported implementation details
+- code:
+    path: loco-core/src/semantic/check/rib.rs
+  concept:
+  - DefStore with two-phase ID construction
+  - file discovery (walkdir)
+  - six-pass name resolution sub-pipeline
+  - RibStack lexical scoping
+  - built-in registration
+  - import resolution with circular detection
+  - name declaration (two-phase)
+  report:
+  - report.ch04.name-resolution
+  relationship: direct
+  change_impact: Changes definitely affect reported implementation details
+- code:
+    path: loco-core/src/semantic/check/store.rs
+  concept:
+  - DefStore with two-phase ID construction
+  - HW allocation tests
+  - DefStore tests
+  - file discovery (walkdir)
+  - six-pass name resolution sub-pipeline
+  - codegen tests
+  - per-block expression pools
+  - RibStack lexical scoping
+  - bumpalo arena allocation
+  - typed ID pools
+  - unit test coverage by module
+  - type checker tests (19 error categories)
+  - two-phase construction
+  - built-in registration
+  - import resolution with circular detection
+  - optimizer tests
+  - name declaration (two-phase)
+  report:
+  - report.ch03.memory-model
+  - report.ch04.name-resolution
+  - report.ch05.unit-tests
+  relationship: direct
+  change_impact: Changes definitely affect reported implementation details
+- code:
+    path: loco-core/src/semantic/check/typechecker.rs
+  concept:
+  - no unification variables
+  - parsing, name resolution, type checking
+  - codegen tests
+  - pipeline implementation (6 stages + CLI rendering)
+  - ariadne diagnostic rendering
+  - unit test coverage by module
+  - per-stage error collection
+  - error model (Diagnostic, CompileError, LowerError)
+  - optimizer tests
+  - optimization, lowering, rendering
+  - bottom-up type synthesis
+  - AST arena allocation
+  - hardware allocation
+  - Rail language definition
+  - type checker tests (19 error categories)
+  - PipelineError aggregation
+  - DefStore tests
+  - device types, composites, procedures
+  - method call resolution deferred from name resolution
+  - key inference rules
+  - CLI tooling
+  - typed ID pools
+  - pipeline stages (6 in Session::compile + CLI-level rendering)
+  - TcSnapshot (nodes + resolved maps)
+  - HW allocation tests
+  - objective assessment
+  - three error types
+  - 21 CompileErrorKind variants
+  - pipeline orchestration
+  report:
+  - report.ch03.architecture
+  - report.ch03.error-model
+  - report.ch03.functional-requirements
+  - report.ch04.type-checking
+  - report.ch05.unit-tests
+  - report.ch06.results
+  relationship: direct
+  change_impact: Changes definitely affect reported implementation details
+- code:
+    path: loco-core/src/semantic/env/builtins.rs
+  concept:
+  - loco.stop()/set_speed() unsupported on device-bound locos (P1 gap)
+  - six-pass name resolution sub-pipeline
+  - codegen tests
+  - unit test coverage by module
+  - import resolution with circular detection
+  - optimizer tests
+  - built-in device types (turnout, servo_turnout, dcc_turnout, virtual_turnout, signal,
+    dcc_signal, servo_signal, sensor, loco, roster, pin)
+  - three namespaces (type, value, state)
+  - type checker tests (19 error categories)
+  - DefStore tests
+  - program structure
+  - device fields (e.g. signal has red_pin, amber_pin, green_pin)
+  - free_intrinsics! macro generating FreeIntrinsicCall
+  - loco.forward()/reverse() emit XFWD/XREV (real explicit-cab opcodes)
+  - file discovery (walkdir)
+  - import system
+  - RibStack lexical scoping
+  - FREE_INTRINSICS table registered as global procs
+  - loco.stop()/set_speed() are compile errors (no EXRAIL explicit-cab form)
+  - type system (Int, Bool, Pin, Condition, Device, Composite)
+  - delay(ms) / delay_mins(mins) / delay_random(min_ms, max_ms)
+  - built-in registration
+  - name declaration (two-phase)
+  - DefStore with two-phase ID construction
+  - HW allocation tests
+  - declarations (bindings, procedures, composites)
+  - event handler syntax (on <condition> { body })
+  - loco.function_on()/function_off() emit XFON/XFOFF
+  - Rail language syntax and semantics
+  report:
+  - impl.free-intrinsics
+  - impl.loco-method-status
+  - report.ch03.rail-language
+  - report.ch04.name-resolution
+  - report.ch05.unit-tests
+  relationship: direct
+  change_impact: Changes definitely affect reported implementation details
+- code:
+    path: loco-core/src/semantic/env/declare.rs
+  concept:
+  - DefStore with two-phase ID construction
+  - file discovery (walkdir)
+  - six-pass name resolution sub-pipeline
+  - RibStack lexical scoping
+  - built-in registration
+  - import resolution with circular detection
+  - name declaration (two-phase)
+  report:
+  - report.ch04.name-resolution
+  relationship: direct
+  change_impact: Changes definitely affect reported implementation details
+- code:
+    path: loco-core/src/semantic/env/imports.rs
+  concept:
+  - DefStore with two-phase ID construction
+  - file discovery (walkdir)
+  - six-pass name resolution sub-pipeline
+  - RibStack lexical scoping
+  - built-in registration
+  - import resolution with circular detection
+  - name declaration (two-phase)
+  report:
+  - report.ch04.name-resolution
+  relationship: direct
+  change_impact: Changes definitely affect reported implementation details
+- code:
+    path: loco-core/src/semantic/env/mod.rs
+  concept:
+  - parsing, name resolution, type checking
+  - six-pass name resolution sub-pipeline
+  - DSL compiler architecture
+  - external vs embedded DSLs
+  - import resolution with circular detection
+  - error model (Diagnostic, CompileError, LowerError)
+  - optimization, lowering, rendering
+  - AST arena allocation
+  - hardware allocation
+  - device types, composites, procedures
+  - file discovery (walkdir)
+  - CLI tooling
+  - RibStack lexical scoping
+  - typed ID pools
+  - pipeline stages (6 in Session::compile + CLI-level rendering)
+  - built-in registration
+  - name declaration (two-phase)
+  - DefStore with two-phase ID construction
+  - when to build a DSL
+  - pipeline orchestration
+  report:
+  - report.ch02.dsl
+  - report.ch03.architecture
+  - report.ch03.functional-requirements
+  - report.ch04.name-resolution
+  relationship: direct
+  change_impact: Changes definitely affect reported implementation details
+- code:
+    path: loco-core/src/semantic/ir/device_method.rs
+  concept:
+  - loco.stop()/set_speed() unsupported on device-bound locos (P1 gap)
+  - loco.function_on()/function_off() emit XFON/XFOFF
+  - loco.stop()/set_speed() are compile errors (no EXRAIL explicit-cab form)
+  - loco.forward()/reverse() emit XFWD/XREV (real explicit-cab opcodes)
+  report:
+  - impl.loco-method-status
+  relationship: supporting
+  change_impact: Changes may affect supporting context in report
+- code:
+    path: loco-core/src/semantic/ir/free_intrinsic.rs
+  concept:
+  - FREE_INTRINSICS table registered as global procs
+  - delay(ms) / delay_mins(mins) / delay_random(min_ms, max_ms)
+  - free_intrinsics! macro generating FreeIntrinsicCall
+  report:
+  - impl.free-intrinsics
+  relationship: direct
+  change_impact: Changes definitely affect reported implementation details
+- code:
+    path: loco-core/src/semantic/ir/program.rs
+  concept:
+  - HirBlock per-block expression pools
+  - arena allocation with borrow checker
+  - EXRAIL undocumented behaviors
+  - per-block IdVec<HirExpr> scoping
+  - DSL simplicity vs expressiveness tradeoff
+  - per-block expression pools
+  - bumpalo arena allocation
+  - typed ID pools
+  - HirProgram structure
+  - key translations (Lit→Const, Path→BindRef, Call→Call, MethodCall→IntrinsicCall)
+  - two-phase construction
+  - Id<HirExpr> cross-block aliasing prevention
+  report:
+  - report.ch03.memory-model
+  - report.ch04.hir
+  - report.ch06.challenges
+  relationship: direct
+  change_impact: Changes definitely affect reported implementation details
+- code:
+    path: loco-core/src/semantic/ir/ty.rs
+  concept:
+  - device fields (e.g. signal has red_pin, amber_pin, green_pin)
+  - declarations (bindings, procedures, composites)
+  - import system
+  - type system (Int, Bool, Pin, Condition, Device, Composite)
+  - built-in device types (turnout, servo_turnout, dcc_turnout, virtual_turnout, signal,
+    dcc_signal, servo_signal, sensor, loco, roster, pin)
+  - event handler syntax (on <condition> { body })
+  - program structure
+  - Rail language syntax and semantics
+  - three namespaces (type, value, state)
+  report:
+  - report.ch03.rail-language
+  relationship: direct
+  change_impact: Changes definitely affect reported implementation details
+- code:
+    path: loco-core/src/semantic/ir/value.rs
+  concept:
+  - HirBlock per-block expression pools
+  - startup sequence
+  - free_intrinsics! macro generating FreeIntrinsicCall
+  - FreeIntrinsicCall lowering (DELAY/DELAYMINS/RANDWAIT)
+  - LowerCtx (sequence ID tracking, binding resolution)
+  - per-block IdVec<HirExpr> scoping
+  - FREE_INTRINSICS table registered as global procs
+  - delay(ms) / delay_mins(mins) / delay_random(min_ms, max_ms)
+  - IntrinsicCall to EXRAIL mapping
+  - Id<HirExpr> cross-block aliasing prevention
+  - HirProgram structure
+  - device definition emission
+  - key translations (Lit→Const, Path→BindRef, Call→Call, MethodCall→IntrinsicCall)
+  - procedure/route/automation distinction
+  - 'two-subpass lowering (Pass 0: definitions, Pass 1: sequences)'
+  report:
+  - impl.free-intrinsics
+  - report.ch04.hir
+  - report.ch04.lowering
+  relationship: direct
+  change_impact: Changes definitely affect reported implementation details
+- code:
+    path: loco-core/src/shared/diagnostic.rs
+  concept:
+  - error model (Diagnostic, CompileError, LowerError)
+  - three error types (Diagnostic, CompileError, LowerError)
+  - AST arena allocation
+  - From trait conversions to Diagnostic
+  - ariadne diagnostic rendering
+  - 8 LowerErrorKind variants
+  - three error types
+  - typed ID pools
+  - pipeline stages (6 in Session::compile + CLI-level rendering)
+  - PipelineError aggregation
+  - string interning via lasso
+  - 21 CompileErrorKind variants
+  - per-stage error collection
+  - diagnostic types
+  - pipeline orchestration
+  report:
+  - impl.shared-utilities
+  - report.ch03.architecture
+  - report.ch03.error-model
+  - report.ch04.error-handling
+  relationship: supporting
+  change_impact: Changes may affect supporting context in report
+- code:
+    path: loco-core/src/shared/interner.rs
+  concept:
+  - token types (28 keyword tokens, 17 punctuation tokens, 3 literal-carrying variants)
+  - identifier interning via lasso
+  - string interning via lasso
+  - lex() and lex_with_errors() entry points
+  - logos-based lexer
+  - diagnostic types
+  - zero-copy tokenization
+  report:
+  - impl.shared-utilities
+  - report.ch04.lexer
+  relationship: supporting
+  change_impact: Changes may affect supporting context in report
+- code:
+    path: loco-core/src/stdlib.rs
+  concept:
+  - intrinsic EXRAIL procedure declarations
+  - device type composites
+  - embedded prelude source
+  report:
+  - impl.stdlib-prelude
+  relationship: direct
+  change_impact: Changes definitely affect reported implementation details
+- code:
+    path: loco-core/src/stdlib/loco.rail
+  concept:
+  - intrinsic EXRAIL procedure declarations
+  - device type composites
+  - embedded prelude source
+  report:
+  - impl.stdlib-prelude
+  relationship: supporting
+  change_impact: Changes may affect supporting context in report
+- code:
+    path: loco-core/src/stdlib/prelude.rail
+  concept:
+  - intrinsic EXRAIL procedure declarations
+  - device type composites
+  - embedded prelude source
+  report:
+  - impl.stdlib-prelude
+  relationship: direct
+  change_impact: Changes definitely affect reported implementation details
+- code:
+    path: loco-core/src/stdlib/sensor.rail
+  concept:
+  - intrinsic EXRAIL procedure declarations
+  - device type composites
+  - embedded prelude source
+  report:
+  - impl.stdlib-prelude
+  relationship: supporting
+  change_impact: Changes may affect supporting context in report
+- code:
+    path: loco-core/src/stdlib/signal.rail
+  concept:
+  - intrinsic EXRAIL procedure declarations
+  - device type composites
+  - embedded prelude source
+  report:
+  - impl.stdlib-prelude
+  relationship: supporting
+  change_impact: Changes may affect supporting context in report
+- code:
+    path: loco-core/src/stdlib/turnout.rail
+  concept:
+  - intrinsic EXRAIL procedure declarations
+  - device type composites
+  - embedded prelude source
+  report:
+  - impl.stdlib-prelude
+  relationship: supporting
+  change_impact: Changes may affect supporting context in report
+- code:
+    path: loco-core/tests/e2e/
+  concept:
+  - regression tests
+  - compatibility tests
+  - end-to-end tests
+  - unit tests
+  - CI integration
+  - testing strategy
+  report:
+  - report.ch05.testing
+  relationship: verification
+  change_impact: Changes may affect testing/evaluation sections
+- code:
+    path: loco-core/tests/e2e/compatibility.rs
+  concept:
+  - test helpers
+  - string matching on output
+  - full pipeline compilation
+  - 14 real-world EXRAIL scenarios
+  - regression tests
+  - compatibility tests
+  - end-to-end tests
+  - unit tests
+  - CI integration
+  - testing strategy
+  report:
+  - report.ch05.e2e-tests
+  - report.ch05.testing
+  relationship: verification
+  change_impact: Changes may affect testing/evaluation sections
+- code:
+    path: loco-core/tests/e2e/error_catalog.md
+  concept:
+  - full pipeline compilation
+  - 14 real-world EXRAIL scenarios
+  - string matching on output
+  - test helpers
+  report:
+  - report.ch05.e2e-tests
+  relationship: verification
+  change_impact: Changes may affect testing/evaluation sections
+- code:
+    path: loco-core/tests/e2e/working.rs
+  concept:
+  - test helpers
+  - string matching on output
+  - full pipeline compilation
+  - 14 real-world EXRAIL scenarios
+  - regression tests
+  - compatibility tests
+  - end-to-end tests
+  - unit tests
+  - CI integration
+  - testing strategy
+  report:
+  - report.ch05.e2e-tests
+  - report.ch05.testing
+  relationship: verification
+  change_impact: Changes may affect testing/evaluation sections
+- code:
+    path: loco-core/tests/helpers/
+  concept:
+  - test utility functions for compilation and assertion
+  - test helpers
+  - string matching on output
+  - full pipeline compilation
+  - 14 real-world EXRAIL scenarios
+  report:
+  - impl.test-helpers
+  - report.ch05.e2e-tests
+  relationship: verification
+  change_impact: Changes may affect testing/evaluation sections
+- code:
+    path: report/figures/ast-hierarchy.png
+  concept:
+  - arena allocation via ParseState
+  - AST type hierarchy (Program, ExprKind with 10 variants)
+  - Pratt expression precedence (5 levels)
+  - NodeId generation
+  - error recovery with chumsky::either
+  - chumsky combinator parser
+  report:
+  - report.ch04.parser
+  relationship: supporting
+  change_impact: Changes may affect supporting context in report
+- code:
+    path: report/figures/compilation-session.png
+  concept:
+  - three error types (Diagnostic, CompileError, LowerError)
+  - From trait conversions to Diagnostic
+  - ariadne diagnostic rendering
+  - 8 LowerErrorKind variants
+  - 21 CompileErrorKind variants
+  report:
+  - report.ch04.error-handling
+  relationship: supporting
+  change_impact: Changes may affect supporting context in report
+- code:
+    path: report/figures/crate-structure.png
+  concept:
+  - loco-core vs loco-cli separation
+  - workspace organization
+  report:
+  - report.ch03.crate-structure
+  relationship: supporting
+  change_impact: Changes may affect supporting context in report
+- code:
+    path: report/figures/error-model.png
+  concept:
+  - three error types (Diagnostic, CompileError, LowerError)
+  - From trait conversions to Diagnostic
+  - ariadne diagnostic rendering
+  - 8 LowerErrorKind variants
+  - 21 CompileErrorKind variants
+  report:
+  - report.ch04.error-handling
+  relationship: supporting
+  change_impact: Changes may affect supporting context in report
+- code:
+    path: report/figures/exrail-compilation.png
+  concept:
+  - EXRAIL compilation stages
+  report:
+  - report.ch02.exrail-compilation-flow
+  relationship: supporting
+  change_impact: Changes may affect supporting context in report
+- code:
+    path: report/figures/exrail-execution.png
+  concept:
+  - EXRAIL VM execution model
+  report:
+  - report.ch02.exrail-execution
+  relationship: supporting
+  change_impact: Changes may affect supporting context in report
+- code:
+    path: report/figures/hardware-config.png
+  concept:
+  - configurable vpin_floor (default 100) avoiding onboard pin ranges
+  - pin capabilities (DigitalIn, DigitalOut)
+  - BoardType.driver (Mcp23017/Pcf8574/Pca9685Servo) for HAL() emission
+  - VPIN assignment
+  - board types and instances
+  - hardware.toml configuration
+  - I2C address ranges
+  report:
+  - report.ch03.hardware-config
+  relationship: supporting
+  change_impact: Changes may affect supporting context in report
+- code:
+    path: report/figures/hir-builder.png
+  concept:
+  - HirBlock per-block expression pools
+  - per-block IdVec<HirExpr> scoping
+  - Id<HirExpr> cross-block aliasing prevention
+  - HirProgram structure
+  - key translations (Lit→Const, Path→BindRef, Call→Call, MethodCall→IntrinsicCall)
+  report:
+  - report.ch04.hir
+  relationship: supporting
+  change_impact: Changes may affect supporting context in report
+- code:
+    path: report/figures/hw-allocation.png
+  concept:
+  - AllocationResult
+  - allocation before optimization
+  - board instance VPIN range computation
+  - I2C reserved address range enforcement (0x00-0x07, 0x78-0x7F)
+  - HAL() board declaration emission (HAL line per allocated board)
+  - configurable VPIN floor in hardware.toml (default 100)
+  - device MakeComposite pin replacement
+  - VPIN assignment algorithm
+  - wiring report generation
+  - BoardType.driver field (Mcp23017/Pcf8574/Pca9685Servo)
+  report:
+  - report.ch04.hw-allocation
+  relationship: supporting
+  change_impact: Changes may affect supporting context in report
+- code:
+    path: report/figures/lexer-flow.png
+  concept:
+  - token types (28 keyword tokens, 17 punctuation tokens, 3 literal-carrying variants)
+  - identifier interning via lasso
+  - lex() and lex_with_errors() entry points
+  - logos-based lexer
+  - zero-copy tokenization
+  report:
+  - report.ch04.lexer
+  relationship: supporting
+  change_impact: Changes may affect supporting context in report
+- code:
+    path: report/figures/lowering.png
+  concept:
+  - startup sequence
+  - FreeIntrinsicCall lowering (DELAY/DELAYMINS/RANDWAIT)
+  - LowerCtx (sequence ID tracking, binding resolution)
+  - IntrinsicCall to EXRAIL mapping
+  - device definition emission
+  - procedure/route/automation distinction
+  - 'two-subpass lowering (Pass 0: definitions, Pass 1: sequences)'
+  report:
+  - report.ch04.lowering
+  relationship: supporting
+  change_impact: Changes may affect supporting context in report
+- code:
+    path: report/figures/memory-model.png
+  concept:
+  - per-block expression pools
+  - bumpalo arena allocation
+  - typed ID pools
+  - two-phase construction
+  report:
+  - report.ch03.memory-model
+  relationship: supporting
+  change_impact: Changes may affect supporting context in report
+- code:
+    path: report/figures/mermaid/ast-hierarchy.mmd
+  concept:
+  - arena allocation via ParseState
+  - AST type hierarchy (Program, ExprKind with 10 variants)
+  - Pratt expression precedence (5 levels)
+  - NodeId generation
+  - error recovery with chumsky::either
+  - chumsky combinator parser
+  report:
+  - report.ch04.parser
+  relationship: supporting
+  change_impact: Changes may affect supporting context in report
+- code:
+    path: report/figures/mermaid/compilation-session.mmd
+  concept:
+  - three error types (Diagnostic, CompileError, LowerError)
+  - From trait conversions to Diagnostic
+  - ariadne diagnostic rendering
+  - 8 LowerErrorKind variants
+  - 21 CompileErrorKind variants
+  report:
+  - report.ch04.error-handling
+  relationship: supporting
+  change_impact: Changes may affect supporting context in report
+- code:
+    path: report/figures/mermaid/crate-structure.mmd
+  concept:
+  - loco-core vs loco-cli separation
+  - workspace organization
+  report:
+  - report.ch03.crate-structure
+  relationship: supporting
+  change_impact: Changes may affect supporting context in report
+- code:
+    path: report/figures/mermaid/error-model.mmd
+  concept:
+  - three error types (Diagnostic, CompileError, LowerError)
+  - From trait conversions to Diagnostic
+  - ariadne diagnostic rendering
+  - 8 LowerErrorKind variants
+  - 21 CompileErrorKind variants
+  report:
+  - report.ch04.error-handling
+  relationship: supporting
+  change_impact: Changes may affect supporting context in report
+- code:
+    path: report/figures/mermaid/exrail-compilation.mmd
+  concept:
+  - EXRAIL compilation stages
+  report:
+  - report.ch02.exrail-compilation-flow
+  relationship: supporting
+  change_impact: Changes may affect supporting context in report
+- code:
+    path: report/figures/mermaid/exrail-execution.mmd
+  concept:
+  - EXRAIL VM execution model
+  report:
+  - report.ch02.exrail-execution
+  relationship: supporting
+  change_impact: Changes may affect supporting context in report
+- code:
+    path: report/figures/mermaid/hardware-config.mmd
+  concept:
+  - configurable vpin_floor (default 100) avoiding onboard pin ranges
+  - pin capabilities (DigitalIn, DigitalOut)
+  - BoardType.driver (Mcp23017/Pcf8574/Pca9685Servo) for HAL() emission
+  - VPIN assignment
+  - board types and instances
+  - hardware.toml configuration
+  - I2C address ranges
+  report:
+  - report.ch03.hardware-config
+  relationship: supporting
+  change_impact: Changes may affect supporting context in report
+- code:
+    path: report/figures/mermaid/hir-builder.mmd
+  concept:
+  - HirBlock per-block expression pools
+  - per-block IdVec<HirExpr> scoping
+  - Id<HirExpr> cross-block aliasing prevention
+  - HirProgram structure
+  - key translations (Lit→Const, Path→BindRef, Call→Call, MethodCall→IntrinsicCall)
+  report:
+  - report.ch04.hir
+  relationship: supporting
+  change_impact: Changes may affect supporting context in report
+- code:
+    path: report/figures/mermaid/hw-allocation.mmd
+  concept:
+  - AllocationResult
+  - allocation before optimization
+  - board instance VPIN range computation
+  - I2C reserved address range enforcement (0x00-0x07, 0x78-0x7F)
+  - HAL() board declaration emission (HAL line per allocated board)
+  - configurable VPIN floor in hardware.toml (default 100)
+  - device MakeComposite pin replacement
+  - VPIN assignment algorithm
+  - wiring report generation
+  - BoardType.driver field (Mcp23017/Pcf8574/Pca9685Servo)
+  report:
+  - report.ch04.hw-allocation
+  relationship: supporting
+  change_impact: Changes may affect supporting context in report
+- code:
+    path: report/figures/mermaid/lexer-flow.mmd
+  concept:
+  - token types (28 keyword tokens, 17 punctuation tokens, 3 literal-carrying variants)
+  - identifier interning via lasso
+  - lex() and lex_with_errors() entry points
+  - logos-based lexer
+  - zero-copy tokenization
+  report:
+  - report.ch04.lexer
+  relationship: supporting
+  change_impact: Changes may affect supporting context in report
+- code:
+    path: report/figures/mermaid/lowering.mmd
+  concept:
+  - startup sequence
+  - FreeIntrinsicCall lowering (DELAY/DELAYMINS/RANDWAIT)
+  - LowerCtx (sequence ID tracking, binding resolution)
+  - IntrinsicCall to EXRAIL mapping
+  - device definition emission
+  - procedure/route/automation distinction
+  - 'two-subpass lowering (Pass 0: definitions, Pass 1: sequences)'
+  report:
+  - report.ch04.lowering
+  relationship: supporting
+  change_impact: Changes may affect supporting context in report
+- code:
+    path: report/figures/mermaid/memory-model.mmd
+  concept:
+  - per-block expression pools
+  - bumpalo arena allocation
+  - typed ID pools
+  - two-phase construction
+  report:
+  - report.ch03.memory-model
+  relationship: supporting
+  change_impact: Changes may affect supporting context in report
+- code:
+    path: report/figures/mermaid/name-resolution.mmd
+  concept:
+  - DefStore with two-phase ID construction
+  - file discovery (walkdir)
+  - six-pass name resolution sub-pipeline
+  - RibStack lexical scoping
+  - built-in registration
+  - import resolution with circular detection
+  - name declaration (two-phase)
+  report:
+  - report.ch04.name-resolution
+  relationship: supporting
+  change_impact: Changes may affect supporting context in report
+- code:
+    path: report/figures/mermaid/optimizer.mmd
+  concept:
+  - specialization (monomorphization, including device-typed args)
+  - dead code elimination with liveness analysis
+  - pass ordering rationale
+  - constant folding
+  - shared walk_block/walk_block_mut traversal utilities
+  - fixed-point optimization loop (unbounded, convergence-based)
+  - route/automation unconditional DCE roots
+  - inlining (stub)
+  report:
+  - report.ch04.optimization
+  relationship: supporting
+  change_impact: Changes may affect supporting context in report
+- code:
+    path: report/figures/mermaid/parser-structure.mmd
+  concept:
+  - arena allocation via ParseState
+  - AST type hierarchy (Program, ExprKind with 10 variants)
+  - Pratt expression precedence (5 levels)
+  - NodeId generation
+  - error recovery with chumsky::either
+  - chumsky combinator parser
+  report:
+  - report.ch04.parser
+  relationship: supporting
+  change_impact: Changes may affect supporting context in report
+- code:
+    path: report/figures/mermaid/pipeline.mmd
+  concept:
+  - compiler pipeline diagram
+  report:
+  - report.ch03.pipeline-figure
+  relationship: supporting
+  change_impact: Changes may affect supporting context in report
+- code:
+    path: report/figures/mermaid/rendering.mmd
+  concept:
+  - ROSTER(id,"name","") string emission
+  - device definition sorting
+  - DONE terminator
+  - C string escaping (user-supplied strings escaped for C++ safety)
+  - SIGNAL(red,amber,green) 3-pin emission
+  - include guard structure
+  - myAutomation.h output
+  - wiring_report.txt generation
+  report:
+  - report.ch04.rendering
+  relationship: supporting
+  change_impact: Changes may affect supporting context in report
+- code:
+    path: report/figures/mermaid/ribstack.mmd
+  concept:
+  - DefStore with two-phase ID construction
+  - file discovery (walkdir)
+  - six-pass name resolution sub-pipeline
+  - RibStack lexical scoping
+  - built-in registration
+  - import resolution with circular detection
+  - name declaration (two-phase)
+  report:
+  - report.ch04.name-resolution
+  relationship: supporting
+  change_impact: Changes may affect supporting context in report
+- code:
+    path: report/figures/mermaid/test-tiers.mmd
+  concept:
+  - test tier architecture
+  report:
+  - report.ch05.test-tiers-figure
+  relationship: supporting
+  change_impact: Changes may affect supporting context in report
+- code:
+    path: report/figures/mermaid/type-checker.mmd
+  concept:
+  - no unification variables
+  - method call resolution deferred from name resolution
+  - bottom-up type synthesis
+  - key inference rules
+  - TcSnapshot (nodes + resolved maps)
+  - 21 CompileErrorKind variants
+  report:
+  - report.ch04.type-checking
+  relationship: supporting
+  change_impact: Changes may affect supporting context in report
+- code:
+    path: report/figures/mermaid/type-system.mmd
+  concept:
+  - HirBlock per-block expression pools
+  - per-block IdVec<HirExpr> scoping
+  - Id<HirExpr> cross-block aliasing prevention
+  - HirProgram structure
+  - key translations (Lit→Const, Path→BindRef, Call→Call, MethodCall→IntrinsicCall)
+  report:
+  - report.ch04.hir
+  relationship: supporting
+  change_impact: Changes may affect supporting context in report
+- code:
+    path: report/figures/name-resolution.png
+  concept:
+  - DefStore with two-phase ID construction
+  - file discovery (walkdir)
+  - six-pass name resolution sub-pipeline
+  - RibStack lexical scoping
+  - built-in registration
+  - import resolution with circular detection
+  - name declaration (two-phase)
+  report:
+  - report.ch04.name-resolution
+  relationship: supporting
+  change_impact: Changes may affect supporting context in report
+- code:
+    path: report/figures/optimizer.png
+  concept:
+  - specialization (monomorphization, including device-typed args)
+  - dead code elimination with liveness analysis
+  - pass ordering rationale
+  - constant folding
+  - shared walk_block/walk_block_mut traversal utilities
+  - fixed-point optimization loop (unbounded, convergence-based)
+  - route/automation unconditional DCE roots
+  - inlining (stub)
+  report:
+  - report.ch04.optimization
+  relationship: supporting
+  change_impact: Changes may affect supporting context in report
+- code:
+    path: report/figures/parser-structure.png
+  concept:
+  - arena allocation via ParseState
+  - AST type hierarchy (Program, ExprKind with 10 variants)
+  - Pratt expression precedence (5 levels)
+  - NodeId generation
+  - error recovery with chumsky::either
+  - chumsky combinator parser
+  report:
+  - report.ch04.parser
+  relationship: supporting
+  change_impact: Changes may affect supporting context in report
+- code:
+    path: report/figures/pipeline.png
+  concept:
+  - compiler pipeline diagram
+  report:
+  - report.ch03.pipeline-figure
+  relationship: supporting
+  change_impact: Changes may affect supporting context in report
+- code:
+    path: report/figures/rendering.png
+  concept:
+  - ROSTER(id,"name","") string emission
+  - device definition sorting
+  - DONE terminator
+  - C string escaping (user-supplied strings escaped for C++ safety)
+  - SIGNAL(red,amber,green) 3-pin emission
+  - include guard structure
+  - myAutomation.h output
+  - wiring_report.txt generation
+  report:
+  - report.ch04.rendering
+  relationship: supporting
+  change_impact: Changes may affect supporting context in report
+- code:
+    path: report/figures/ribstack.png
+  concept:
+  - DefStore with two-phase ID construction
+  - file discovery (walkdir)
+  - six-pass name resolution sub-pipeline
+  - RibStack lexical scoping
+  - built-in registration
+  - import resolution with circular detection
+  - name declaration (two-phase)
+  report:
+  - report.ch04.name-resolution
+  relationship: supporting
+  change_impact: Changes may affect supporting context in report
+- code:
+    path: report/figures/test-tiers.png
+  concept:
+  - test tier architecture
+  report:
+  - report.ch05.test-tiers-figure
+  relationship: supporting
+  change_impact: Changes may affect supporting context in report
+- code:
+    path: report/figures/type-checker.png
+  concept:
+  - no unification variables
+  - method call resolution deferred from name resolution
+  - bottom-up type synthesis
+  - key inference rules
+  - TcSnapshot (nodes + resolved maps)
+  - 21 CompileErrorKind variants
+  report:
+  - report.ch04.type-checking
+  relationship: supporting
+  change_impact: Changes may affect supporting context in report
+- code:
+    path: report/figures/type-system.png
+  concept:
+  - HirBlock per-block expression pools
+  - per-block IdVec<HirExpr> scoping
+  - Id<HirExpr> cross-block aliasing prevention
+  - HirProgram structure
+  - key translations (Lit→Const, Path→BindRef, Call→Call, MethodCall→IntrinsicCall)
+  report:
+  - report.ch04.hir
+  relationship: supporting
+  change_impact: Changes may affect supporting context in report
+- code:
+    path: rust-toolchain.toml
+  concept:
+  - cross-platform support
+  - Rust nightly
+  - clippy compliance
+  - compilation speed
+  - dual license
+  - error message quality
+  report:
+  - report.ch03.non-functional-requirements
+  relationship: supporting
+  change_impact: Changes may affect supporting context in report
+- code:
+    path: share/AGENTS.md
+  concept:
+  - problem statement
+  - project context and motivation
+  - objectives
+  report:
+  - report.ch01.introduction
+  relationship: supporting
+  change_impact: Changes may affect supporting context in report
+- code:
+    path: share/docs/COMPILE_VERIFICATION.md
+  concept:
+  - real-firmware compile verification against CommandStation-EX
+  - PlatformIO build of generated myAutomation.h
+  report:
+  - impl.compile-verification
+  relationship: supporting
+  change_impact: Changes may affect supporting context in report
+- code:
+    path: share/docs/EX_INSTALLER_INTEGRATION.md
+  concept:
+  - EX-Installer source checkout management
+  - compile-to-directory shared pipeline
+  - loco-cli install subcommand
+  - auto-select-config patch
+  report:
+  - impl.ex-installer
+  relationship: supporting
+  change_impact: Changes may affect supporting context in report
+- code:
+    path: share/docs/GAP_REGISTER.md
+  concept:
+  - loco.stop()/set_speed() unsupported on device-bound locos (P1 gap)
+  - deferred language features
+  - pipeline completeness assessment
+  - inlining implementation
+  - inlining correctness risk
+  - actor state machine silent compilation
+  - HW allocation benefits
+  - loco.forward()/reverse() emit XFWD/XREV (real explicit-cab opcodes)
+  - deferred language features (for, automation, layout, pin, float, string, char)
+  - LSP integration
+  - loco.stop()/set_speed() are compile errors (no EXRAIL explicit-cab form)
+  - WebAssembly build
+  - loco.stop()/set_speed() unsupported on device-bound locos (new P1 gap)
+  - type system effectiveness
+  - P0 gap resolution (loco context, AT, concurrency, dispatch)
+  - locomotive rendering gap significance
+  - P0 gaps CLOSED (loco explicit-cab opcodes, AT/AFTER, launch/fork/send all working)
+  - loco.function_on()/function_off() emit XFON/XFOFF
+  - P1 important gaps (inlining, RESERVE/FREE, FOLLOW, ROUTE/AUTOMATION labels)
+  - block reservation, sequence looping, route/automation labels
+  report:
+  - impl.loco-method-status
+  - report.ch05.discussion
+  - report.ch05.limitations
+  - report.ch06.future-work
+  relationship: direct
+  change_impact: Changes definitely affect reported implementation details
+- code:
+    path: share/docs/LOCO_CONTEXT.md
+  concept:
+  - inlining correctness risk
+  - type system effectiveness
+  - HW allocation benefits
+  - P0 gap resolution (loco context, AT, concurrency, dispatch)
+  - deferred language features
+  - locomotive rendering gap significance
+  - P0 gaps CLOSED (loco explicit-cab opcodes, AT/AFTER, launch/fork/send all working)
+  - block reservation, sequence looping, route/automation labels
+  - pipeline completeness assessment
+  - actor state machine silent compilation
+  - deferred language features (for, automation, layout, pin, float, string, char)
+  - LSP integration
+  - inlining implementation
+  - WebAssembly build
+  - P1 important gaps (inlining, RESERVE/FREE, FOLLOW, ROUTE/AUTOMATION labels)
+  - loco.stop()/set_speed() unsupported on device-bound locos (new P1 gap)
+  report:
+  - report.ch05.discussion
+  - report.ch05.limitations
+  - report.ch06.future-work
+  relationship: planned
+  change_impact: Future work section may need updating
+- code:
+    path: share/docs/RAIL_LANGUAGE.md
+  concept:
+  - device fields (e.g. signal has red_pin, amber_pin, green_pin)
+  - declarations (bindings, procedures, composites)
+  - import system
+  - type system (Int, Bool, Pin, Condition, Device, Composite)
+  - built-in device types (turnout, servo_turnout, dcc_turnout, virtual_turnout, signal,
+    dcc_signal, servo_signal, sensor, loco, roster, pin)
+  - event handler syntax (on <condition> { body })
+  - program structure
+  - Rail language syntax and semantics
+  - three namespaces (type, value, state)
+  report:
+  - report.ch03.rail-language
+  relationship: supporting
+  change_impact: Changes may affect supporting context in report
+- code:
+    path: share/docs/RAIL_SYNTAX.md
+  concept:
+  - device fields (e.g. signal has red_pin, amber_pin, green_pin)
+  - EBNF grammar
+  - declarations (bindings, procedures, composites)
+  - keywords
+  - import system
+  - statements
+  - expressions
+  - lexical elements
+  - type system (Int, Bool, Pin, Condition, Device, Composite)
+  - built-in device types (turnout, servo_turnout, dcc_turnout, virtual_turnout, signal,
+    dcc_signal, servo_signal, sensor, loco, roster, pin)
+  - literals
+  - event handler syntax (on <condition> { body })
+  - types
+  - declarations
+  - program structure
+  - Rail language syntax and semantics
+  - three namespaces (type, value, state)
+  report:
+  - report.appendix.grammar
+  - report.ch03.rail-language
+  relationship: supporting
+  change_impact: Changes may affect supporting context in report
+- code:
+    path: share/docs/exrail/QUIRKS.md
+  concept:
+  - device definitions (TURNOUT, SIGNAL, SENSOR)
+  - EXRAIL macro language
+  - arena allocation with borrow checker
+  - EXRAIL undocumented behaviors
+  - EXRAIL virtual machine
+  - DSL simplicity vs expressiveness tradeoff
+  - event handlers
+  - bytecode execution model
+  - sequences, routes, automations
+  report:
+  - report.ch02.exrail
+  - report.ch06.challenges
+  relationship: supporting
+  change_impact: Changes may affect supporting context in report
+- code:
+    path: share/docs/exrail/RUNTIME.md
+  concept:
+  - model railroad automation
+  - sequences, routes, automations
+  - device definitions (TURNOUT, SIGNAL, SENSOR)
+  - device control
+  - EXRAIL macro language
+  - locomotive control
+  - DCC-EX EXRAIL programming
+  - EXRAIL virtual machine
+  - device definitions
+  - timing and sensors
+  - flow control
+  - block management
+  - event handlers
+  - bytecode execution model
+  - conditions
+  - ARDUINO command station ecosystem
+  - sequence structure
+  report:
+  - report.appendix.exrail
+  - report.ch01.context
+  - report.ch02.exrail
+  relationship: supporting
+  change_impact: Changes may affect supporting context in report
+- code:
+    path: share/docs/exrail/SPEC.md
+  concept:
+  - device definitions (TURNOUT, SIGNAL, SENSOR)
+  - DCC-EX EXRAIL programming
+  - ARDUINO command station ecosystem
+  - timing and sensors
+  - block management
+  - arena allocation with borrow checker
+  - EXRAIL undocumented behaviors
+  - EXRAIL virtual machine
+  - conditions
+  - sequence structure
+  - model railroad automation
+  - device control
+  - EXRAIL macro language
+  - device definitions
+  - bytecode execution model
+  - flow control
+  - event handlers
+  - DSL simplicity vs expressiveness tradeoff
+  - sequences, routes, automations
+  - locomotive control
+  report:
+  - report.appendix.exrail
+  - report.ch01.context
+  - report.ch02.exrail
+  - report.ch06.challenges
+  relationship: supporting
+  change_impact: Changes may affect supporting context in report
+- code:
+    path: share/ex-installer-patch/auto-select-config.patch
+  concept:
+  - EX-Installer source checkout management
+  - compile-to-directory shared pipeline
+  - loco-cli install subcommand
+  - auto-select-config patch
+  report:
+  - impl.ex-installer
+  relationship: supporting
+  change_impact: Changes may affect supporting context in report
+- code:
+    path: share/ex-installer-patch/default-config.h
+  concept:
+  - EX-Installer source checkout management
+  - compile-to-directory shared pipeline
+  - loco-cli install subcommand
+  - auto-select-config patch
+  report:
+  - impl.ex-installer
+  relationship: supporting
+  change_impact: Changes may affect supporting context in report
+- code:
+    path: share/scripts/verify-exrail-compiles.sh
+  concept:
+  - real-firmware compile verification against CommandStation-EX
+  - PlatformIO build of generated myAutomation.h
+  report:
+  - impl.compile-verification
+  relationship: direct
+  change_impact: Changes definitely affect reported implementation details

@@ -9,15 +9,26 @@ use std::collections::HashSet;
 use crate::shared::span::Span as SimpleSpan;
 
 use super::config::{
-    AddressRange, BoardInstance, BoardType, HardwareConfig, PinCapabilities, PinKind,
+    AddressRange, BoardInstance, BoardType, HalDriver, HardwareConfig, PinCapabilities, PinKind,
 };
 use crate::semantic::ir::ty::DeviceKind;
 
+/// Universally I2C-spec-reserved addresses: the general-call/reserved block
+/// (0x00-0x07) and the block reserved for 10-bit addressing (0x78-0x7F).
+/// CommandStation-EX has no *additional* reserved-address list beyond what
+/// it inherits from the underlying I2C bus/Wire library — these are the
+/// only addresses no device may ever be assigned.
+#[must_use]
+pub fn is_i2c_reserved(addr: u8) -> bool {
+    (0x00..=0x07).contains(&addr) || (0x78..=0x7F).contains(&addr)
+}
+
 impl super::config::AddressRange {
-    /// Return all addresses in this range, skipping any in `excluded`.
+    /// Return all addresses in this range, skipping any in `excluded` and
+    /// any I2C-spec-reserved address.
     pub fn available(&self, excluded: &HashSet<u8>) -> Vec<u8> {
         (self.start..=self.end)
-            .filter(|a| !excluded.contains(a))
+            .filter(|a| !excluded.contains(a) && !is_i2c_reserved(*a))
             .collect()
     }
 }
@@ -27,6 +38,8 @@ impl super::config::AddressRange {
 pub struct AllocatedBoard {
     /// The board type this was allocated from.
     pub type_name: String,
+    /// Which real DCC-EX HAL driver this board maps to.
+    pub driver: HalDriver,
     /// The I2C address assigned to this board.
     pub address: u8,
     /// Pin capabilities (inherited from the board type).
@@ -83,7 +96,7 @@ pub fn allocate(config: &HardwareConfig) -> AllocationResult {
     let mut boards: Vec<AllocatedBoard> = Vec::new();
     let mut errors: Vec<String> = Vec::new();
     let mut claimed: HashSet<u8> = HashSet::new();
-    let mut next_vpin: u16 = 0;
+    let mut next_vpin: u16 = config.vpin_floor;
 
     // Phase 1: collect all explicitly-address instances
     'phase1: for inst in &config.instance {
@@ -92,6 +105,14 @@ pub fn allocate(config: &HardwareConfig) -> AllocationResult {
                 errors.push(format!("unknown board type `{}`", inst.type_name));
                 continue;
             };
+
+            if is_i2c_reserved(addr) {
+                errors.push(format!(
+                    "address 0x{addr:02X} is reserved by the I2C spec (0x00-0x07 and 0x78-0x7F are reserved and must not be used) for `{}`",
+                    inst.type_name
+                ));
+                continue;
+            }
 
             if !claimed.insert(addr) {
                 errors.push(format!(
@@ -119,6 +140,7 @@ pub fn allocate(config: &HardwareConfig) -> AllocationResult {
                 Some(v) if v <= 32767 => {
                     boards.push(AllocatedBoard {
                         type_name: inst.type_name.clone(),
+                        driver: board_type.driver,
                         address: addr,
                         pins: board_type.pins.clone(),
                         vpin_offset: next_vpin,
@@ -126,7 +148,10 @@ pub fn allocate(config: &HardwareConfig) -> AllocationResult {
                     next_vpin = v;
                 }
                 _ => {
-                    errors.push("VPIN overflow: too many boards allocated (VPIN range is 0–32767)".into());
+                    errors.push(format!(
+                        "VPIN overflow: too many boards allocated (VPIN range is {}–32767)",
+                        config.vpin_floor
+                    ));
                     // next_vpin can't advance further — stop allocating
                     // entirely (across all remaining instances too), or
                     // every later board would be handed this same stale
@@ -169,6 +194,7 @@ pub fn allocate(config: &HardwareConfig) -> AllocationResult {
                     claimed.insert(addr);
                     boards.push(AllocatedBoard {
                         type_name: inst.type_name.clone(),
+                        driver: board_type.driver,
                         address: addr,
                         pins: board_type.pins.clone(),
                         vpin_offset: next_vpin,
@@ -176,7 +202,10 @@ pub fn allocate(config: &HardwareConfig) -> AllocationResult {
                     next_vpin = v;
                 }
                 _ => {
-                    errors.push("VPIN overflow: too many boards allocated (VPIN range is 0–32767)".into());
+                    errors.push(format!(
+                        "VPIN overflow: too many boards allocated (VPIN range is {}–32767)",
+                        config.vpin_floor
+                    ));
                     break 'phase2;
                 }
             }
@@ -205,6 +234,7 @@ mod tests {
                 BoardType {
                     name: "MCP23017_16io".into(),
                     description: None,
+                    driver: HalDriver::Mcp23017,
                     address_range: AddressRange {
                         start: 0x20,
                         end: 0x27,
@@ -217,6 +247,7 @@ mod tests {
                 BoardType {
                     name: "PCA9685_16pwm".into(),
                     description: None,
+                    driver: HalDriver::Pca9685Servo,
                     address_range: AddressRange {
                         start: 0x40,
                         end: 0x7F,
@@ -227,6 +258,7 @@ mod tests {
                     },
                 },
             ],
+            vpin_floor: 0,
             instance: vec![
                 BoardInstance {
                     type_name: "MCP23017_16io".into(),
@@ -317,14 +349,25 @@ mod tests {
     fn max_realistic_allocation_has_no_overlapping_vpin_ranges() {
         // 128 boards x 255 pins = 32640, just under the real EXRAIL VPIN
         // ceiling of 32767 (VPins are int16_t, per §5.7's fix) — the
-        // largest allocation that should succeed cleanly.
+        // largest allocation that should succeed cleanly. Range widened to
+        // 0x00-0x8F (144 raw addresses) since 16 of them (0x00-0x07,
+        // 0x78-0x7F) are now excluded as I2C-spec-reserved, leaving exactly
+        // 128 available — the same count this test has always exercised.
         let config = HardwareConfig {
             board: vec![BoardType {
                 name: "Big".into(),
                 description: None,
-                address_range: AddressRange { start: 0x00, end: 0x7F }, // 128 addresses
-                pins: PinCapabilities { kind: vec![PinKind::DigitalOut], count: 255 },
+                driver: HalDriver::Mcp23017,
+                address_range: AddressRange {
+                    start: 0x00,
+                    end: 0x8F,
+                },
+                pins: PinCapabilities {
+                    kind: vec![PinKind::DigitalOut],
+                    count: 255,
+                },
             }],
+            vpin_floor: 0,
             instance: vec![BoardInstance {
                 type_name: "Big".into(),
                 count: 128,
@@ -332,9 +375,17 @@ mod tests {
             }],
         };
         let result = allocate(&config);
-        assert!(result.errors.is_empty(), "unexpected errors: {:?}", result.errors);
+        assert!(
+            result.errors.is_empty(),
+            "unexpected errors: {:?}",
+            result.errors
+        );
         assert_eq!(result.boards.len(), 128);
-        assert!(result.next_free_vpin <= 32767, "got {}", result.next_free_vpin);
+        assert!(
+            result.next_free_vpin <= 32767,
+            "got {}",
+            result.next_free_vpin
+        );
         // No two boards should claim overlapping VPIN ranges.
         let mut ranges: Vec<(u16, u16)> = result
             .boards
@@ -362,14 +413,24 @@ mod tests {
             board: vec![BoardType {
                 name: "Big".into(),
                 description: None,
+                driver: HalDriver::Mcp23017,
                 // 0x00..=0xFE (255 addresses, not the full 256 — avoids
-                // the separate, already-tracked §4.6 truncation bug).
-                address_range: AddressRange { start: 0x00, end: 0xFE },
-                pins: PinCapabilities { kind: vec![PinKind::DigitalOut], count: 255 },
+                // the separate, already-tracked §4.6 truncation bug). 16 of
+                // these are now excluded as I2C-spec-reserved, leaving 239
+                // available — still comfortably more than the 129 needed.
+                address_range: AddressRange {
+                    start: 0x00,
+                    end: 0xFE,
+                },
+                pins: PinCapabilities {
+                    kind: vec![PinKind::DigitalOut],
+                    count: 255,
+                },
             }],
+            vpin_floor: 0,
             instance: vec![BoardInstance {
                 type_name: "Big".into(),
-                count: 129, // 129 * 255 = 32895 > 32767, well within the 255 available addresses
+                count: 129, // 129 * 255 = 32895 > 32767, well within the 239 available addresses
                 address: None,
             }],
         };
@@ -398,5 +459,107 @@ mod tests {
                 ranges[i]
             );
         }
+    }
+
+    /// An explicit instance address inside the I2C-spec-reserved range
+    /// (0x00-0x07 or 0x78-0x7F) must be rejected with a clear error, not
+    /// silently allocated.
+    #[test]
+    fn explicit_reserved_address_rejected() {
+        let config = HardwareConfig {
+            board: vec![BoardType {
+                name: "Wide".into(),
+                description: None,
+                driver: HalDriver::Mcp23017,
+                address_range: AddressRange {
+                    start: 0x00,
+                    end: 0x7F,
+                },
+                pins: PinCapabilities {
+                    kind: vec![PinKind::DigitalOut],
+                    count: 8,
+                },
+            }],
+            vpin_floor: 0,
+            instance: vec![BoardInstance {
+                type_name: "Wide".into(),
+                count: 1,
+                address: Some(0x03), // within the reserved 0x00-0x07 block
+            }],
+        };
+        let result = allocate(&config);
+        assert!(
+            result.errors.iter().any(|e| e.contains("reserved")),
+            "expected a reserved-address error, got: {:?}",
+            result.errors
+        );
+        assert!(
+            result.boards.is_empty(),
+            "reserved address must not be allocated"
+        );
+    }
+
+    /// Auto-allocation must silently skip I2C-spec-reserved addresses
+    /// within a board's declared range rather than ever handing one out.
+    #[test]
+    fn auto_allocation_skips_reserved_addresses() {
+        let config = HardwareConfig {
+            board: vec![BoardType {
+                name: "Wide".into(),
+                description: None,
+                driver: HalDriver::Mcp23017,
+                // 0x00-0x0F: 0x00-0x07 reserved, leaving 0x08-0x0F (8 addrs).
+                address_range: AddressRange {
+                    start: 0x00,
+                    end: 0x0F,
+                },
+                pins: PinCapabilities {
+                    kind: vec![PinKind::DigitalOut],
+                    count: 8,
+                },
+            }],
+            vpin_floor: 0,
+            instance: vec![BoardInstance {
+                type_name: "Wide".into(),
+                count: 8,
+                address: None,
+            }],
+        };
+        let result = allocate(&config);
+        assert!(
+            result.errors.is_empty(),
+            "unexpected errors: {:?}",
+            result.errors
+        );
+        assert_eq!(result.boards.len(), 8);
+        for board in &result.boards {
+            assert!(
+                !is_i2c_reserved(board.address),
+                "auto-allocation handed out a reserved address: 0x{:02X}",
+                board.address
+            );
+        }
+    }
+
+    /// The VPIN floor is configurable — 0 disables the reservation, and a
+    /// non-default floor is honored exactly.
+    #[test]
+    fn vpin_floor_is_configurable() {
+        let mut config = sample_config();
+        config.vpin_floor = 200;
+        let result = allocate(&config);
+        assert!(
+            result.errors.is_empty(),
+            "unexpected errors: {:?}",
+            result.errors
+        );
+        assert_eq!(result.boards[0].vpin_offset, 200);
+    }
+
+    /// Default `HardwareConfig` (e.g. no `hardware.toml` present) reserves
+    /// VPINs 0-99 by default, matching real DCC-EX convention.
+    #[test]
+    fn default_vpin_floor_is_100() {
+        assert_eq!(HardwareConfig::default().vpin_floor, 100);
     }
 }

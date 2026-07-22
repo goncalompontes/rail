@@ -36,18 +36,24 @@ pub struct ExrailProgram {
 pub enum ExrailItem {
     Definition(ExrailDefinition),
     Sequence(ExrailSequence),
-    EventHandler { trigger: EventTrigger, block: ExrailBlock },
+    EventHandler {
+        trigger: EventTrigger,
+        block: ExrailBlock,
+    },
     Hal(HalDeclaration),
     HalIgnoreDefaults,
 }
 
-/// A HAL board declaration.
+/// A HAL board declaration — one `HAL(driver, firstVpin, numPins, i2cAddress)`
+/// line, matching the real per-driver arg shape common I2C expander drivers
+/// (`MCP23017`/`PCF8574`/`Servo_PCA9685`) use.
 #[derive(Debug, Clone)]
 pub struct HalDeclaration {
-    pub device_type: String,
-    pub address: u8,
-    pub pin_count: u8,
-    pub board_number: u8,
+    /// The literal HAL macro identifier, e.g. `"MCP23017"`.
+    pub driver_macro: String,
+    pub first_vpin: u16,
+    pub num_pins: u8,
+    pub i2c_address: u8,
 }
 
 // ── Servo profile ─────────────────────────────────────────
@@ -285,13 +291,34 @@ pub enum RemoteLocoCommand {
 
 #[derive(Debug, Clone)]
 pub enum PinCommand {
-    Set { vpin: VPin },
-    Reset { vpin: VPin },
-    Blink { vpin: VPin, on_ms: DelayMs, off_ms: DelayMs },
-    Fade { vpin: VPin, value: u64, ms: DelayMs },
-    Servo { vpin: VPin, position: ServoAngle, profile: ServoProfile, duration: DelayMs },
-    Latch { vpin: VPin },
-    Unlatch { vpin: VPin },
+    Set {
+        vpin: VPin,
+    },
+    Reset {
+        vpin: VPin,
+    },
+    Blink {
+        vpin: VPin,
+        on_ms: DelayMs,
+        off_ms: DelayMs,
+    },
+    Fade {
+        vpin: VPin,
+        value: u64,
+        ms: DelayMs,
+    },
+    Servo {
+        vpin: VPin,
+        position: ServoAngle,
+        profile: ServoProfile,
+        duration: DelayMs,
+    },
+    Latch {
+        vpin: VPin,
+    },
+    Unlatch {
+        vpin: VPin,
+    },
 }
 
 // ── Timing commands ──────────────────────────────────────
@@ -308,29 +335,58 @@ pub enum TimingCommand {
 
 #[derive(Debug, Clone)]
 pub enum WaitCommand {
-    At { vpin: VPin },
-    After { vpin: VPin, debounce_ms: Option<DelayMs> },
-    AtGte { vpin: VPin, value: u64 },
-    AtLt { vpin: VPin, value: u64 },
-    AtTimeout { vpin: VPin, timeout_ms: DelayMs },
-    WaitRed { signal_id: SignalId },
+    At {
+        vpin: VPin,
+    },
+    After {
+        vpin: VPin,
+        debounce_ms: Option<DelayMs>,
+    },
+    AtGte {
+        vpin: VPin,
+        value: u64,
+    },
+    AtLt {
+        vpin: VPin,
+        value: u64,
+    },
+    AtTimeout {
+        vpin: VPin,
+        timeout_ms: DelayMs,
+    },
+    WaitRed {
+        signal_id: SignalId,
+    },
     // No WaitAmber/WaitGreen — EXRAIL has no blocking wait for amber/green,
     // only WAIT_WHILE_RED.
-    WaitForTt { turntable_id: TurntableId },
+    WaitForTt {
+        turntable_id: TurntableId,
+    },
 }
 
 // ── Control flow commands ────────────────────────────────
 
 #[derive(Debug, Clone)]
 pub enum ControlFlowCommand {
-    Call { sequence_id: SequenceId },
+    Call {
+        sequence_id: SequenceId,
+    },
     Return,
-    Follow { sequence_id: SequenceId },
-    Start { sequence_id: SequenceId },
+    Follow {
+        sequence_id: SequenceId,
+    },
+    Start {
+        sequence_id: SequenceId,
+    },
     /// `START_SHARED(seq_id)` — new task sharing the current task's loco.
-    StartShared { sequence_id: SequenceId },
+    StartShared {
+        sequence_id: SequenceId,
+    },
     /// `SENDLOCO(cab, seq_id)` — new task bound to an explicit cab address.
-    SendLoco { loco_id: LocoId, sequence_id: SequenceId },
+    SendLoco {
+        loco_id: LocoId,
+        sequence_id: SequenceId,
+    },
     EndTask,
     Pause,
     Resume,
@@ -382,7 +438,9 @@ pub enum RouteCommand {
 pub enum ConsistCommand {
     /// `BUILD_CONSIST(loco_id)` — real EXRAIL takes a single loco, not a
     /// lead/trail pair; there's no "trailing loco" concept in the macro.
-    Build { loco_id: LocoId },
+    Build {
+        loco_id: LocoId,
+    },
     Break,
 }
 
@@ -390,28 +448,53 @@ pub enum ConsistCommand {
 
 #[derive(Debug, Clone)]
 pub enum OutputCommand {
-    Print { text: String },
-    Serial { text: String },
-    Broadcast { text: String },
-    WithThrottle { text: String },
-    Lcd { row: u64, text: String },
-    Screen { display: u64, row: u64, text: String },
-    Message { text: String },
-    Parse { text: String },
+    Print {
+        text: String,
+    },
+    Serial {
+        text: String,
+    },
+    Broadcast {
+        text: String,
+    },
+    WithThrottle {
+        text: String,
+    },
+    Lcd {
+        row: u64,
+        text: String,
+    },
+    Screen {
+        display: u64,
+        row: u64,
+        text: String,
+    },
+    Message {
+        text: String,
+    },
+    Parse {
+        text: String,
+    },
 }
 
 // ── DCC commands ────────────────────────────────────────
 
 #[derive(Debug, Clone)]
 pub enum DccCommand {
-    Activate { address: DccAddress, subaddr: DccSubaddr },
+    Activate {
+        address: DccAddress,
+        subaddr: DccSubaddr,
+    },
     ReadLoco,
     Join,
     Unjoin,
     /// `POM(cv, value)` — operates on the currently-`SETLOCO`'d loco;
     /// there's no per-cab form (that would be `XPOM`, not currently
     /// modeled — no Rail syntax constructs this yet).
-    Pom { cv: u64, value: u64 },
+    Pom {
+        cv: u64,
+        value: u64,
+    },
 }
 
 // ── Sound commands ──────────────────────────────────────
@@ -443,62 +526,159 @@ pub enum LccCommand {
 
 #[derive(Debug, Clone)]
 pub enum IfCondition {
-    Active { vpin: VPin },
-    NotActive { vpin: VPin },
-    Closed { turnout_id: TurnoutId },
-    Thrown { turnout_id: TurnoutId },
-    Red { signal_id: SignalId },
-    Amber { signal_id: SignalId },
-    Green { signal_id: SignalId },
-    Gte { vpin: VPin, value: u64 },
-    Lt { vpin: VPin, value: u64 },
-    Random { percent: RandomPct },
+    Active {
+        vpin: VPin,
+    },
+    NotActive {
+        vpin: VPin,
+    },
+    Closed {
+        turnout_id: TurnoutId,
+    },
+    Thrown {
+        turnout_id: TurnoutId,
+    },
+    Red {
+        signal_id: SignalId,
+    },
+    Amber {
+        signal_id: SignalId,
+    },
+    Green {
+        signal_id: SignalId,
+    },
+    Gte {
+        vpin: VPin,
+        value: u64,
+    },
+    Lt {
+        vpin: VPin,
+        value: u64,
+    },
+    Random {
+        percent: RandomPct,
+    },
     Timeout,
-    Reserved { block_id: BlockId },
-    Loco { loco_id: LocoId },
-    Stash { stash_id: StashId },
-    StashedHere { stash_id: StashId },
-    BitmapAll { vpin: VPin, mask: u64 },
-    BitmapAny { vpin: VPin, mask: u64 },
-    RouteActive { route_id: RouteId },
-    RouteInactive { route_id: RouteId },
-    RouteHidden { route_id: RouteId },
-    RouteDisabled { route_id: RouteId },
-    TtPosition { turntable_id: TurntableId, position: u64 },
+    Reserved {
+        block_id: BlockId,
+    },
+    Loco {
+        loco_id: LocoId,
+    },
+    Stash {
+        stash_id: StashId,
+    },
+    StashedHere {
+        stash_id: StashId,
+    },
+    BitmapAll {
+        vpin: VPin,
+        mask: u64,
+    },
+    BitmapAny {
+        vpin: VPin,
+        mask: u64,
+    },
+    RouteActive {
+        route_id: RouteId,
+    },
+    RouteInactive {
+        route_id: RouteId,
+    },
+    RouteHidden {
+        route_id: RouteId,
+    },
+    RouteDisabled {
+        route_id: RouteId,
+    },
+    TtPosition {
+        turntable_id: TurntableId,
+        position: u64,
+    },
     /// `IF_ALL(vpin, vpin, ...)` — a flat VPIN list; EXRAIL has no way to
     /// mix heterogeneous sub-conditions (ACTIVE/CLOSED/RED/etc.) in one
     /// IF_ALL/IF_ANY.
-    All { vpins: Vec<VPin> },
-    Any { vpins: Vec<VPin> },
+    All {
+        vpins: Vec<VPin>,
+    },
+    Any {
+        vpins: Vec<VPin>,
+    },
 }
 
 // ── Event triggers ───────────────────────────────────────
 
 #[derive(Debug, Clone)]
 pub enum EventTrigger {
-    OnChange { vpin: VPin },
-    OnButton { vpin: VPin },
-    OnClose { turnout_id: TurnoutId },
-    OnThrow { turnout_id: TurnoutId },
-    OnRed { signal_id: SignalId },
-    OnAmber { signal_id: SignalId },
-    OnGreen { signal_id: SignalId },
-    OnSensor { vpin: VPin },
-    OnActivate { addr: DccAddress, subaddr: DccSubaddr },
-    OnDeactivate { addr: DccAddress, subaddr: DccSubaddr },
+    OnChange {
+        vpin: VPin,
+    },
+    OnButton {
+        vpin: VPin,
+    },
+    OnClose {
+        turnout_id: TurnoutId,
+    },
+    OnThrow {
+        turnout_id: TurnoutId,
+    },
+    OnRed {
+        signal_id: SignalId,
+    },
+    OnAmber {
+        signal_id: SignalId,
+    },
+    OnGreen {
+        signal_id: SignalId,
+    },
+    OnSensor {
+        vpin: VPin,
+    },
+    OnActivate {
+        addr: DccAddress,
+        subaddr: DccSubaddr,
+    },
+    OnDeactivate {
+        addr: DccAddress,
+        subaddr: DccSubaddr,
+    },
     /// `ONTIME(minute_of_day)` — one arg.
-    OnTime { minute_of_day: u16 },
+    OnTime {
+        minute_of_day: u16,
+    },
     /// `ONCLOCKTIME(hours, minutes)` — two args.
-    OnClockTime { hours: u8, minutes: u8 },
-    OnClockMins { minutes: u64 },
-    OnBitmap { vpin: VPin },
-    OnBlockEnter { block_id: BlockId },
-    OnBlockExit { block_id: BlockId },
-    OnRotate { turntable_id: TurntableId },
-    OnLcc { sender: u64, event: u64 },
+    OnClockTime {
+        hours: u8,
+        minutes: u8,
+    },
+    OnClockMins {
+        minutes: u64,
+    },
+    OnBitmap {
+        vpin: VPin,
+    },
+    OnBlockEnter {
+        block_id: BlockId,
+    },
+    OnBlockExit {
+        block_id: BlockId,
+    },
+    OnRotate {
+        turntable_id: TurntableId,
+    },
+    OnLcc {
+        sender: u64,
+        event: u64,
+    },
     OnRailSyncOn,
     OnRailSyncOff,
-    OnAccOn { event_id: u64 },
-    OnAccOff { event_id: u64 },
-    OnOverload { track_id: u64 },
+    OnAccOn {
+        event_id: u64,
+    },
+    OnAccOff {
+        event_id: u64,
+    },
+    OnOverload {
+        track_id: u64,
+    },
 }

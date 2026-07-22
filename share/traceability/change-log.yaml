@@ -8,6 +8,468 @@
 # Format version: 1
 
 changes:
+  - id: "change-2026-0722-012"
+    date: "2026-07-22"
+    summary: "Add delay/delay_mins/delay_random free intrinsics, new sensor/signal wait/pin methods, and a new generic pin device type — closing the highest-value missing-EXRAIL-command gaps per user-scoped plan"
+    author: "agent"
+
+    affected_files:
+      - path: "loco-core/src/semantic/ir/free_intrinsic.rs"
+        relationship: "direct"
+      - path: "loco-core/src/semantic/ir/device_method.rs"
+        relationship: "direct"
+      - path: "loco-core/src/semantic/ir/ty.rs"
+        relationship: "direct"
+      - path: "loco-core/src/semantic/ir/program.rs"
+        relationship: "direct"
+      - path: "loco-core/src/semantic/check/builder.rs"
+        relationship: "direct"
+      - path: "loco-core/src/semantic/env/builtins.rs"
+        relationship: "direct"
+      - path: "loco-core/src/codegen/lower/expr.rs"
+        relationship: "direct"
+      - path: "loco-core/src/codegen/lower/ctx.rs"
+        relationship: "direct"
+      - path: "loco-core/src/codegen/lower/device.rs"
+        relationship: "direct"
+      - path: "loco-core/src/optimizer/passes/dce.rs"
+        relationship: "direct"
+      - path: "loco-core/src/optimizer/passes/const_fold.rs"
+        relationship: "direct"
+      - path: "loco-core/src/optimizer/passes/allocate.rs"
+        relationship: "direct"
+      - path: "loco-core/src/stdlib/prelude.rail"
+        relationship: "direct"
+
+    concepts_affected:
+      - "free (non-device) builtin functions"
+      - "sensor/signal device method coverage"
+      - "generic raw-pin device type"
+
+    implementation_areas:
+      - "semantic/ir/free_intrinsic (new)"
+      - "semantic/ir/device_method (12 new variants)"
+      - "semantic/env/builtins (FREE_INTRINSICS table, pin device type)"
+      - "codegen/lower (new lowering arms + read_vpin_at_field)"
+
+    tests:
+      - path: "loco-core/src/semantic/ir/free_intrinsic.rs"
+        kind: "inline"
+        count: 6
+      - path: "loco-core/src/semantic/env/builtins.rs"
+        kind: "inline"
+        count: 3
+      - path: "loco-core/src/compile.rs"
+        kind: "inline"
+        count: 14
+
+    behavior_changes:
+      - "new builtin free functions: delay(ms), delay_mins(mins), delay_random(min_ms, max_ms) — lower to real DELAY/DELAYMINS/RANDWAIT. New mechanism: semantic/ir/free_intrinsic.rs's free_intrinsics! macro + HirExprKind::FreeIntrinsicCall, since these have no device receiver to hang off device_method.rs's existing device_methods! macro. Registered as ordinary global procs in every module's procs namespace (FREE_INTRINSICS table in builtins.rs) so name resolution/arity/type checking reuse the existing plain-proc-call machinery; HirBuilder recognizes the builtin proc name and swaps in a FreeIntrinsicCall instead of an ordinary Call."
+      - "sensor gains latch()/unlatch() (LATCH/UNLATCH) and wait_gte(v)/wait_lt(v)/wait_timeout(ms) (ATGTE/ATLT/ATTIMEOUT)"
+      - "signal gains a blocking wait_red() (WAIT_WHILE_RED) and per-pin blink_red/amber/green(on_ms,off_ms) / fade_red/amber/green(value,ms) (raw-VPIN BLINK/FADE on the signal's own red/amber/green pin — not shared with dcc_signal/servo_signal, which don't have 3 distinct raw pins)"
+      - "new generic pin device type (DeviceKind::GenericPin): set()/reset()/blink()/fade()/servo()/latch()/unlatch(), covering all 7 PinCommand variants for a raw VPIN not owned by any specific device. latch()/unlatch() reuse the same DeviceMethod variants as sensor's (renamed from SensorLatch/SensorUnlatch to Latch/Unlatch) since DeviceMethod::from_name is a flat, receiver-type-agnostic lookup — the same method name can't map to two different variants depending on receiver type"
+      - "removed prelude.rail's vestigial empty-bodied delay(ms: Int) {} stub (the rest of that file, and all of stdlib.rs, are separately confirmed dead code — never injected into compilation anywhere — see the new GAP_REGISTER.md finding, not fixed here)"
+      - "explicitly out of scope this round (user decision): ControlFlowCommand's Return/Follow/EndTask/Pause/Resume/KillAll, TrackPowerCommand (POWERON/POWEROFF), BlockManagementCommand (RESERVE/FREE/FREEALL), StashCommand, WaitCommand::WaitForTt — all remain dead IR, recorded in GAP_REGISTER.md as deliberately deferred"
+
+    potentially_affected_sections:
+      - id: "report.ch04.exrail-commands"
+        reason: "new free intrinsics, device methods, and pin device type need documenting in the EXRAIL command coverage section"
+        confidence: "definite"
+
+    report_review_status:
+      - section_id: "report.ch04.exrail-commands"
+        reviewed: false
+        reviewed_date: null
+        reviewer: null
+
+    notes: |
+      Part 1 of a 3-part plan (missing EXRAIL commands, tree-sitter grammar
+      sync, real e2e/fuzz compile verification) approved after the user
+      narrowed scope from an initial broader proposal: explicitly declined
+      ControlFlowCommand/TrackPowerCommand/BlockManagementCommand/
+      StashCommand additions ("they need careful thought which i dont have
+      time for"), and specified the pin-command distribution across
+      sensor/signal/a new generic pin type via a follow-up clarifying
+      question (all three of: generic pin type, sensor gets latch/unlatch,
+      signal gets blink/fade were selected).
+
+    git_commit: null
+    git_branch: "report-restructuring"
+
+  - id: "change-2026-0722-011"
+    date: "2026-07-22"
+    summary: "Delete the dead loco-core/tests/e2e/ suite (pre-restructure, never wired into Cargo, referenced deleted APIs); add a regression test making the pub-proc/DCE distinction explicit; expose 5 already-fully-wired device kinds as real Rail types"
+    author: "agent"
+
+    affected_files:
+      - path: "loco-core/tests/e2e/compatibility.rs"
+        relationship: "direct"
+      - path: "loco-core/tests/e2e/working.rs"
+        relationship: "direct"
+      - path: "loco-core/tests/e2e/helpers.rs"
+        relationship: "direct"
+      - path: "loco-core/tests/e2e/error_catalog.md"
+        relationship: "direct"
+      - path: "CLAUDE.md"
+        relationship: "direct"
+      - path: "loco-core/src/compile.rs"
+        relationship: "direct"
+      - path: "loco-core/src/semantic/env/builtins.rs"
+        relationship: "direct"
+      - path: "share/docs/RAIL_SYNTAX.md"
+        relationship: "direct"
+      - path: "share/docs/GAP_REGISTER.md"
+        relationship: "direct"
+
+    concepts_affected:
+      - "test suite structure (e2e vs. inline)"
+      - "device type coverage (servo/DCC/virtual turnouts and signals)"
+
+    implementation_areas:
+      - "loco-core/tests (deletion)"
+      - "semantic/env/builtins (DEVICE_TYPES table)"
+
+    tests:
+      - path: "loco-core/src/compile.rs"
+        kind: "inline"
+        count: 6
+      - path: "loco-core/src/semantic/env/builtins.rs"
+        kind: "inline"
+        count: 1
+
+    behavior_changes:
+      - "loco-core/tests/e2e/ (compatibility.rs, working.rs, helpers.rs, error_catalog.md) deleted along with empty leftover tests/{crashes,regression,snapshots,fixtures,exrail_fixtures,helpers}/ directories — this suite predated the major restructure commit, referenced deleted APIs (semantic::session::Session, codegen::exrail::ir::{ExrailProgram,Inst}), and was never actually compiled or run by `cargo test --workspace` (no tests/*.rs harness file existed for Cargo's test auto-discovery to pick up the nested tests/e2e/*.rs files)"
+      - "new compile.rs inline test compile_uncalled_pub_proc_is_correctly_dropped_by_dce makes explicit and regression-proof that an uncalled pub proc producing no output is intended, not a bug"
+      - "5 new Rail-level device types: servo_turnout, dcc_turnout, virtual_turnout, dcc_signal, servo_signal — all lower to real, previously-unreachable EXRAIL macros (SERVO_TURNOUT, DCC-address TURNOUT, VIRTUAL_TURNOUT, DCC_SIGNAL, SIGNAL_SERVO) that the codegen/lowering layer already fully supported"
+
+    potentially_affected_sections:
+      - id: "report.ch03.testing"
+        reason: "report may reference the old e2e test suite structure"
+        confidence: "likely"
+      - id: "report.ch04.devices"
+        reason: "new device types need documenting alongside turnout/signal/sensor/loco"
+        confidence: "definite"
+
+    report_review_status:
+      - section_id: "report.ch03.testing"
+        reviewed: false
+        reviewed_date: null
+        reviewer: null
+      - section_id: "report.ch04.devices"
+        reviewed: false
+        reviewed_date: null
+        reviewer: null
+
+    notes: |
+      Follow-up to change-2026-0722-010's panic/gap audit findings, per the
+      approved plan (see .claude/plans — Part 2 and Part 3). Part 1 of that
+      plan (the pub-proc correction) is recorded as an amendment to
+      change-2026-0722-010's own notes and GAP_REGISTER.md, not here.
+
+    git_commit: null
+    git_branch: "report-restructuring"
+
+  - id: "change-2026-0722-010"
+    date: "2026-07-22"
+    summary: "Fix two reachable, silent compiler defects found during a gap/panic audit: a condition-method tail expression that panicked at lowering, and DCE unconditionally deleting every route/automation body"
+    author: "agent"
+
+    affected_files:
+      - path: "loco-core/src/semantic/check/typechecker.rs"
+        relationship: "direct"
+      - path: "loco-core/src/optimizer/passes/dce.rs"
+        relationship: "direct"
+      - path: "share/docs/GAP_REGISTER.md"
+        relationship: "direct"
+
+    concepts_affected:
+      - "ConditionOutsideIf enforcement (block tail expressions)"
+      - "dead code elimination roots (route/automation reachability)"
+
+    implementation_areas:
+      - "semantic/check/typechecker (infer_block)"
+      - "optimizer/passes/dce (remove_dead_procs)"
+
+    tests:
+      - path: "loco-core/src/semantic/check/typechecker.rs"
+        kind: "inline"
+        count: 1
+      - path: "loco-core/src/compile.rs"
+        kind: "inline"
+        count: 1
+
+    behavior_changes:
+      - "a bare condition-method call (`s.is_active()`) as a block's tail expression (no trailing semicolon) in a proc/startup/on body is now a compile-time ConditionOutsideIf error, matching the existing Stmt::Expr check — previously it type-checked clean (return-type check is skipped when there's no annotation) and panicked later in codegen/lower/expr.rs's lower_intrinsic_call, which explicitly asserts this can't happen"
+      - "route/automation procs are now always treated as DCE roots regardless of the call/launch/fork/send graph — previously remove_dead_procs only rooted startup and event handlers, so every route/automation declaration (which by design has no Rail-level call syntax) was always classified as dead code and its body silently dropped from generated EXRAIL with zero diagnostic"
+
+    potentially_affected_sections:
+      - id: "report.ch04.optimization"
+        reason: "DCE section should note route/automation are always-live roots, not just startup/event handlers"
+        confidence: "likely"
+      - id: "report.ch03.diagnostics"
+        reason: "ConditionOutsideIf now also covers tail-position expressions, not just statements/bindings/operands"
+        confidence: "likely"
+
+    report_review_status:
+      - section_id: "report.ch04.optimization"
+        reviewed: false
+        reviewed_date: null
+        reviewer: null
+      - section_id: "report.ch03.diagnostics"
+        reviewed: false
+        reviewed_date: null
+        reviewer: null
+
+    notes: |
+      Found via a targeted audit (requested by the user) of remaining EXRAIL
+      command/device gaps and reachable panics. Both bugs were confirmed with
+      real, temporary repro tests run through the full Session::compile
+      pipeline (not just reasoning about the code) before being fixed — the
+      DCE bug in particular was verified by observing a completely ordinary
+      `pub proc main() { ... }` and a `route main = "..." { ... }` both
+      silently produce empty EXRAIL output.
+
+      Also discovered, and reported to the user as follow-ups: (1) a plain
+      top-level `pub proc` that nothing calls is *also* deleted by the same
+      DCE pass — initially flagged as a bug, but the user corrected this:
+      `pub` only governs cross-module import visibility, not "this is an
+      EXRAIL entry point exposed externally" — only route/automation/
+      startup/event-handlers are real external entry points, and those are
+      already unconditional DCE roots, so this is intended behavior, not a
+      defect (see GAP_REGISTER.md's correction note); (2)
+      `loco-core/tests/e2e/` (and tests/{crashes,regression,snapshots,
+      fixtures,exrail_fixtures,helpers}/) are entirely dead — no
+      `tests/*.rs` harness file exists for Cargo's test auto-discovery to
+      pick up nested `tests/e2e/*.rs` files, so `cargo test --workspace`
+      never compiles or runs any of them despite CLAUDE.md documenting
+      `tests/e2e/compatibility.rs` as the project's e2e suite. This is very
+      likely how the DCE bug went unnoticed: `compatibility.rs`'s own
+      `run_compat_test` helper calls a 2-arg `session.compile(&tmp, &arena)`
+      that doesn't match the current 3-arg `Session::compile(dir, hw, arena)`
+      signature, so it wouldn't even build if wired back in without further
+      updates. Follow-up work for (2) and for exposing more device types is
+      tracked in change-2026-0722-011.
+
+    git_commit: null
+    git_branch: "report-restructuring"
+
+  - id: "change-2026-0722-009"
+    date: "2026-07-22"
+    summary: "Add `loco-cli install` — resolves an EX-Installer source checkout (bring your own via --ex-installer-dir, or accept a prompt to clone+set one up), patches it with an opt-in --auto-config-dir flag, and launches it with the generated EXRAIL pre-selected"
+    author: "agent"
+
+    affected_files:
+      - path: "loco-cli/src/commands/install.rs"
+        relationship: "direct"
+      - path: "loco-cli/src/commands/build.rs"
+        relationship: "direct"
+      - path: "loco-cli/src/main.rs"
+        relationship: "direct"
+      - path: "loco-cli/src/commands/mod.rs"
+        relationship: "direct"
+      - path: "loco-cli/Cargo.toml"
+        relationship: "direct"
+      - path: "share/ex-installer-patch/auto-select-config.patch"
+        relationship: "direct"
+      - path: "share/ex-installer-patch/default-config.h"
+        relationship: "direct"
+      - path: "share/docs/EX_INSTALLER_INTEGRATION.md"
+        relationship: "direct"
+
+    concepts_affected:
+      - "EX-Installer integration (auto-selecting generated EXRAIL)"
+      - "shared compile-to-directory pipeline (build vs. install commands)"
+
+    implementation_areas:
+      - "loco-cli/commands/install (new)"
+      - "loco-cli/commands/build (refactored: compile_to_dir extracted)"
+
+    tests:
+      - path: "loco-cli/src/commands/install.rs"
+        kind: "inline"
+        count: 5
+
+    behavior_changes:
+      - "new `loco-cli install [--manifest-path <dir>] [--staging-dir <dir>] [--ex-installer-dir <dir>]` subcommand: resolves an EX-Installer source checkout in priority order — explicit --ex-installer-dir, then a path remembered (OS config dir) from a previous run, then (only if neither exists) an explicit confirm prompt asking permission to clone EX-Installer, create a venv, and install its dependencies. Then idempotently patches the checkout, compiles the project to a staging directory with a placeholder config.h alongside the real myAutomation.h, and launches the checkout with --auto-config-dir pre-selecting that directory"
+      - "build.rs's compile pipeline wiring extracted into a shared `compile_to_dir` function (returns a `CompileToDirResult` struct) so `build` and `install` don't duplicate it"
+      - "new maintained patch `share/ex-installer-patch/auto-select-config.patch`: adds an opt-in `--auto-config-dir <path>` flag to EX-Installer's own `__main__.py`/`ex_installer.py`/`select_version_config.py`, only ever passed by `loco-cli install` — running the official tool any other way, or an unpatched/prebuilt install, is unaffected"
+
+    potentially_affected_sections:
+      - id: "report.ch05.cli-usage"
+        reason: "new loco-cli subcommand and its EX-Installer integration workflow need documenting alongside init/check/build/config"
+        confidence: "definite"
+
+    report_review_status:
+      - section_id: "report.ch05.cli-usage"
+        reviewed: false
+        reviewed_date: null
+        reviewer: null
+
+    notes: |
+      Follow-up to change-2026-0722-008's HAL/reserved-range/compile-verification
+      work. Design went through three revisions based on user feedback:
+
+      1. Initially considered having loco-cli download/manage the official
+         EX-Installer prebuilt binary — but EX-Installer's GUI deletes any
+         pre-placed config.h/myAutomation.h from its product directory every
+         time its Select-Version-Config screen loads (confirmed by reading
+         select_version_config.py's set_product() -> delete_config_files(),
+         unconditional, not just first-run), so dropping a file into that path
+         doesn't survive. Redirected to: maintain a small source patch instead,
+         since only source can be patched with a new CLI flag.
+      2. First patch-based implementation had loco-cli itself silently clone
+         EX-Installer, create a venv, and pip-install its dependencies (gated
+         behind a confirm prompt) — the user clarified this still counted as
+         "automatically installing" EX-Installer, which they didn't want.
+         Reworked to detect-only: loco-cli install would only use a checkout
+         the user already had (via --ex-installer-dir, remembered after first
+         use) and print manual setup instructions otherwise, never touching
+         anything itself.
+      3. The user then pointed out that since the patch inherently requires a
+         source build (which most users won't already have — they'd normally
+         just have the prebuilt binary), requiring one to already exist first
+         was too much friction. Final design: keep --ex-installer-dir as the
+         no-questions-asked fast path for anyone who already has a checkout
+         (remembered after first use, same as revision 2), but when neither a
+         flag nor a remembered path is available, explicitly *prompt* the user
+         for permission to clone EX-Installer + create a venv + install its
+         curated runtime dependencies (customtkinter, CTkMessagebox, pygit2,
+         pyserial, requests — not the full requirements.txt, which also pulls
+         in ~40 docs/build-only packages and pins a Pillow version that fails
+         to build from source on newer Python). Declining the prompt prints
+         the same manual instructions and does nothing. The patch itself is
+         applied idempotently either way (git apply --check / --check -R to
+         tell "not yet applied" from "already applied" without leaking git's
+         own probe-failure noise onto the terminal), and launching prefers
+         whichever Python environment the resolved checkout already has
+         (its own venv/.venv) over PATH.
+
+      Verified end-to-end against a real EX-Installer checkout for this final
+      design: the confirm prompt correctly gates cloning/venv/install (nothing
+      happens before it's answered yes); accepting it clones cleanly, creates
+      a venv, installs the curated deps, and applies the patch with no leaked
+      git noise; a second run against the same (now-remembered) checkout
+      skips the prompt, clone, and install entirely; a real project compile
+      produced the expected myAutomation.h + config.h; and launching reached
+      full EXInstaller()/Tk construction on both runs, only failing on
+      "couldn't connect to display" — expected in the sandbox this was tested
+      in (no X server), not a defect.
+    git_branch: "report-restructuring"
+
+  - id: "change-2026-0722-008"
+    date: "2026-07-22"
+    summary: "Emit real HAL(...) board declarations, enforce reserved VPIN/I2C ranges, and add a local script that verifies generated EXRAIL actually compiles against real CommandStation-EX"
+    author: "agent"
+
+    affected_files:
+      - path: "loco-core/src/codegen/hw/config.rs"
+        relationship: "direct"
+      - path: "loco-core/src/codegen/hw/allocator.rs"
+        relationship: "direct"
+      - path: "loco-core/src/codegen/ir.rs"
+        relationship: "direct"
+      - path: "loco-core/src/codegen/render/mod.rs"
+        relationship: "direct"
+      - path: "loco-core/src/codegen/lower/hal.rs"
+        relationship: "direct"
+      - path: "loco-core/src/codegen/lower/mod.rs"
+        relationship: "direct"
+      - path: "loco-core/src/optimizer/passes/allocate.rs"
+        relationship: "supporting"
+      - path: "loco-core/src/compile.rs"
+        relationship: "verification"
+      - path: "loco-cli/src/commands/init.rs"
+        relationship: "direct"
+      - path: "loco-cli/src/commands/config.rs"
+        relationship: "direct"
+      - path: "loco-cli/src/commands/check.rs"
+        relationship: "supporting"
+      - path: "loco-cli/src/commands/build.rs"
+        relationship: "supporting"
+      - path: "share/scripts/verify-exrail-compiles.sh"
+        relationship: "direct"
+
+    concepts_affected:
+      - "HAL board declarations (real DCC-EX HAL(...) macro emission)"
+      - "reserved VPIN/I2C address ranges"
+      - "real-firmware compile verification"
+
+    implementation_areas:
+      - "codegen/hw/config"
+      - "codegen/hw/allocator"
+      - "codegen/lower/hal (new)"
+      - "loco-cli/commands/init"
+      - "loco-cli/commands/config"
+
+    tests:
+      - path: "loco-core/src/codegen/hw/allocator.rs"
+        kind: "inline"
+        count: 4
+      - path: "loco-core/src/codegen/lower/hal.rs"
+        kind: "inline"
+        count: 2
+      - path: "loco-core/src/codegen/render/mod.rs"
+        kind: "inline"
+        count: 2
+      - path: "loco-cli/src/commands/init.rs"
+        kind: "inline"
+        count: 1
+
+    behavior_changes:
+      - "BoardType now requires a `driver` field (Mcp23017/Pcf8574/Pca9685Servo) — breaking change to hardware.toml — identifying which real DCC-EX HAL driver a board type maps to"
+      - "generated myAutomation.h now contains a real HAL(driver, firstVpin, numPins, i2cAddress) line per allocated board, verified against real upstream CommandStation-EX for all three supported drivers (previously no HAL declarations were ever emitted at all, despite the IR already supporting them)"
+      - "loco-cli init now seeds hardware.toml with the three common expander board types ready to use (previously all-commented-out example text); loco-cli config board add now prompts for the driver"
+      - "VPIN auto-allocation now starts at a configurable floor (hardware.toml's vpin_floor, default 100) instead of 0, matching real DCC-EX's onboard-pin reservation convention"
+      - "the allocator now rejects I2C-spec-reserved addresses (0x00-0x07, 0x78-0x7F) for both explicit and auto-allocated instances, where it previously could allocate any address in a board's declared range"
+      - "new share/scripts/verify-exrail-compiles.sh: clones CommandStation-EX and runs a real PlatformIO build against generated output — a category of verification that didn't exist anywhere in this repo before"
+
+    potentially_affected_sections:
+      - id: "report.ch04.hw-allocation"
+        reason: "HAL declaration emission, reserved-range enforcement, and the new driver field are all direct changes to the hardware-allocation chapter's described behavior"
+        confidence: "definite"
+      - id: "report.ch03.rail-language"
+        reason: "hardware.toml's schema changed (new required driver field, new vpin_floor option) — any documented example config needs updating"
+        confidence: "definite"
+
+    report_review_status:
+      - section_id: "report.ch04.hw-allocation"
+        reviewed: false
+        reviewed_date: null
+        reviewer: null
+      - section_id: "report.ch03.rail-language"
+        reviewed: false
+        reviewed_date: null
+        reviewer: null
+
+    notes: |
+      Three gaps reported directly by the user in one request: no HAL
+      declarations were ever emitted (boards configured in hardware.toml
+      were invisible to real firmware), no reserved VPIN/I2C range
+      enforcement existed, and there was no way to verify generated EXRAIL
+      actually compiles against real CommandStation-EX.
+
+      The HAL macro argument shape (driver, firstVpin, numPins, i2cAddress)
+      was not just written from best-effort knowledge — it was verified for
+      real: share/scripts/verify-exrail-compiles.sh was run against
+      generated output for all three supported drivers (MCP23017, PCF8574,
+      Servo_PCA9685) and each compiled cleanly against real upstream
+      CommandStation-EX (master, mega2560 target). The script's default
+      board environment name was corrected from a guessed "mega" to the
+      real "mega2560" after this run revealed the actual environment list.
+
+      I2C reserved-range enforcement covers exactly the universal I2C-spec
+      blocks (0x00-0x07, 0x78-0x7F) — confirmed there is no additional
+      DCC-EX-specific reserved-address list beyond what it inherits from
+      the underlying I2C/Wire bus.
+
+      Deferred by explicit user decision: CI integration for the compile
+      script (kept local-only for now — a full AVR toolchain + firmware
+      clone is a heavy CI cost not yet committed to) and direct
+      loco-cli/EX-Installer integration (a future `loco-cli verify`/`flash`
+      subcommand, documented as a design sketch in
+      share/docs/COMPILE_VERIFICATION.md, not implemented this round).
+    git_branch: "report-restructuring"
+
   - id: "change-2026-0722-007"
     date: "2026-07-22"
     summary: "Fix real bugs (dead #[intrinsic] attribute, DCE liveness direction + IntrinsicCall recursion + a specialize.rs non-convergence bug this surfaced, allocate.rs's missing Block recursion) and anti-patterns (wrong PathIdent.id doc, transitive qualified imports, dead shadowing-guard branch, magic optimizer iteration cap, four duplicate block/stmt walkers) from COMPILER_REVIEW.md"
@@ -878,7 +1340,110 @@ changes:
       all new tests in this change went into inline `#[cfg(test)]` modules
       instead, per CLAUDE.md's own stated preference.
     git_branch: "report-restructuring"
+  - id: "change-2026-0722-013"
+    date: "2026-07-22"
+    summary: "Reconcile traceability system against final implementation state — fix stale numerical claims, add missing concepts, update unresolved-traceability"
+    author: "agent"
+
+    affected_files:
+      - path: "share/traceability/report-to-code.yaml"
+        relationship: "direct"
+      - path: "share/traceability/code-to-report.yaml"
+        relationship: "direct"
+      - path: "share/traceability/unresolved-traceability.yaml"
+        relationship: "direct"
+      - path: "share/traceability/change-log.yaml"
+        relationship: "direct"
+      - path: "loco-core/src/compile.rs"
+        relationship: "verification"
+      - path: "loco-core/src/error.rs"
+        relationship: "verification"
+      - path: "loco-core/src/parser/lexer.rs"
+        relationship: "verification"
+      - path: "loco-core/src/parser/ast.rs"
+        relationship: "verification"
+      - path: "loco-core/src/semantic/ir/ty.rs"
+        relationship: "verification"
+      - path: "loco-core/src/semantic/env/builtins.rs"
+        relationship: "verification"
+      - path: "loco-core/src/optimizer/driver.rs"
+        relationship: "verification"
+
+    concepts_affected:
+      - "traceability system reconciliation"
+      - "report numerical claim accuracy"
+      - "missing implementation concept coverage"
+
+    implementation_areas:
+      - "share/traceability (report-to-code.yaml, code-to-report.yaml, unresolved-traceability.yaml)"
+
+    tests: []
+
+    behavior_changes:
+      - "report-to-code.yaml: keyword count corrected (27→28), punctuation count corrected (16→17), literal variants corrected (5→3), ExprKind count corrected (11→10), CompileErrorKind count corrected (19→21), device type count expanded (5→11 total in DEVICE_TYPES), pipeline stage description corrected (7-stage → 6 + CLI rendering)"
+      - "report-to-code.yaml: added 7 new impl.* entries for missing concepts (EX-Installer integration, compile verification, C string escaping, event handler bodies, loco method status, optimizer unbounded loop, free intrinsics)"
+      - "report-to-code.yaml: Added concepts for HAL declaration emission, I2C reserved ranges, configurable VPIN floor, BoardType.driver field, signal 3-pin fields, C string escaping, event handler syntax, free intrinsic lowering, shared walk utilities, route/automation DCE roots"
+      - "unresolved-traceability.yaml: keyword count updated (30→28), e2e test issue updated to reflect suite deletion, new issues added for signal field structure, device type count, CompileErrorKind count, loco methods, P0 gaps closure, fabricated dot-syntax fix, event handlers, EX-Installer, HAL emission, C string escaping, I2C ranges, free intrinsics, optimizer cap removal, compile verification, pipeline stage discrepancy"
+      - "code-to-report.yaml: regenerated via generate-reverse.py (140 entries, up from 135)"
+      - "change-log.yaml: this reconciliation record added as change-2026-0722-013"
+
+    potentially_affected_sections:
+      - id: "report.ch04.lexer"
+        reason: "keyword/literal/punctuation counts corrected in traceability mapping"
+        confidence: "likely"
+      - id: "report.ch04.parser"
+        reason: "ExprKind variant count corrected (11→10)"
+        confidence: "likely"
+      - id: "report.ch04.type-checking"
+        reason: "CompileErrorKind count corrected (19→21)"
+        confidence: "likely"
+      - id: "report.ch04.error-handling"
+        reason: "CompileErrorKind count corrected (19→21)"
+        confidence: "likely"
+      - id: "report.ch03.rail-language"
+        reason: "device types expanded (5→11); signal fields corrected; event handler syntax added"
+        confidence: "definite"
+      - id: "report.ch05.limitations"
+        reason: "P0 gaps closed; stop/set_speed now compile errors; signal field structure changed"
+        confidence: "definite"
+      - id: "report.ch05.e2e-tests"
+        reason: "e2e test suite deleted; rewrite needed"
+        confidence: "definite"
+      - id: "report.ch03.architecture"
+        reason: "pipeline stage count corrected (7→6 + CLI rendering)"
+        confidence: "definite"
+
+    report_review_status:
+      - section_id: "report.ch04.lexer"
+        reviewed: false
+      - section_id: "report.ch04.parser"
+        reviewed: false
+      - section_id: "report.ch04.type-checking"
+        reviewed: false
+      - section_id: "report.ch04.error-handling"
+        reviewed: false
+      - section_id: "report.ch03.rail-language"
+        reviewed: false
+      - section_id: "report.ch05.limitations"
+        reviewed: false
+      - section_id: "report.ch05.e2e-tests"
+        reviewed: false
+      - section_id: "report.ch03.architecture"
+        reviewed: false
+
+    notes: |
+      Final traceability reconciliation. All 12 change records (2026-0722-001
+      through 2026-0722-012) were read and their impacts incorporated into the
+      traceability mapping. Numerical claims in report-to-code.yaml were corrected
+      against actual source counts. New implementation entries added for features
+      completely absent from the report. The unresolved-traceability.yaml was
+      updated with 15 new issues and several existing issues corrected/removed.
+      See the traceability baseline for the complete concept map.
+    git_commit: null
+    git_branch: "report-restructuring"
+
 #
+
 # Example entry (uncomment to see structure):
 #
 # - id: "change-2026-0722-001"

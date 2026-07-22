@@ -4,8 +4,10 @@ use crate::codegen::types::*;
 use crate::core::id::Id;
 use crate::core::id_vec::IdVec;
 use crate::error::{LowerError, LowerErrorKind};
+use crate::semantic::ir::free_intrinsic::FreeIntrinsicCall;
 use crate::semantic::ir::program::{HirBlock, HirExpr, HirExprKind, HirStmt, HirTerminator};
 use crate::semantic::ir::value::{IntrinsicCall, Value};
+use crate::shared::interner;
 
 use super::ctx::{DeviceCondition, LowerCtx};
 
@@ -29,24 +31,24 @@ impl<'a> LowerCtx<'a> {
     }
 
     /// Lower a HirStmt to zero or more ExrailStmts.
-    fn lower_stmt(
-        &mut self,
-        stmt: &HirStmt,
-        exprs: &IdVec<HirExpr>,
-    ) -> Vec<ExrailStmt> {
+    fn lower_stmt(&mut self, stmt: &HirStmt, exprs: &IdVec<HirExpr>) -> Vec<ExrailStmt> {
         match stmt {
             HirStmt::Expr(expr_id) => self.lower_expr(exprs, *expr_id),
             HirStmt::Block(block) => self.lower_block(block).stmts,
             HirStmt::Binding { value, .. } => self.lower_expr(exprs, *value),
             HirStmt::Launch { call } => match self.proc_seq_id_of_call(exprs, *call) {
                 Some(sequence_id) => {
-                    vec![ExrailStmt::ControlFlow(ControlFlowCommand::Start { sequence_id })]
+                    vec![ExrailStmt::ControlFlow(ControlFlowCommand::Start {
+                        sequence_id,
+                    })]
                 }
                 None => vec![],
             },
             HirStmt::Fork { call } => match self.proc_seq_id_of_call(exprs, *call) {
                 Some(sequence_id) => {
-                    vec![ExrailStmt::ControlFlow(ControlFlowCommand::StartShared { sequence_id })]
+                    vec![ExrailStmt::ControlFlow(ControlFlowCommand::StartShared {
+                        sequence_id,
+                    })]
                 }
                 None => vec![],
             },
@@ -82,34 +84,30 @@ impl<'a> LowerCtx<'a> {
         match self.proc_seq_map.get(callee) {
             Some(seq_id) => Some(*seq_id),
             None => {
-                self.errors.push(LowerError::new(
-                    LowerErrorKind::UnresolvedDevice,
-                    expr.span,
-                ));
+                self.errors
+                    .push(LowerError::new(LowerErrorKind::UnresolvedDevice, expr.span));
                 None
             }
         }
     }
 
     /// Lower a HIR expression in statement position to ExrailStmts.
-    fn lower_expr(
-        &mut self,
-        exprs: &IdVec<HirExpr>,
-        id: Id<HirExpr>,
-    ) -> Vec<ExrailStmt> {
+    fn lower_expr(&mut self, exprs: &IdVec<HirExpr>, id: Id<HirExpr>) -> Vec<ExrailStmt> {
         let expr = &exprs[id];
         match &expr.kind {
             HirExprKind::IntrinsicCall(ic) => self.lower_intrinsic_call(exprs, ic),
-            HirExprKind::Call { callee, args: _args } => {
+            HirExprKind::FreeIntrinsicCall(fc) => self.lower_free_intrinsic_call(exprs, fc),
+            HirExprKind::Call {
+                callee,
+                args: _args,
+            } => {
                 if let Some(seq_id) = self.proc_seq_map.get(callee) {
                     vec![ExrailStmt::ControlFlow(ControlFlowCommand::Call {
                         sequence_id: *seq_id,
                     })]
                 } else {
-                    self.errors.push(LowerError::new(
-                        LowerErrorKind::UnresolvedDevice,
-                        expr.span,
-                    ));
+                    self.errors
+                        .push(LowerError::new(LowerErrorKind::UnresolvedDevice, expr.span));
                     vec![]
                 }
             }
@@ -120,7 +118,9 @@ impl<'a> LowerCtx<'a> {
             // bool expressions are not expressible in EXRAIL without
             // assigned VPINs (which requires a sensor abstraction that
             // doesn't exist yet).
-            HirExprKind::If { cond, then, else_ } => self.lower_if_expr(exprs, *cond, *then, *else_, expr.span),
+            HirExprKind::If { cond, then, else_ } => {
+                self.lower_if_expr(exprs, *cond, *then, *else_, expr.span)
+            }
             _ => {
                 self.errors.push(LowerError::new(
                     LowerErrorKind::UnlowerableExpression,
@@ -147,19 +147,19 @@ impl<'a> LowerCtx<'a> {
         let condition = match self.resolve_if_condition(exprs, cond) {
             Some(c) => c,
             None => {
-                self.errors.push(LowerError::new(
-                    LowerErrorKind::UnlowerableExpression,
-                    span,
-                ).with_note(
-                    "if condition must be a device method call (e.g. signal.is_red())",
-                ));
+                self.errors.push(
+                    LowerError::new(LowerErrorKind::UnlowerableExpression, span).with_note(
+                        "if condition must be a device method call (e.g. signal.is_red())",
+                    ),
+                );
                 return vec![];
             }
         };
         let then_block = self.lower_block(match &exprs[then].kind {
             HirExprKind::Block(b) => b,
             _ => {
-                self.errors.push(LowerError::new(LowerErrorKind::UnlowerableExpression, span));
+                self.errors
+                    .push(LowerError::new(LowerErrorKind::UnlowerableExpression, span));
                 return vec![];
             }
         });
@@ -169,7 +169,8 @@ impl<'a> LowerCtx<'a> {
                 match &expr.kind {
                     HirExprKind::Block(b) => self.lower_block(b),
                     _ => {
-                        self.errors.push(LowerError::new(LowerErrorKind::UnlowerableExpression, span));
+                        self.errors
+                            .push(LowerError::new(LowerErrorKind::UnlowerableExpression, span));
                         ExrailBlock { stmts: vec![] }
                     }
                 }
@@ -214,12 +215,24 @@ impl<'a> LowerCtx<'a> {
             return None;
         };
         Some(match ic {
-            IntrinsicCall::SignalIsRed { device } => DeviceCondition::Red(self.read_signal_id(exprs, *device)),
-            IntrinsicCall::SignalIsGreen { device } => DeviceCondition::Green(self.read_signal_id(exprs, *device)),
-            IntrinsicCall::SignalIsAmber { device } => DeviceCondition::Amber(self.read_signal_id(exprs, *device)),
-            IntrinsicCall::TurnoutIsClosed { device } => DeviceCondition::Closed(self.read_turnout_id(exprs, *device)),
-            IntrinsicCall::TurnoutIsThrown { device } => DeviceCondition::Thrown(self.read_turnout_id(exprs, *device)),
-            IntrinsicCall::SensorIsActive { device } => DeviceCondition::Active(self.read_vpin(exprs, *device)),
+            IntrinsicCall::SignalIsRed { device } => {
+                DeviceCondition::Red(self.read_signal_id(exprs, *device))
+            }
+            IntrinsicCall::SignalIsGreen { device } => {
+                DeviceCondition::Green(self.read_signal_id(exprs, *device))
+            }
+            IntrinsicCall::SignalIsAmber { device } => {
+                DeviceCondition::Amber(self.read_signal_id(exprs, *device))
+            }
+            IntrinsicCall::TurnoutIsClosed { device } => {
+                DeviceCondition::Closed(self.read_turnout_id(exprs, *device))
+            }
+            IntrinsicCall::TurnoutIsThrown { device } => {
+                DeviceCondition::Thrown(self.read_turnout_id(exprs, *device))
+            }
+            IntrinsicCall::SensorIsActive { device } => {
+                DeviceCondition::Active(self.read_vpin(exprs, *device))
+            }
             _ => return None,
         })
     }
@@ -264,6 +277,82 @@ impl<'a> LowerCtx<'a> {
                 vec![ExrailStmt::Wait(WaitCommand::At { vpin })]
             }
 
+            // Shared between `sensor` and the generic `pin` device type —
+            // see the comment on `Latch`/`Unlatch` in device_method.rs.
+            IntrinsicCall::Latch { device } => {
+                let vpin = self.read_vpin(exprs, *device);
+                vec![ExrailStmt::Pin(PinCommand::Latch { vpin })]
+            }
+            IntrinsicCall::Unlatch { device } => {
+                let vpin = self.read_vpin(exprs, *device);
+                vec![ExrailStmt::Pin(PinCommand::Unlatch { vpin })]
+            }
+            IntrinsicCall::PinSet { device } => {
+                let vpin = self.read_vpin(exprs, *device);
+                vec![ExrailStmt::Pin(PinCommand::Set { vpin })]
+            }
+            IntrinsicCall::PinReset { device } => {
+                let vpin = self.read_vpin(exprs, *device);
+                vec![ExrailStmt::Pin(PinCommand::Reset { vpin })]
+            }
+            IntrinsicCall::PinBlink { device, on_ms, off_ms } => {
+                let vpin = self.read_vpin(exprs, *device);
+                let on_ms = self.eval_delay_ms(exprs, *on_ms);
+                let off_ms = self.eval_delay_ms(exprs, *off_ms);
+                vec![ExrailStmt::Pin(PinCommand::Blink { vpin, on_ms, off_ms })]
+            }
+            IntrinsicCall::PinFade { device, value, ms } => {
+                let vpin = self.read_vpin(exprs, *device);
+                let value = self.eval_u64(exprs, *value);
+                let ms = self.eval_delay_ms(exprs, *ms);
+                vec![ExrailStmt::Pin(PinCommand::Fade { vpin, value, ms })]
+            }
+            IntrinsicCall::PinServo { device, position, profile, duration } => {
+                let vpin = self.read_vpin(exprs, *device);
+                let position = self.eval_servo_angle(exprs, *position);
+                let profile = self.eval_servo_profile(exprs, *profile);
+                let duration = self.eval_delay_ms(exprs, *duration);
+                vec![ExrailStmt::Pin(PinCommand::Servo { vpin, position, profile, duration })]
+            }
+            IntrinsicCall::SensorWaitGte { device, value } => {
+                let vpin = self.read_vpin(exprs, *device);
+                let value = self.eval_u64(exprs, *value);
+                vec![ExrailStmt::Wait(WaitCommand::AtGte { vpin, value })]
+            }
+            IntrinsicCall::SensorWaitLt { device, value } => {
+                let vpin = self.read_vpin(exprs, *device);
+                let value = self.eval_u64(exprs, *value);
+                vec![ExrailStmt::Wait(WaitCommand::AtLt { vpin, value })]
+            }
+            IntrinsicCall::SensorWaitTimeout { device, ms } => {
+                let vpin = self.read_vpin(exprs, *device);
+                let timeout_ms = self.eval_delay_ms(exprs, *ms);
+                vec![ExrailStmt::Wait(WaitCommand::AtTimeout { vpin, timeout_ms })]
+            }
+
+            IntrinsicCall::SignalWaitRed { device } => {
+                let signal_id = self.read_signal_id(exprs, *device);
+                vec![ExrailStmt::Wait(WaitCommand::WaitRed { signal_id })]
+            }
+            IntrinsicCall::SignalBlinkRed { device, on_ms, off_ms } => {
+                self.lower_signal_blink(exprs, *device, 0, *on_ms, *off_ms)
+            }
+            IntrinsicCall::SignalBlinkAmber { device, on_ms, off_ms } => {
+                self.lower_signal_blink(exprs, *device, 1, *on_ms, *off_ms)
+            }
+            IntrinsicCall::SignalBlinkGreen { device, on_ms, off_ms } => {
+                self.lower_signal_blink(exprs, *device, 2, *on_ms, *off_ms)
+            }
+            IntrinsicCall::SignalFadeRed { device, value, ms } => {
+                self.lower_signal_fade(exprs, *device, 0, *value, *ms)
+            }
+            IntrinsicCall::SignalFadeAmber { device, value, ms } => {
+                self.lower_signal_fade(exprs, *device, 1, *value, *ms)
+            }
+            IntrinsicCall::SignalFadeGreen { device, value, ms } => {
+                self.lower_signal_fade(exprs, *device, 2, *value, *ms)
+            }
+
             // A device-bound loco (`let l = new loco {..}; l.forward(80);`)
             // is an *explicit* loco reference: it must not disturb whatever
             // loco is implicitly "current" for this task (e.g. another
@@ -273,22 +362,34 @@ impl<'a> LowerCtx<'a> {
             IntrinsicCall::LocoForward { device, speed } => {
                 let loco_id = self.read_loco_id(exprs, *device);
                 let speed = self.eval_speed(exprs, *speed);
-                vec![ExrailStmt::RemoteLoco(RemoteLocoCommand::Fwd { loco_id, speed })]
+                vec![ExrailStmt::RemoteLoco(RemoteLocoCommand::Fwd {
+                    loco_id,
+                    speed,
+                })]
             }
             IntrinsicCall::LocoReverse { device, speed } => {
                 let loco_id = self.read_loco_id(exprs, *device);
                 let speed = self.eval_speed(exprs, *speed);
-                vec![ExrailStmt::RemoteLoco(RemoteLocoCommand::Rev { loco_id, speed })]
+                vec![ExrailStmt::RemoteLoco(RemoteLocoCommand::Rev {
+                    loco_id,
+                    speed,
+                })]
             }
             IntrinsicCall::LocoFunctionOn { device, n } => {
                 let loco_id = self.read_loco_id(exprs, *device);
                 let func = self.eval_func_idx(exprs, *n);
-                vec![ExrailStmt::RemoteLoco(RemoteLocoCommand::Fon { loco_id, func })]
+                vec![ExrailStmt::RemoteLoco(RemoteLocoCommand::Fon {
+                    loco_id,
+                    func,
+                })]
             }
             IntrinsicCall::LocoFunctionOff { device, n } => {
                 let loco_id = self.read_loco_id(exprs, *device);
                 let func = self.eval_func_idx(exprs, *n);
-                vec![ExrailStmt::RemoteLoco(RemoteLocoCommand::Foff { loco_id, func })]
+                vec![ExrailStmt::RemoteLoco(RemoteLocoCommand::Foff {
+                    loco_id,
+                    func,
+                })]
             }
             // EXRAIL has no explicit-cab form for stop/set-speed (no XSTOP,
             // no XSPEED — confirmed against SPEC.md §9.5's full opcode
@@ -322,17 +423,21 @@ impl<'a> LowerCtx<'a> {
             IntrinsicCall::SensorAfter { device, ms } => {
                 let vpin = self.read_vpin(exprs, *device);
                 let ms_val = eval_int_i64(exprs, *ms);
-                let debounce_ms = match ms_val.and_then(|v| u32::try_from(v).ok()).and_then(DelayMs::new) {
+                let debounce_ms = match ms_val
+                    .and_then(|v| u32::try_from(v).ok())
+                    .and_then(DelayMs::new)
+                {
                     Some(d) => d,
                     None => {
-                        self.errors.push(LowerError::new(
-                            LowerErrorKind::FieldError,
-                            exprs[*ms].span,
-                        ));
+                        self.errors
+                            .push(LowerError::new(LowerErrorKind::FieldError, exprs[*ms].span));
                         DelayMs::new_checked(0)
                     }
                 };
-                vec![ExrailStmt::Wait(WaitCommand::After { vpin, debounce_ms: Some(debounce_ms) })]
+                vec![ExrailStmt::Wait(WaitCommand::After {
+                    vpin,
+                    debounce_ms: Some(debounce_ms),
+                })]
             }
             // Condition-returning device methods never reach here — they're
             // intercepted earlier by `resolve_device_condition` (device
@@ -354,9 +459,144 @@ impl<'a> LowerCtx<'a> {
         }
     }
 
+    /// Lower a free (non-device) intrinsic call — `delay(ms)`, etc.
+    fn lower_free_intrinsic_call(&mut self, exprs: &IdVec<HirExpr>, fc: &FreeIntrinsicCall) -> Vec<ExrailStmt> {
+        match fc {
+            FreeIntrinsicCall::Delay { ms } => {
+                vec![ExrailStmt::Timing(TimingCommand::Delay { ms: self.eval_delay_ms(exprs, *ms) })]
+            }
+            FreeIntrinsicCall::DelayMins { mins } => {
+                let mins_val = eval_int_i64(exprs, *mins).and_then(|v| u64::try_from(v).ok());
+                let mins = match mins_val {
+                    Some(m) => m,
+                    None => {
+                        self.errors
+                            .push(LowerError::new(LowerErrorKind::FieldError, exprs[*mins].span));
+                        0
+                    }
+                };
+                vec![ExrailStmt::Timing(TimingCommand::DelayMins { mins })]
+            }
+            FreeIntrinsicCall::DelayRandom { min_ms, max_ms } => {
+                vec![ExrailStmt::Timing(TimingCommand::RandWait {
+                    min_ms: self.eval_delay_ms(exprs, *min_ms),
+                    max_ms: self.eval_delay_ms(exprs, *max_ms),
+                })]
+            }
+        }
+    }
+
+    /// Evaluate an `Id<HirExpr>` as a constant-folded integer and convert it
+    /// to a `ServoAngle`, pushing a `FieldError` (and returning a checked 0)
+    /// on overflow or a non-constant value.
+    fn eval_servo_angle(&mut self, exprs: &IdVec<HirExpr>, expr_id: Id<HirExpr>) -> ServoAngle {
+        match eval_int_i64(exprs, expr_id)
+            .and_then(|v| u16::try_from(v).ok())
+            .and_then(ServoAngle::new)
+        {
+            Some(a) => a,
+            None => {
+                self.errors
+                    .push(LowerError::new(LowerErrorKind::FieldError, exprs[expr_id].span));
+                ServoAngle::new_checked(0)
+            }
+        }
+    }
+
+    /// Evaluate an `Id<HirExpr>` as a constant-folded string and parse it as
+    /// a `ServoProfile` (`"instant"`/`"fast"`/`"medium"`/`"slow"`/`"bounce"`,
+    /// case-insensitive), pushing a `FieldError` (and returning `Medium`) on
+    /// an unrecognized profile name or a non-constant value.
+    fn eval_servo_profile(&mut self, exprs: &IdVec<HirExpr>, expr_id: Id<HirExpr>) -> ServoProfile {
+        let profile = match &exprs[expr_id].kind {
+            HirExprKind::Const(Value::String(s)) => match interner::resolve(*s) {
+                "instant" | "Instant" => Some(ServoProfile::Instant),
+                "fast" | "Fast" => Some(ServoProfile::Fast),
+                "medium" | "Medium" => Some(ServoProfile::Medium),
+                "slow" | "Slow" => Some(ServoProfile::Slow),
+                "bounce" | "Bounce" => Some(ServoProfile::Bounce),
+                _ => None,
+            },
+            _ => None,
+        };
+        profile.unwrap_or_else(|| {
+            self.errors
+                .push(LowerError::new(LowerErrorKind::FieldError, exprs[expr_id].span));
+            ServoProfile::Medium
+        })
+    }
+
+    /// Evaluate an `Id<HirExpr>` as a constant-folded integer and convert it
+    /// to a `DelayMs`, pushing a `FieldError` (and returning a checked 0) on
+    /// overflow or a non-constant value.
+    fn eval_delay_ms(&mut self, exprs: &IdVec<HirExpr>, expr_id: Id<HirExpr>) -> DelayMs {
+        match eval_int_i64(exprs, expr_id)
+            .and_then(|v| u32::try_from(v).ok())
+            .and_then(DelayMs::new)
+        {
+            Some(d) => d,
+            None => {
+                self.errors
+                    .push(LowerError::new(LowerErrorKind::FieldError, exprs[expr_id].span));
+                DelayMs::new_checked(0)
+            }
+        }
+    }
+
+    /// Evaluate an `Id<HirExpr>` as a constant-folded integer and convert it
+    /// to a `u64`, pushing a `FieldError` (and returning 0) on a negative
+    /// value, overflow, or a non-constant value.
+    fn eval_u64(&mut self, exprs: &IdVec<HirExpr>, expr_id: Id<HirExpr>) -> u64 {
+        match eval_int_i64(exprs, expr_id).and_then(|v| u64::try_from(v).ok()) {
+            Some(v) => v,
+            None => {
+                self.errors
+                    .push(LowerError::new(LowerErrorKind::FieldError, exprs[expr_id].span));
+                0
+            }
+        }
+    }
+
+    /// Lower `signal.blink_{red,amber,green}(on_ms, off_ms)` — a raw-VPIN
+    /// `BLINK` effect on the signal's `field_idx`-th pin (0/1/2 = red/amber/
+    /// green), bypassing the `SIGNAL` macro's own red/amber/green semantics.
+    fn lower_signal_blink(
+        &mut self,
+        exprs: &IdVec<HirExpr>,
+        device: Id<HirExpr>,
+        field_idx: usize,
+        on_ms: Id<HirExpr>,
+        off_ms: Id<HirExpr>,
+    ) -> Vec<ExrailStmt> {
+        let vpin = self.read_vpin_at_field(exprs, device, field_idx);
+        let on_ms = self.eval_delay_ms(exprs, on_ms);
+        let off_ms = self.eval_delay_ms(exprs, off_ms);
+        vec![ExrailStmt::Pin(PinCommand::Blink { vpin, on_ms, off_ms })]
+    }
+
+    /// Lower `signal.fade_{red,amber,green}(value, ms)` — a raw-VPIN `FADE`
+    /// effect on the signal's `field_idx`-th pin, same rationale as
+    /// `lower_signal_blink`.
+    fn lower_signal_fade(
+        &mut self,
+        exprs: &IdVec<HirExpr>,
+        device: Id<HirExpr>,
+        field_idx: usize,
+        value: Id<HirExpr>,
+        ms: Id<HirExpr>,
+    ) -> Vec<ExrailStmt> {
+        let vpin = self.read_vpin_at_field(exprs, device, field_idx);
+        let value = self.eval_u64(exprs, value);
+        let ms = self.eval_delay_ms(exprs, ms);
+        vec![ExrailStmt::Pin(PinCommand::Fade { vpin, value, ms })]
+    }
+
     fn eval_speed(&mut self, exprs: &IdVec<HirExpr>, expr_id: Id<HirExpr>) -> Speed {
         let speed_val = eval_int_i64(exprs, expr_id);
-        match speed_val.and_then(|s| u8::try_from(s).ok()).and_then(Speed::new) {
+        match speed_val
+            .and_then(|s| u8::try_from(s).ok())
+            .and_then(Speed::new)
+        {
             Some(s) => s,
             None => {
                 self.errors.push(LowerError::new(
@@ -370,7 +610,10 @@ impl<'a> LowerCtx<'a> {
 
     fn eval_func_idx(&mut self, exprs: &IdVec<HirExpr>, expr_id: Id<HirExpr>) -> FuncIdx {
         let fn_val = eval_int_i64(exprs, expr_id);
-        match fn_val.and_then(|s| u8::try_from(s).ok()).and_then(FuncIdx::new) {
+        match fn_val
+            .and_then(|s| u8::try_from(s).ok())
+            .and_then(FuncIdx::new)
+        {
             Some(f) => f,
             None => {
                 self.errors.push(LowerError::new(

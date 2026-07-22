@@ -101,10 +101,11 @@ rename — defer to the actual source tree structure above over that doc.
 
 ## Tests
 
-- `loco-core/tests/e2e/` — end-to-end compilation tests, including
-  `compatibility.rs` (checks against an EXRAIL error/output catalog in
-  `error_catalog.md`) and `working.rs`
 - `loco-cli/tests/cli_tests.rs` — CLI integration tests
 - Plenty of inline `#[cfg(test)] mod tests` alongside implementation, e.g. in
-  `compile.rs` — follow that pattern for new pipeline-stage tests rather than
-  always reaching for the e2e suite
+  `compile.rs` — this is the pattern for new pipeline-stage and end-to-end
+  compilation tests (a `loco-core/tests/e2e/` directory existed at one
+  point but predated the `loco-core`/`loco-cli` rename, referenced deleted
+  APIs, was never wired into Cargo's test auto-discovery, and was deleted
+  2026-07-22 rather than resurrected — see `compile.rs`'s inline tests like
+  `ex1_main_track_route` for the equivalent full-pipeline coverage)

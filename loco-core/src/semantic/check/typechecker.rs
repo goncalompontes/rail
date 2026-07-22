@@ -465,9 +465,25 @@ impl<'env, 'prog> TypeChecker<'env, 'prog> {
                 }
             }
         }
-        // Block's type is the tail expression's type, or Unit if no tail
+        // Block's type is the tail expression's type, or Unit if no tail.
+        // A bare condition-method call in tail position (no semicolon) must
+        // be rejected the same way `Stmt::Expr` rejects it above — a device
+        // condition method is only ever legal directly inside `if`/`on`, and
+        // without this check it would silently type as `Ty::Condition` here,
+        // sail through `check_proc`'s return-type check (skipped entirely
+        // when there's no return annotation), and panic in
+        // `codegen/lower/expr.rs`'s `lower_intrinsic_call`, which asserts
+        // condition methods never reach it outside `if`/`on`.
         match &block.tail {
-            Some(tail) => Self::infer_expr(ctx, tail),
+            Some(tail) => {
+                let ty = Self::infer_expr(ctx, tail);
+                if ty == Ty::Condition {
+                    ctx.errors.push(CompileError::new(CompileErrorKind::ConditionOutsideIf, tail.span));
+                    Ty::Error
+                } else {
+                    ty
+                }
+            }
             None => Ty::Unit,
         }
     }
@@ -786,6 +802,25 @@ mod tests {
     fn condition_method_as_bare_statement_rejected() {
         let errors = check_source(
             "let s = new signal {}\nproc f() { s.is_red(); }",
+        );
+        assert_eq!(errors.len(), 1, "expected 1 error, got: {errors:#?}");
+        assert!(
+            matches!(errors[0].kind, CompileErrorKind::ConditionOutsideIf),
+            "expected ConditionOutsideIf, got: {:?}",
+            errors[0].kind
+        );
+    }
+
+    #[test]
+    fn condition_method_as_tail_expression_rejected() {
+        // Regression: a condition-method call as a block's *tail* (no
+        // semicolon, no return annotation) used to type-check clean —
+        // `infer_block`'s tail-expression branch never ran the
+        // `ConditionOutsideIf` check that `Stmt::Expr` gets — and would
+        // later panic in `lower_intrinsic_call` (codegen/lower/expr.rs),
+        // which asserts condition methods never reach it outside `if`/`on`.
+        let errors = check_source(
+            "let s = new signal {}\nproc f() { s.is_red() }",
         );
         assert_eq!(errors.len(), 1, "expected 1 error, got: {errors:#?}");
         assert!(

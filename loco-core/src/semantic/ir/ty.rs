@@ -96,6 +96,12 @@ pub enum DeviceKind {
     Loco,
     ImplicitLoco,
     Roster,
+    /// A raw output pin with no device-specific semantics — the generic,
+    /// unambiguous way to reach every `PinCommand` variant (`SET`/`RESET`/
+    /// `BLINK`/`FADE`/`SERVO`/`LATCH`/`UNLATCH`) for a VPIN that isn't
+    /// logically owned by any specific device (e.g. route-alternation via
+    /// `LATCH`/`UNLATCH`, matching real EXRAIL's own generic-VPIN family).
+    GenericPin,
 }
 
 /// A device type definition in the Rail type system.

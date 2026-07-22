@@ -5,7 +5,7 @@ use crate::{
     core::id::Id,
     core::id_vec::IdVec,
     semantic::ir::program::{HirBlock, HirExpr, HirExprKind, HirProgram, HirStmt, HirTerminator},
-    semantic::ir::ty::{BindDef, ProcDef},
+    semantic::ir::ty::{BindDef, ProcDef, ProcKind},
 };
 
 pub fn apply(program: &mut HirProgram) -> bool {
@@ -21,13 +21,22 @@ pub fn apply(program: &mut HirProgram) -> bool {
 }
 
 /// Removes procs no longer reachable from any root (`startup`, event
-/// handlers) or `Call`/`Launch`/`Fork`/`Send` site anywhere in the
-/// program. Needed because `specialize` rewrites a call to target a
-/// freshly-specialized proc, leaving the original generic proc's body
-/// behind with no more callers — without this, that orphaned body still
-/// gets lowered (every proc becomes its own EXRAIL sequence) and can fail
-/// to lower on a construct only the *specialized* copy actually resolves
-/// (e.g. a `let`-bound value that specialization turned into a constant).
+/// handlers, every `route`/`automation` declaration) or `Call`/`Launch`/
+/// `Fork`/`Send` site anywhere in the program. Needed because `specialize`
+/// rewrites a call to target a freshly-specialized proc, leaving the
+/// original generic proc's body behind with no more callers — without
+/// this, that orphaned body still gets lowered (every proc becomes its
+/// own EXRAIL sequence) and can fail to lower on a construct only the
+/// *specialized* copy actually resolves (e.g. a `let`-bound value that
+/// specialization turned into a constant).
+///
+/// `route`/`automation` procs are always roots regardless of the
+/// call/launch/fork/send graph: by design they're never invoked from
+/// other Rail code (there is no Rail-level syntax to call one) — they
+/// exist to be selected externally via WiThrottle/JMRI, exactly like
+/// `startup` and event handlers. Without this, every `route`/`automation`
+/// in a program is unconditionally treated as dead code and its body is
+/// silently dropped from the generated EXRAIL with no error or warning.
 fn remove_dead_procs(program: &mut HirProgram) -> bool {
     let mut reachable: HashSet<Id<ProcDef>> = HashSet::new();
     if let Some(startup) = program.startup_proc {
@@ -35,6 +44,11 @@ fn remove_dead_procs(program: &mut HirProgram) -> bool {
     }
     for handler in &program.event_handlers {
         reachable.insert(handler.proc_id);
+    }
+    for id in program.proc_bodies.keys() {
+        if matches!(program.proc_bodies.get(id).map(|p| p.kind), Some(ProcKind::Route | ProcKind::Automation)) {
+            reachable.insert(id);
+        }
     }
     for proc in program.proc_bodies.iter() {
         collect_called_procs(&proc.body, &mut reachable);
@@ -195,6 +209,16 @@ fn dce_expr(
             // perform the call.
             let mut children = Vec::new();
             ic.for_each_child(|child| children.push(child));
+            for child in children {
+                dce_expr(exprs, child, live, true, changed);
+            }
+            false
+        }
+        HirExprKind::FreeIntrinsicCall(fc) => {
+            // Same rationale as `IntrinsicCall` above — free intrinsics
+            // (`delay(ms)`) are side-effecting statements, never dead.
+            let mut children = Vec::new();
+            fc.for_each_child(|child| children.push(child));
             for child in children {
                 dce_expr(exprs, child, live, true, changed);
             }

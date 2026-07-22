@@ -46,12 +46,17 @@ impl ExrailProgram {
                     writeln!(w, "HAL_IGNORE_DEFAULTS")?;
                 }
                 ExrailItem::Hal(hal) => {
-                    writeln!(w, "HAL({}, 0x{:02X}, {}, {})",
-                        hal.device_type, hal.address, hal.pin_count, hal.board_number)?;
+                    writeln!(
+                        w,
+                        "HAL({}, {}, {}, 0x{:02X})",
+                        hal.driver_macro, hal.first_vpin, hal.num_pins, hal.i2c_address
+                    )?;
                 }
                 ExrailItem::Definition(def) => definitions::render_definition(def, w)?,
                 ExrailItem::Sequence(seq) => statements::render_sequence(seq, w)?,
-                ExrailItem::EventHandler { trigger, block } => events::render_event_handler(trigger, block, w)?,
+                ExrailItem::EventHandler { trigger, block } => {
+                    events::render_event_handler(trigger, block, w)?
+                }
             }
         }
 
@@ -73,8 +78,8 @@ fn servo_profile_str(profile: ServoProfile) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use super::super::types::*;
+    use super::*;
 
     #[test]
     fn render_empty_program() {
@@ -104,6 +109,36 @@ mod tests {
     }
 
     #[test]
+    fn render_hal_declaration() {
+        let program = ExrailProgram {
+            items: vec![ExrailItem::Hal(HalDeclaration {
+                driver_macro: "MCP23017".into(),
+                first_vpin: 100,
+                num_pins: 16,
+                i2c_address: 0x20,
+            })],
+        };
+        let mut buf = Vec::new();
+        program.write(&mut buf).unwrap();
+        let output = String::from_utf8(buf).unwrap();
+        assert!(
+            output.contains("HAL(MCP23017, 100, 16, 0x20)"),
+            "got: {output}"
+        );
+    }
+
+    #[test]
+    fn render_hal_ignore_defaults() {
+        let program = ExrailProgram {
+            items: vec![ExrailItem::HalIgnoreDefaults],
+        };
+        let mut buf = Vec::new();
+        program.write(&mut buf).unwrap();
+        let output = String::from_utf8(buf).unwrap();
+        assert!(output.contains("HAL_IGNORE_DEFAULTS"), "got: {output}");
+    }
+
+    #[test]
     fn render_signal_definition() {
         let program = ExrailProgram {
             items: vec![ExrailItem::Definition(ExrailDefinition::Signal {
@@ -117,7 +152,10 @@ mod tests {
         program.write(&mut buf).unwrap();
         let output = String::from_utf8(buf).unwrap();
         assert!(output.contains("SIGNAL(23, 24, 25)"), "got: {output}");
-        assert!(!output.contains("Standard"), "must not render a Rust Debug string, got: {output}");
+        assert!(
+            !output.contains("Standard"),
+            "must not render a Rust Debug string, got: {output}"
+        );
     }
 
     #[test]
@@ -145,7 +183,9 @@ mod tests {
     fn render_event_handler() {
         let program = ExrailProgram {
             items: vec![ExrailItem::EventHandler {
-                trigger: EventTrigger::OnChange { vpin: VPin::new_checked(1) },
+                trigger: EventTrigger::OnChange {
+                    vpin: VPin::new_checked(1),
+                },
                 block: ExrailBlock { stmts: vec![] },
             }],
         };
@@ -162,7 +202,9 @@ mod tests {
     fn render_event_handler_with_nonempty_block() {
         let program = ExrailProgram {
             items: vec![ExrailItem::EventHandler {
-                trigger: EventTrigger::OnSensor { vpin: VPin::new_checked(5) },
+                trigger: EventTrigger::OnSensor {
+                    vpin: VPin::new_checked(5),
+                },
                 block: ExrailBlock {
                     stmts: vec![ExrailStmt::Turnout(TurnoutCommand::Throw {
                         turnout_id: TurnoutId::new_checked(1),
@@ -174,9 +216,14 @@ mod tests {
         program.write(&mut buf).unwrap();
         let output = String::from_utf8(buf).unwrap();
         assert!(output.contains("ONSENSOR(5)"), "got: {output}");
-        let throw_pos = output.find("THROW(1)").expect("expected THROW(1) in output");
+        let throw_pos = output
+            .find("THROW(1)")
+            .expect("expected THROW(1) in output");
         let done_pos = output.rfind("DONE").expect("expected DONE in output");
-        assert!(throw_pos < done_pos, "expected THROW before DONE, got: {output}");
+        assert!(
+            throw_pos < done_pos,
+            "expected THROW before DONE, got: {output}"
+        );
     }
 
     #[test]
@@ -186,7 +233,9 @@ mod tests {
                 id: SequenceId::new_checked(1),
                 block: ExrailBlock {
                     stmts: vec![ExrailStmt::If {
-                        condition: IfCondition::Active { vpin: VPin::new_checked(1) },
+                        condition: IfCondition::Active {
+                            vpin: VPin::new_checked(1),
+                        },
                         then_block: ExrailBlock {
                             stmts: vec![ExrailStmt::Turnout(TurnoutCommand::Throw {
                                 turnout_id: TurnoutId::new_checked(1),
@@ -215,19 +264,28 @@ mod tests {
     fn render_all_definition_kinds() {
         let items = vec![
             ExrailItem::Definition(ExrailDefinition::Turnout {
-                id: TurnoutId::new_checked(1), addr: DccAddress::new_checked(1),
-                subaddr: DccSubaddr::new_checked(0), description: None,
+                id: TurnoutId::new_checked(1),
+                addr: DccAddress::new_checked(1),
+                subaddr: DccSubaddr::new_checked(0),
+                description: None,
             }),
             ExrailItem::Definition(ExrailDefinition::PinTurnout {
-                id: TurnoutId::new_checked(2), vpin: VPin::new_checked(5), description: None,
+                id: TurnoutId::new_checked(2),
+                vpin: VPin::new_checked(5),
+                description: None,
             }),
             ExrailItem::Definition(ExrailDefinition::ServoTurnout {
-                id: TurnoutId::new_checked(3), vpin: VPin::new_checked(6),
-                active: ServoAngle::new_checked(200), inactive: ServoAngle::new_checked(100),
-                profile: ServoProfile::Medium, description: None,
+                id: TurnoutId::new_checked(3),
+                vpin: VPin::new_checked(6),
+                active: ServoAngle::new_checked(200),
+                inactive: ServoAngle::new_checked(100),
+                profile: ServoProfile::Medium,
+                description: None,
             }),
             ExrailItem::Definition(ExrailDefinition::Roster {
-                id: LocoId::new_checked(1), name: "MyLoco".into(), functions: String::new(),
+                id: LocoId::new_checked(1),
+                name: "MyLoco".into(),
+                functions: String::new(),
             }),
         ];
         let program = ExrailProgram { items };
@@ -277,7 +335,10 @@ mod tests {
         let mut buf = Vec::new();
         program.write(&mut buf).unwrap();
         let output = String::from_utf8(buf).unwrap();
-        assert!(output.contains("TOGGLE_TURNOUT(1)"), "Should use TOGGLE_TURNOUT, got: {output}");
+        assert!(
+            output.contains("TOGGLE_TURNOUT(1)"),
+            "Should use TOGGLE_TURNOUT, got: {output}"
+        );
     }
 
     #[test]
@@ -310,7 +371,10 @@ mod tests {
         let mut buf = Vec::new();
         program.write(&mut buf).unwrap();
         let output = String::from_utf8(buf).unwrap();
-        assert!(output.contains("INVERT_DIRECTION"), "Should use INVERT_DIRECTION");
+        assert!(
+            output.contains("INVERT_DIRECTION"),
+            "Should use INVERT_DIRECTION"
+        );
         assert!(!output.contains("  INVERT\n"), "Should NOT use bare INVERT");
     }
 
@@ -359,24 +423,32 @@ mod tests {
         let mut buf = Vec::new();
         program.write(&mut buf).unwrap();
         let output = String::from_utf8(buf).unwrap();
-        assert!(output.contains("EXTT_TURNTABLE(1, 10, 0)"), "Should use EXTT_TURNTABLE");
+        assert!(
+            output.contains("EXTT_TURNTABLE(1, 10, 0)"),
+            "Should use EXTT_TURNTABLE"
+        );
     }
 
     #[test]
     fn render_tt_addposition_correct_name() {
         let program = ExrailProgram {
-            items: vec![ExrailItem::Definition(ExrailDefinition::AddTurntablePosition {
-                id: TurntableId::new_checked(1),
-                position_id: 0,
-                value: 1,
-                angle: 90,
-                description: None,
-            })],
+            items: vec![ExrailItem::Definition(
+                ExrailDefinition::AddTurntablePosition {
+                    id: TurntableId::new_checked(1),
+                    position_id: 0,
+                    value: 1,
+                    angle: 90,
+                    description: None,
+                },
+            )],
         };
         let mut buf = Vec::new();
         program.write(&mut buf).unwrap();
         let output = String::from_utf8(buf).unwrap();
-        assert!(output.contains("TT_ADDPOSITION(1, 0, 1, 90)"), "Should use TT_ADDPOSITION");
+        assert!(
+            output.contains("TT_ADDPOSITION(1, 0, 1, 90)"),
+            "Should use TT_ADDPOSITION"
+        );
     }
 
     #[test]
@@ -394,7 +466,10 @@ mod tests {
         let mut buf = Vec::new();
         program.write(&mut buf).unwrap();
         let output = String::from_utf8(buf).unwrap();
-        assert!(output.contains("WITHROTTLE(\"test\")"), "Should use WITHROTTLE");
+        assert!(
+            output.contains("WITHROTTLE(\"test\")"),
+            "Should use WITHROTTLE"
+        );
     }
 
     #[test]
@@ -467,7 +542,9 @@ mod tests {
     #[test]
     fn render_play_track_correct_name() {
         let output = render_stmt_text(ExrailStmt::Sound(SoundCommand::PlayTrack {
-            vpin: VPin::new_checked(1), track: 2, volume: 3,
+            vpin: VPin::new_checked(1),
+            track: 2,
+            volume: 3,
         }));
         assert!(output.contains("PLAY_TRACK(1, 2, 3)"), "got: {output}");
         assert!(!output.contains("PLAYTRACK"), "got: {output}");
@@ -475,9 +552,13 @@ mod tests {
 
     #[test]
     fn render_stash_opcodes_correct_names() {
-        let pickup = render_stmt_text(ExrailStmt::Stash(StashCommand::PickupStash { stash_id: StashId::new_checked(1) }));
+        let pickup = render_stmt_text(ExrailStmt::Stash(StashCommand::PickupStash {
+            stash_id: StashId::new_checked(1),
+        }));
         assert!(pickup.contains("PICKUP_STASH(1)"), "got: {pickup}");
-        let clear = render_stmt_text(ExrailStmt::Stash(StashCommand::ClearStash { stash_id: StashId::new_checked(1) }));
+        let clear = render_stmt_text(ExrailStmt::Stash(StashCommand::ClearStash {
+            stash_id: StashId::new_checked(1),
+        }));
         assert!(clear.contains("CLEAR_STASH(1)"), "got: {clear}");
         let clear_all = render_stmt_text(ExrailStmt::Stash(StashCommand::ClearAllStash));
         assert!(clear_all.contains("CLEAR_ALL_STASH"), "got: {clear_all}");
@@ -489,7 +570,10 @@ mod tests {
     fn render_lcc_opcodes_correct_names() {
         let send = render_stmt_text(ExrailStmt::Lcc(LccCommand::Send { event_id: 1 }));
         assert!(send.contains("LCC(1)"), "got: {send}");
-        let send_sender = render_stmt_text(ExrailStmt::Lcc(LccCommand::SendWithSender { sender_id: 1, event_id: 2 }));
+        let send_sender = render_stmt_text(ExrailStmt::Lcc(LccCommand::SendWithSender {
+            sender_id: 1,
+            event_id: 2,
+        }));
         assert!(send_sender.contains("LCCX(1, 2)"), "got: {send_sender}");
         let acc_on = render_stmt_text(ExrailStmt::Lcc(LccCommand::AccOn { event_id: 1 }));
         assert!(acc_on.contains("ACON(1)"), "got: {acc_on}");
@@ -500,7 +584,8 @@ mod tests {
     #[test]
     fn render_dcc_activate_correct_arity() {
         let output = render_stmt_text(ExrailStmt::Dcc(DccCommand::Activate {
-            address: DccAddress::new_checked(1), subaddr: DccSubaddr::new_checked(2),
+            address: DccAddress::new_checked(1),
+            subaddr: DccSubaddr::new_checked(2),
         }));
         assert!(output.contains("ACTIVATE(1, 2)"), "got: {output}");
         assert!(!output.contains("DCC("), "got: {output}");
@@ -521,18 +606,26 @@ mod tests {
 
     #[test]
     fn render_route_opcodes_correct_names() {
-        let active = render_stmt_text(ExrailStmt::Route(RouteCommand::SetActive { route_id: RouteId::new_checked(1) }));
+        let active = render_stmt_text(ExrailStmt::Route(RouteCommand::SetActive {
+            route_id: RouteId::new_checked(1),
+        }));
         assert!(active.contains("ROUTE_ACTIVE(1)"), "got: {active}");
         assert!(!active.contains("ROUTE(1).ACTIVE"), "got: {active}");
         let caption = render_stmt_text(ExrailStmt::Route(RouteCommand::SetCaption {
-            route_id: RouteId::new_checked(1), caption: "hi".into(),
+            route_id: RouteId::new_checked(1),
+            caption: "hi".into(),
         }));
-        assert!(caption.contains("ROUTE_CAPTION(1, \"hi\")"), "got: {caption}");
+        assert!(
+            caption.contains("ROUTE_CAPTION(1, \"hi\")"),
+            "got: {caption}"
+        );
     }
 
     #[test]
     fn render_consist_opcodes_correct_arity() {
-        let build = render_stmt_text(ExrailStmt::Consist(ConsistCommand::Build { loco_id: LocoId::new_checked(1) }));
+        let build = render_stmt_text(ExrailStmt::Consist(ConsistCommand::Build {
+            loco_id: LocoId::new_checked(1),
+        }));
         assert!(build.contains("BUILD_CONSIST(1)"), "got: {build}");
         let brk = render_stmt_text(ExrailStmt::Consist(ConsistCommand::Break));
         assert!(brk.contains("BREAK_CONSIST"), "got: {brk}");
@@ -556,7 +649,10 @@ mod tests {
     fn render_onclocktime_correct_arity() {
         let program = ExrailProgram {
             items: vec![ExrailItem::EventHandler {
-                trigger: EventTrigger::OnClockTime { hours: 8, minutes: 0 },
+                trigger: EventTrigger::OnClockTime {
+                    hours: 8,
+                    minutes: 0,
+                },
                 block: ExrailBlock { stmts: vec![] },
             }],
         };

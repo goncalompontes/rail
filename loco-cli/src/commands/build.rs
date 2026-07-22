@@ -1,24 +1,33 @@
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process;
 
 use bumpalo::Bump;
 
-use loco_core::compile::{PipelineError, Session};
 use loco_core::codegen::hw::config::HardwareConfig;
-use loco_core::diagnostics::{render_diagnostics, SourceCache};
+use loco_core::compile::{PipelineError, Session};
+use loco_core::diagnostics::{SourceCache, render_diagnostics};
 
-pub fn run(project_dir: &str, output_dir: &str) {
-    let project_dir = Path::new(project_dir);
-    let output_dir = Path::new(output_dir);
+/// Stats from a successful `compile_to_dir` call, used both by `build`'s own
+/// summary printout and by other commands (e.g. `install`) that need the
+/// compiled output written out without repeating the pipeline wiring.
+pub struct CompileToDirResult {
+    pub proc_count: usize,
+    pub device_allocations: usize,
+    pub header_path: PathBuf,
+    pub wiring_report_path: PathBuf,
+}
 
+/// Finds `src/main.rail` under `project_dir`, loads `hardware.toml` if
+/// present, runs the full compile pipeline, and writes `myAutomation.h` plus
+/// a wiring report into `output_dir`. Exits the process with a diagnostic on
+/// any failure — shared by `build::run` and `install::run` so the pipeline
+/// wiring isn't duplicated between them.
+pub fn compile_to_dir(project_dir: &Path, output_dir: &Path) -> CompileToDirResult {
     // ── Discover project files ──────────────────────────────
     let main_rail_path = project_dir.join("src").join("main.rail");
     if !main_rail_path.exists() {
-        eprintln!(
-            "Error: no main.rail found at {}",
-            main_rail_path.display()
-        );
+        eprintln!("Error: no main.rail found at {}", main_rail_path.display());
         process::exit(1);
     }
 
@@ -39,10 +48,7 @@ pub fn run(project_dir: &str, output_dir: &str) {
             }
         }
     } else {
-        HardwareConfig {
-            board: vec![],
-            instance: vec![],
-        }
+        HardwareConfig::default()
     };
 
     // ── Compile ─────────────────────────────────────────────
@@ -97,10 +103,7 @@ pub fn run(project_dir: &str, output_dir: &str) {
             "{:<8} {:<12} {:<8} {:<20}\n",
             "VPIN", "Board", "Pin", "Device"
         ));
-        report.push_str(&format!(
-            "{:-<8} {:-<12} {:-<8} {:-<20}\n",
-            "", "", "", ""
-        ));
+        report.push_str(&format!("{:-<8} {:-<12} {:-<8} {:-<20}\n", "", "", "", ""));
         for pin in &output.allocation.pins {
             let board_name = output
                 .allocation
@@ -120,10 +123,24 @@ pub fn run(project_dir: &str, output_dir: &str) {
         process::exit(1);
     });
 
+    CompileToDirResult {
+        proc_count,
+        device_allocations: output.allocation.pins.len(),
+        header_path: h_path,
+        wiring_report_path: wiring_path,
+    }
+}
+
+pub fn run(project_dir: &str, output_dir: &str) {
+    let project_dir = Path::new(project_dir);
+    let output_dir = Path::new(output_dir);
+
+    let result = compile_to_dir(project_dir, output_dir);
+
     // ── Print summary ───────────────────────────────────────
     println!("Build successful");
-    println!("   Procedures: {proc_count}");
-    println!("   Device allocations: {}", output.allocation.pins.len());
-    println!("   Output: {}", h_path.display());
-    println!("   Wiring report: {}", wiring_path.display());
+    println!("   Procedures: {}", result.proc_count);
+    println!("   Device allocations: {}", result.device_allocations);
+    println!("   Output: {}", result.header_path.display());
+    println!("   Wiring report: {}", result.wiring_report_path.display());
 }

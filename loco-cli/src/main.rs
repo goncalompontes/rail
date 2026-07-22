@@ -20,6 +20,9 @@ enum Command {
     Build(BuildArgs),
     /// Manage hardware configuration
     Config(ConfigArgs),
+    /// Compile the project and launch a patched EX-Installer with the
+    /// generated EXRAIL pre-selected
+    Install(InstallArgs),
 }
 
 #[derive(clap::Args)]
@@ -47,6 +50,22 @@ struct BuildArgs {
     /// Output directory for generated files
     #[arg(long, default_value = "build")]
     output_dir: String,
+}
+
+#[derive(clap::Args)]
+struct InstallArgs {
+    /// Path to project directory
+    #[arg(long)]
+    manifest_path: Option<String>,
+    /// Directory to write the compiled config.h/myAutomation.h to, for
+    /// EX-Installer to auto-select (default: <project>/ex-installer-staging)
+    #[arg(long)]
+    staging_dir: Option<String>,
+    /// Path to an existing EX-Installer source checkout (remembered after
+    /// the first successful run). loco-cli does not install EX-Installer —
+    /// see its own README for how to get one.
+    #[arg(long)]
+    ex_installer_dir: Option<String>,
 }
 
 #[derive(clap::Args)]
@@ -122,6 +141,21 @@ fn main() {
             commands::build::run(&project_dir, &args.output_dir);
         }
         Command::Config(args) => commands::config::run(&args),
+        Command::Install(args) => {
+            let project_dir = args.manifest_path.unwrap_or_else(|| {
+                let found = find_project_dir();
+                let found_str = found.to_string_lossy().to_string();
+                if found != std::env::current_dir().unwrap_or_default() {
+                    eprintln!("Discovered project at {}", found.display());
+                }
+                found_str
+            });
+            commands::install::run(
+                &project_dir,
+                args.staging_dir.as_deref(),
+                args.ex_installer_dir.as_deref(),
+            );
+        }
     }
 }
 

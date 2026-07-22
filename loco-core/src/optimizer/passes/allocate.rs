@@ -134,6 +134,7 @@ fn walk_init_body(
                                 DeviceKind::Loco => "loco",
                                 DeviceKind::ImplicitLoco => "implicit_loco",
                                 DeviceKind::Roster => "roster",
+                                DeviceKind::GenericPin => "pin",
                             }
                             .into(),
                         ],
@@ -154,6 +155,7 @@ fn walk_init_body(
                         DeviceKind::Loco => "Loco",
                         DeviceKind::ImplicitLoco => "ImplicitLoco",
                         DeviceKind::Roster => "Roster",
+                        DeviceKind::GenericPin => "GenericPin",
                     };
                     let pin_kind_name = match pin_kind {
                         PinKind::DigitalIn => "DigitalIn",
@@ -250,7 +252,9 @@ mod tests {
 
     use smolvec::SmolVec;
 
-    use crate::codegen::hw::config::{AddressRange, BoardInstance, BoardType, PinCapabilities};
+    use crate::codegen::hw::config::{
+        AddressRange, BoardInstance, BoardType, HalDriver, PinCapabilities,
+    };
     use crate::core::id_map::IdMap;
     use crate::semantic::check::store::DefStore;
     use crate::semantic::ir::program::{HirExpr, HirProgram};
@@ -305,6 +309,7 @@ mod tests {
             board: vec![BoardType {
                 name: "MCP23017_16io".into(),
                 description: None,
+                driver: HalDriver::Mcp23017,
                 address_range: AddressRange {
                     start: 0x20,
                     end: 0x27,
@@ -319,6 +324,7 @@ mod tests {
                 count: 1,
                 address: None,
             }],
+            vpin_floor: 0,
         };
 
         let mut store = DefStore::new();
@@ -359,6 +365,7 @@ mod tests {
             board: vec![BoardType {
                 name: "MCP23017_16io".into(),
                 description: None,
+                driver: HalDriver::Mcp23017,
                 address_range: AddressRange {
                     start: 0x20,
                     end: 0x27,
@@ -373,6 +380,7 @@ mod tests {
                 count: 1,
                 address: None,
             }],
+            vpin_floor: 0,
         };
 
         let mut store = DefStore::new();
@@ -451,6 +459,7 @@ mod tests {
             board: vec![BoardType {
                 name: "DigitalInBoard".into(),
                 description: None,
+                driver: HalDriver::Mcp23017,
                 address_range: AddressRange {
                     start: 0x20,
                     end: 0x20,
@@ -465,6 +474,7 @@ mod tests {
                 count: 1,
                 address: None,
             }],
+            vpin_floor: 0,
         };
 
         let mut store = DefStore::new();

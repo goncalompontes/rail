@@ -1,0 +1,1629 @@
+# Report-to-Implementation Traceability Mapping
+# Canonical source of truth. Regenerate code-to-report.yaml after changes.
+
+# ── Chapter 1: Introduction ──────────────────────────────────────────────────
+
+- id: report.ch01.introduction
+  report:
+    file: report/Chapters/chapter1.tex
+    section: "Introduction"
+    label: "cap:introduction"
+  concepts:
+    - project context and motivation
+    - problem statement
+    - objectives
+  implementation:
+    - path: README.md
+      relationship: supporting
+    - path: share/AGENTS.md
+      relationship: supporting
+  status: contextual
+
+- id: report.ch01.context
+  report:
+    file: report/Chapters/chapter1.tex
+    section: "Context and Motivation"
+    label: "sec:context"
+  concepts:
+    - model railroad automation
+    - DCC-EX EXRAIL programming
+    - ARDUINO command station ecosystem
+  implementation:
+    - path: share/docs/exrail/SPEC.md
+      relationship: supporting
+    - path: share/docs/exrail/RUNTIME.md
+      relationship: supporting
+  status: contextual
+
+- id: report.ch01.problem
+  report:
+    file: report/Chapters/chapter1.tex
+    section: "Problem Statement"
+    label: "sec:problem"
+  concepts:
+    - EXRAIL macro authoring difficulty
+    - manual VPIN management
+    - no module system
+    - no type checking
+  implementation: []
+  status: contextual
+
+- id: report.ch01.objectives
+  report:
+    file: report/Chapters/chapter1.tex
+    section: "Objectives"
+    label: "sec:objectives"
+  concepts:
+    - Rail language definition
+    - multi-stage compiler pipeline
+    - automated HW pin allocation
+    - compile-time error checking
+    - CLI tooling
+    - validation and CI
+  implementation:
+    - path: loco-core/src/compile.rs
+      relationship: supporting
+      symbols:
+        - Session::compile
+    - path: loco-core/src/lib.rs
+      relationship: supporting
+  status: contextual
+
+- id: report.ch01.solution-overview
+  report:
+    file: report/Chapters/chapter1.tex
+    section: "Solution Overview"
+    label: "sec:solution-overview"
+  concepts:
+    - pipeline stages (6 in Session::compile + CLI-level rendering)
+    - CLI tool
+    - module system
+    - automatic HW allocation
+  implementation:
+    - path: loco-core/src/compile.rs
+      relationship: direct
+      symbols:
+        - Session::compile
+    - path: loco-core/src/lib.rs
+      relationship: supporting
+    - path: loco-cli/src/main.rs
+      relationship: direct
+    - path: loco-cli/src/commands/mod.rs
+      relationship: supporting
+  status: implemented
+
+# ── Chapter 2: Background and Related Work ────────────────────────────────────
+
+- id: report.ch02.background
+  report:
+    file: report/Chapters/chapter2.tex
+    section: "Background and Related Work"
+    label: "cap:background"
+  concepts:
+    - DCC protocol
+    - DCC-EX CommandStation
+    - EXRAIL automation engine
+    - domain-specific languages
+    - related systems comparison
+  implementation: []
+  status: contextual
+
+- id: report.ch02.dcc
+  report:
+    file: report/Chapters/chapter2.tex
+    section: "Digital Command Control"
+    label: "sec:dcc"
+  concepts:
+    - DCC protocol
+    - NMRA standards
+    - command station architecture
+  implementation: []
+  status: contextual
+
+- id: report.ch02.dccex
+  report:
+    file: report/Chapters/chapter2.tex
+    section: "DCC-EX CommandStation"
+    label: "sec:dccex"
+  concepts:
+    - DCC-EX firmware
+    - VPIN abstraction
+    - I2C expansion boards
+  implementation:
+    - path: loco-core/src/codegen/hw/config.rs
+      relationship: conceptual
+      symbols:
+        - HardwareConfig
+        - BoardType
+        - PinCapabilities
+        - PinKind
+    - path: loco-core/src/codegen/hw/allocator.rs
+      relationship: conceptual
+  status: contextual
+
+- id: report.ch02.exrail
+  report:
+    file: report/Chapters/chapter2.tex
+    section: "EXRAIL Automation Engine"
+    label: "sec:exrail"
+  concepts:
+    - EXRAIL macro language
+    - EXRAIL virtual machine
+    - bytecode execution model
+    - device definitions (TURNOUT, SIGNAL, SENSOR)
+    - sequences, routes, automations
+    - event handlers
+  implementation:
+    - path: share/docs/exrail/SPEC.md
+      relationship: supporting
+    - path: share/docs/exrail/RUNTIME.md
+      relationship: supporting
+    - path: share/docs/exrail/QUIRKS.md
+      relationship: supporting
+    - path: loco-core/src/codegen/ir.rs
+      relationship: conceptual
+      symbols:
+        - ExrailProgram
+        - ExrailItem
+        - ExrailDefinition
+        - ExrailSequence
+        - EventHandler
+    - path: loco-core/src/codegen/lower/mod.rs
+      relationship: conceptual
+    - path: loco-core/src/codegen/render/mod.rs
+      relationship: conceptual
+  status: contextual
+
+- id: report.ch02.exrail-compilation-flow
+  report:
+    file: report/Chapters/chapter2.tex
+    section: "EXRAIL Compilation Flow"
+    label: "fig:exrail-compilation"
+  concepts:
+    - EXRAIL compilation stages
+  implementation:
+    - path: report/figures/exrail-compilation.png
+      relationship: generated
+    - path: report/figures/mermaid/exrail-compilation.mmd
+      relationship: generated
+  status: contextual
+
+- id: report.ch02.exrail-execution
+  report:
+    file: report/Chapters/chapter2.tex
+    section: "EXRAIL Execution Model"
+    label: "fig:exrail-execution"
+  concepts:
+    - EXRAIL VM execution model
+  implementation:
+    - path: report/figures/exrail-execution.png
+      relationship: generated
+    - path: report/figures/mermaid/exrail-execution.mmd
+      relationship: generated
+  status: contextual
+
+- id: report.ch02.dsl
+  report:
+    file: report/Chapters/chapter2.tex
+    section: "Domain-Specific Languages"
+    label: "sec:dsl"
+  concepts:
+    - external vs embedded DSLs
+    - DSL compiler architecture
+    - when to build a DSL
+  implementation:
+    - path: loco-core/src/compile.rs
+      relationship: conceptual
+      symbols:
+        - Session::compile
+    - path: loco-core/src/parser/mod.rs
+      relationship: conceptual
+    - path: loco-core/src/semantic/env/mod.rs
+      relationship: conceptual
+  status: contextual
+
+- id: report.ch02.related-systems
+  report:
+    file: report/Chapters/chapter2.tex
+    section: "Related Systems"
+    label: "sec:related-systems"
+  concepts:
+    - JMRI
+    - Rocrail
+    - TrainController
+    - system comparison
+  implementation: []
+  status: contextual
+
+- id: report.ch02.gap-analysis
+  report:
+    file: report/Chapters/chapter2.tex
+    section: "Gap Analysis"
+    label: "sec:gap-analysis"
+  concepts:
+    - gap in model railroad tooling
+    - compile-time safety
+    - open-source availability
+  implementation: []
+  status: contextual
+
+# ── Chapter 3: Requirements and Architecture ──────────────────────────────────
+
+- id: report.ch03.requirements
+  report:
+    file: report/Chapters/chapter3.tex
+    section: "Requirements and Architecture"
+    label: "cap:requirements"
+  concepts:
+    - functional requirements
+    - non-functional requirements
+    - Rail language design
+    - compiler architecture
+    - technology choices
+  implementation:
+    - path: loco-core/src/compile.rs
+      relationship: direct
+      symbols:
+        - Session::compile
+        - CompileOutput
+    - path: loco-core/src/lib.rs
+      relationship: supporting
+  status: implemented
+
+- id: report.ch03.problem-description
+  report:
+    file: report/Chapters/chapter3.tex
+    section: "Problem Description"
+    label: "sec:problem-description"
+  concepts:
+    - target user persona
+    - EXRAIL authoring pain points
+  implementation: []
+  status: contextual
+
+- id: report.ch03.functional-requirements
+  report:
+    file: report/Chapters/chapter3.tex
+    section: "Functional Requirements"
+    label: "sec:functional-requirements"
+  concepts:
+    - parsing, name resolution, type checking
+    - device types, composites, procedures
+    - hardware allocation
+    - optimization, lowering, rendering
+    - CLI tooling
+  implementation:
+    - path: loco-core/src/compile.rs
+      relationship: direct
+      symbols:
+        - Session::compile
+    - path: loco-core/src/parser/mod.rs
+      relationship: direct
+    - path: loco-core/src/semantic/check/typechecker.rs
+      relationship: direct
+      symbols:
+        - TypeChecker
+    - path: loco-core/src/semantic/env/mod.rs
+      relationship: direct
+    - path: loco-core/src/optimizer/passes/allocate.rs
+      relationship: direct
+    - path: loco-core/src/codegen/lower/mod.rs
+      relationship: direct
+    - path: loco-core/src/codegen/render/mod.rs
+      relationship: direct
+    - path: loco-cli/src/commands/init.rs
+      relationship: direct
+    - path: loco-cli/src/commands/check.rs
+      relationship: direct
+    - path: loco-cli/src/commands/build.rs
+      relationship: direct
+  status: implemented
+
+- id: report.ch03.non-functional-requirements
+  report:
+    file: report/Chapters/chapter3.tex
+    section: "Non-Functional Requirements"
+    label: "sec:non-functional-requirements"
+  concepts:
+    - compilation speed
+    - error message quality
+    - clippy compliance
+    - cross-platform support
+    - Rust nightly
+    - dual license
+  implementation:
+    - path: clippy.toml
+      relationship: supporting
+    - path: .github/workflows/ci.yml
+      relationship: verification
+    - path: rust-toolchain.toml
+      relationship: supporting
+  status: implemented
+
+- id: report.ch03.rail-language
+  report:
+    file: report/Chapters/chapter3.tex
+    section: "The Rail Language"
+    label: "sec:rail-language"
+  concepts:
+    - Rail language syntax and semantics
+    - program structure
+    - three namespaces (type, value, state)
+    - declarations (bindings, procedures, composites)
+    - type system (Int, Bool, Pin, Condition, Device, Composite)
+    - device fields (e.g. signal has red_pin, amber_pin, green_pin)
+    - built-in device types (turnout, servo_turnout, dcc_turnout, virtual_turnout, signal, dcc_signal, servo_signal, sensor, loco, roster, pin)
+    - import system
+    - event handler syntax (on <condition> { body })
+  implementation:
+    - path: loco-core/src/parser/ast.rs
+      relationship: direct
+      symbols:
+        - Program
+        - ProgramItem
+        - ProcDef
+        - CompositeDef
+        - BindingDecl
+        - ImportDecl
+        - ExprKind
+    - path: loco-core/src/semantic/env/builtins.rs
+      relationship: direct
+      symbols:
+        - DEVICE_TYPES
+        - Env::register_builtins
+    - path: loco-core/src/semantic/ir/ty.rs
+      relationship: direct
+      symbols:
+        - Ty
+        - DeviceDef
+        - DeviceKind
+        - DeviceMethod
+    - path: loco-core/src/semantic/check/namespace.rs
+      relationship: direct
+      symbols:
+        - Namespace
+    - path: loco-core/src/semantic/check/module_tree.rs
+      relationship: supporting
+    - path: share/docs/RAIL_SYNTAX.md
+      relationship: supporting
+    - path: share/docs/RAIL_LANGUAGE.md
+      relationship: supporting
+  status: implemented
+
+- id: report.ch03.architecture
+  report:
+    file: report/Chapters/chapter3.tex
+    section: "Compiler Architecture"
+    label: "sec:architecture"
+  concepts:
+    - pipeline stages (6 in Session::compile + CLI-level rendering)
+    - pipeline orchestration
+    - AST arena allocation
+    - typed ID pools
+    - error model (Diagnostic, CompileError, LowerError)
+  implementation:
+    - path: loco-core/src/compile.rs
+      relationship: direct
+      symbols:
+        - Session::compile
+        - CompileOutput
+        - PipelineError
+    - path: loco-core/src/semantic/env/mod.rs
+      relationship: direct
+      symbols:
+        - Env
+        - Env::build
+    - path: loco-core/src/semantic/check/typechecker.rs
+      relationship: direct
+      symbols:
+        - TypeChecker
+        - TcSnapshot
+    - path: loco-core/src/semantic/check/builder.rs
+      relationship: direct
+      symbols:
+        - HirBuilder
+    - path: loco-core/src/optimizer/passes/allocate.rs
+      relationship: direct
+    - path: loco-core/src/optimizer/driver.rs
+      relationship: direct
+      symbols:
+        - Optimizer
+    - path: loco-core/src/codegen/lower/mod.rs
+      relationship: direct
+    - path: loco-core/src/codegen/render/mod.rs
+      relationship: direct
+    - path: loco-core/src/error.rs
+      relationship: direct
+      symbols:
+        - CompileError
+        - LowerError
+    - path: loco-core/src/core/id.rs
+      relationship: supporting
+      symbols:
+        - Id
+    - path: loco-core/src/core/id_vec.rs
+      relationship: supporting
+      symbols:
+        - IdVec
+    - path: loco-core/src/core/id_map.rs
+      relationship: supporting
+      symbols:
+        - IdMap
+    - path: loco-core/src/parser/ast.rs
+      relationship: supporting
+    - path: loco-core/src/shared/diagnostic.rs
+      relationship: supporting
+  status: implemented
+
+- id: report.ch03.pipeline-figure
+  report:
+    file: report/Chapters/chapter3.tex
+    section: "Pipeline Figure"
+    label: "fig:pipeline"
+  concepts:
+    - compiler pipeline diagram
+  implementation:
+    - path: report/figures/pipeline.png
+      relationship: generated
+    - path: report/figures/mermaid/pipeline.mmd
+      relationship: generated
+  status: implemented
+
+- id: report.ch03.crate-structure
+  report:
+    file: report/Chapters/chapter3.tex
+    section: "Crate Structure"
+    label: "fig:crate-structure"
+  concepts:
+    - workspace organization
+    - loco-core vs loco-cli separation
+  implementation:
+    - path: Cargo.toml
+      relationship: direct
+    - path: loco-core/Cargo.toml
+      relationship: direct
+    - path: loco-cli/Cargo.toml
+      relationship: direct
+    - path: report/figures/crate-structure.png
+      relationship: generated
+    - path: report/figures/mermaid/crate-structure.mmd
+      relationship: generated
+  status: implemented
+
+- id: report.ch03.memory-model
+  report:
+    file: report/Chapters/chapter3.tex
+    section: "Memory Model"
+    label: "sec:memory-model"
+  concepts:
+    - bumpalo arena allocation
+    - typed ID pools
+    - per-block expression pools
+    - two-phase construction
+  implementation:
+    - path: loco-core/src/parser/ast.rs
+      relationship: direct
+      symbols:
+        - Expr
+    - path: loco-core/src/core/id.rs
+      relationship: direct
+      symbols:
+        - Id
+    - path: loco-core/src/core/id_vec.rs
+      relationship: direct
+      symbols:
+        - IdVec
+    - path: loco-core/src/core/id_map.rs
+      relationship: direct
+      symbols:
+        - IdMap
+    - path: loco-core/src/semantic/ir/program.rs
+      relationship: direct
+      symbols:
+        - HirProgram
+        - HirBlock
+    - path: loco-core/src/semantic/check/store.rs
+      relationship: direct
+      symbols:
+        - DefStore
+    - path: report/figures/memory-model.png
+      relationship: generated
+    - path: report/figures/mermaid/memory-model.mmd
+      relationship: generated
+  status: implemented
+
+- id: report.ch03.error-model
+  report:
+    file: report/Chapters/chapter3.tex
+    section: "Error Model"
+    label: "sec:error-model"
+  concepts:
+    - three error types
+    - PipelineError aggregation
+    - per-stage error collection
+    - ariadne diagnostic rendering
+  implementation:
+    - path: loco-core/src/error.rs
+      relationship: direct
+      symbols:
+        - CompileError
+        - CompileErrorKind
+        - LowerError
+        - LowerErrorKind
+        - PipelineError
+    - path: loco-core/src/compile.rs
+      relationship: direct
+      symbols:
+        - PipelineError
+    - path: loco-core/src/shared/diagnostic.rs
+      relationship: supporting
+    - path: loco-core/src/semantic/check/typechecker.rs
+      relationship: direct
+  status: implemented
+
+- id: report.ch03.technology-choices
+  report:
+    file: report/Chapters/chapter3.tex
+    section: "Technology Choices"
+    label: "sec:technology"
+  concepts:
+    - Rust, logos, chumsky, bumpalo, lasso, ariadne
+    - serde+toml, clap, dialoguer
+    - parser library comparison (chumsky vs lalrpop vs pest)
+  implementation:
+    - path: loco-core/Cargo.toml
+      relationship: supporting
+    - path: loco-cli/Cargo.toml
+      relationship: supporting
+  status: contextual
+
+- id: report.ch03.hardware-config
+  report:
+    file: report/Chapters/chapter3.tex
+    section: "Hardware Configuration"
+    label: "sec:hardware-config"
+  concepts:
+    - hardware.toml configuration
+    - board types and instances
+    - BoardType.driver (Mcp23017/Pcf8574/Pca9685Servo) for HAL() emission
+    - I2C address ranges
+    - pin capabilities (DigitalIn, DigitalOut)
+    - VPIN assignment
+    - configurable vpin_floor (default 100) avoiding onboard pin ranges
+  implementation:
+    - path: loco-core/src/codegen/hw/config.rs
+      relationship: direct
+      symbols:
+        - HardwareConfig
+        - BoardType
+        - BoardInstance
+        - AddressRange
+        - PinCapabilities
+        - PinKind
+    - path: loco-core/src/codegen/hw/allocator.rs
+      relationship: direct
+      symbols:
+        - AllocatedBoard
+        - AllocationResult
+        - allocate
+    - path: loco-core/src/optimizer/passes/allocate.rs
+      relationship: direct
+      symbols:
+        - apply
+    - path: loco-cli/src/commands/config.rs
+      relationship: supporting
+    - path: report/figures/hardware-config.png
+      relationship: generated
+    - path: report/figures/mermaid/hardware-config.mmd
+      relationship: generated
+  status: implemented
+
+- id: report.ch03.project-structure
+  report:
+    file: report/Chapters/chapter3.tex
+    section: "Project Structure"
+    label: "sec:project-structure"
+  concepts:
+    - rail.toml manifest
+    - project scaffolding
+    - source layout
+  implementation:
+    - path: loco-cli/src/commands/init.rs
+      relationship: direct
+      symbols:
+        - InitArgs
+        - init_project
+  status: implemented
+
+# ── Chapter 4: Implementation ─────────────────────────────────────────────────
+
+- id: report.ch04.implementation
+  report:
+    file: report/Chapters/chapter4.tex
+    section: "Implementation"
+    label: "cap:implementation"
+  concepts:
+    - full compiler pipeline implementation
+  implementation:
+    - path: loco-core/src/compile.rs
+      relationship: direct
+      symbols:
+        - Session::compile
+  status: implemented
+
+- id: report.ch04.lexer
+  report:
+    file: report/Chapters/chapter4.tex
+    section: "Lexical Analysis"
+    label: "sec:lexer"
+  concepts:
+    - logos-based lexer
+    - zero-copy tokenization
+    - token types (28 keyword tokens, 17 punctuation tokens, 3 literal-carrying variants)
+    - identifier interning via lasso
+    - lex() and lex_with_errors() entry points
+  implementation:
+    - path: loco-core/src/parser/lexer.rs
+      relationship: direct
+      symbols:
+        - Token
+        - LexErrorKind
+        - LexError
+        - lex
+        - lex_with_errors
+        - token_stream
+    - path: loco-core/src/shared/interner.rs
+      relationship: supporting
+    - path: report/figures/lexer-flow.png
+      relationship: generated
+    - path: report/figures/mermaid/lexer-flow.mmd
+      relationship: generated
+  status: implemented
+
+- id: report.ch04.parser
+  report:
+    file: report/Chapters/chapter4.tex
+    section: "Parsing"
+    label: "sec:parser"
+  concepts:
+    - chumsky combinator parser
+    - Pratt expression precedence (5 levels)
+    - arena allocation via ParseState
+    - NodeId generation
+    - "error recovery with chumsky::either"
+    - AST type hierarchy (Program, ExprKind with 10 variants)
+  implementation:
+    - path: loco-core/src/parser/ast.rs
+      relationship: direct
+      symbols:
+        - Expr
+        - ExprKind
+        - Program
+        - ProgramItem
+        - ProcDef
+        - CompositeDef
+        - BindingDecl
+        - Stmt
+        - BinaryOp
+        - UnaryOp
+    - path: loco-core/src/parser/combinator/
+      relationship: direct
+    - path: loco-core/src/parser/mod.rs
+      relationship: supporting
+      symbols:
+        - NodeId
+        - ParseState
+    - path: report/figures/parser-structure.png
+      relationship: generated
+    - path: report/figures/mermaid/parser-structure.mmd
+      relationship: generated
+    - path: report/figures/ast-hierarchy.png
+      relationship: generated
+    - path: report/figures/mermaid/ast-hierarchy.mmd
+      relationship: generated
+  status: implemented
+
+- id: report.ch04.name-resolution
+  report:
+    file: report/Chapters/chapter4.tex
+    section: "Name Resolution"
+    label: "sec:name-resolution"
+  concepts:
+    - six-pass name resolution sub-pipeline
+    - file discovery (walkdir)
+    - built-in registration
+    - name declaration (two-phase)
+    - import resolution with circular detection
+    - DefStore with two-phase ID construction
+    - RibStack lexical scoping
+  implementation:
+    - path: loco-core/src/semantic/env/mod.rs
+      relationship: direct
+      symbols:
+        - Env
+        - Env::build
+    - path: loco-core/src/semantic/env/builtins.rs
+      relationship: direct
+      symbols:
+        - Env::register_builtins
+        - DEVICE_TYPES
+    - path: loco-core/src/semantic/env/declare.rs
+      relationship: direct
+    - path: loco-core/src/semantic/env/imports.rs
+      relationship: direct
+    - path: loco-core/src/semantic/check/namespace.rs
+      relationship: direct
+      symbols:
+        - Namespace
+    - path: loco-core/src/semantic/check/resolve.rs
+      relationship: direct
+    - path: loco-core/src/semantic/check/rib.rs
+      relationship: direct
+      symbols:
+        - RibStack
+    - path: loco-core/src/semantic/check/store.rs
+      relationship: direct
+      symbols:
+        - DefStore
+    - path: loco-core/src/semantic/check/module_tree.rs
+      relationship: direct
+      symbols:
+        - FileModule
+        - ModuleKind
+        - FileModule
+        - ModuleKind
+    - path: report/figures/name-resolution.png
+      relationship: generated
+    - path: report/figures/mermaid/name-resolution.mmd
+      relationship: generated
+    - path: report/figures/ribstack.png
+      relationship: generated
+    - path: report/figures/mermaid/ribstack.mmd
+      relationship: generated
+  status: implemented
+
+- id: report.ch04.type-checking
+  report:
+    file: report/Chapters/chapter4.tex
+    section: "Type Checking"
+    label: "sec:type-checking"
+  concepts:
+    - bottom-up type synthesis
+    - no unification variables
+    - TcSnapshot (nodes + resolved maps)
+    - 21 CompileErrorKind variants
+    - method call resolution deferred from name resolution
+    - key inference rules
+  implementation:
+    - path: loco-core/src/semantic/check/typechecker.rs
+      relationship: direct
+      symbols:
+        - TypeChecker
+        - TcSnapshot
+        - TypeChecker::check
+    - path: loco-core/src/error.rs
+      relationship: direct
+      symbols:
+        - CompileError
+        - CompileErrorKind
+        - ResolvedKind
+    - path: report/figures/type-checker.png
+      relationship: generated
+    - path: report/figures/mermaid/type-checker.mmd
+      relationship: generated
+  status: implemented
+
+- id: report.ch04.hir
+  report:
+    file: report/Chapters/chapter4.tex
+    section: "HIR Construction"
+    label: "sec:hir"
+  concepts:
+    - HirProgram structure
+    - HirBlock per-block expression pools
+    - per-block IdVec<HirExpr> scoping
+    - key translations (Lit→Const, Path→BindRef, Call→Call, MethodCall→IntrinsicCall)
+    - Id<HirExpr> cross-block aliasing prevention
+  implementation:
+    - path: loco-core/src/semantic/check/builder.rs
+      relationship: direct
+      symbols:
+        - HirBuilder
+        - HirBuilder::build
+    - path: loco-core/src/semantic/ir/program.rs
+      relationship: direct
+      symbols:
+        - HirProgram
+        - HirProc
+        - HirBlock
+        - HirExpr
+        - HirExprKind
+        - HirStmt
+        - HirTerminator
+    - path: loco-core/src/semantic/ir/value.rs
+      relationship: supporting
+      symbols:
+        - Value
+        - IntrinsicCall
+    - path: report/figures/hir-builder.png
+      relationship: generated
+    - path: report/figures/mermaid/hir-builder.mmd
+      relationship: generated
+    - path: report/figures/type-system.png
+      relationship: generated
+    - path: report/figures/mermaid/type-system.mmd
+      relationship: generated
+  status: implemented
+
+- id: report.ch04.hw-allocation
+  report:
+    file: report/Chapters/chapter4.tex
+    section: "Hardware Allocation"
+    label: "sec:hw-allocation"
+  concepts:
+    - VPIN assignment algorithm
+    - board instance VPIN range computation
+    - device MakeComposite pin replacement
+    - allocation before optimization
+    - wiring report generation
+    - AllocationResult
+    - HAL() board declaration emission (HAL line per allocated board)
+    - I2C reserved address range enforcement (0x00-0x07, 0x78-0x7F)
+    - configurable VPIN floor in hardware.toml (default 100)
+    - BoardType.driver field (Mcp23017/Pcf8574/Pca9685Servo)
+  implementation:
+    - path: loco-core/src/optimizer/passes/allocate.rs
+      relationship: direct
+      symbols:
+        - apply
+    - path: loco-core/src/codegen/hw/allocator.rs
+      relationship: direct
+      symbols:
+        - allocate
+        - AllocatedBoard
+        - AllocationResult
+        - AllocateResult
+        - PinAllocation
+    - path: loco-core/src/codegen/hw/config.rs
+      relationship: direct
+      symbols:
+        - HardwareConfig
+        - PinKind
+    - path: report/figures/hw-allocation.png
+      relationship: generated
+    - path: report/figures/mermaid/hw-allocation.mmd
+      relationship: generated
+  status: implemented
+
+- id: report.ch04.optimization
+  report:
+    file: report/Chapters/chapter4.tex
+    section: "Optimization"
+    label: "sec:optimization"
+  concepts:
+    - fixed-point optimization loop (unbounded, convergence-based)
+    - constant folding
+    - specialization (monomorphization, including device-typed args)
+    - inlining (stub)
+    - dead code elimination with liveness analysis
+    - route/automation unconditional DCE roots
+    - shared walk_block/walk_block_mut traversal utilities
+    - pass ordering rationale
+  implementation:
+    - path: loco-core/src/optimizer/driver.rs
+      relationship: direct
+      symbols:
+        - Optimizer
+        - Optimizer::optimize
+        - Optimizer::into_program
+    - path: loco-core/src/optimizer/passes/const_fold.rs
+      relationship: direct
+      symbols:
+        - apply
+    - path: loco-core/src/optimizer/passes/specialize.rs
+      relationship: direct
+      symbols:
+        - apply
+        - MonoCtx
+    - path: loco-core/src/optimizer/passes/inline.rs
+      relationship: direct
+      symbols:
+        - apply
+    - path: loco-core/src/optimizer/passes/dce.rs
+      relationship: direct
+      symbols:
+        - apply
+    - path: report/figures/optimizer.png
+      relationship: generated
+    - path: report/figures/mermaid/optimizer.mmd
+      relationship: generated
+  status: implemented
+
+- id: report.ch04.lowering
+  report:
+    file: report/Chapters/chapter4.tex
+    section: "EXRAIL Lowering"
+    label: "sec:lowering"
+  concepts:
+    - "two-subpass lowering (Pass 0: definitions, Pass 1: sequences)"
+    - IntrinsicCall to EXRAIL mapping
+    - FreeIntrinsicCall lowering (DELAY/DELAYMINS/RANDWAIT)
+    - LowerCtx (sequence ID tracking, binding resolution)
+    - device definition emission
+    - procedure/route/automation distinction
+    - startup sequence
+  implementation:
+    - path: loco-core/src/codegen/lower/mod.rs
+      relationship: direct
+    - path: loco-core/src/codegen/lower/device.rs
+      relationship: direct
+    - path: loco-core/src/codegen/lower/sequence.rs
+      relationship: direct
+    - path: loco-core/src/codegen/lower/expr.rs
+      relationship: direct
+    - path: loco-core/src/codegen/lower/ctx.rs
+      relationship: direct
+      symbols:
+        - LowerCtx
+    - path: loco-core/src/codegen/ir.rs
+      relationship: direct
+      symbols:
+        - ExrailProgram
+        - ExrailItem
+        - ExrailDefinition
+        - ExrailSequence
+    - path: loco-core/src/semantic/ir/value.rs
+      relationship: direct
+      symbols:
+        - IntrinsicCall
+    - path: report/figures/lowering.png
+      relationship: generated
+    - path: report/figures/mermaid/lowering.mmd
+      relationship: generated
+  status: implemented
+
+- id: report.ch04.rendering
+  report:
+    file: report/Chapters/chapter4.tex
+    section: "C++ Rendering"
+    label: "sec:rendering"
+  concepts:
+    - myAutomation.h output
+    - include guard structure
+    - device definition sorting
+    - SIGNAL(red,amber,green) 3-pin emission
+    - ROSTER(id,"name","") string emission
+    - DONE terminator
+    - wiring_report.txt generation
+    - C string escaping (user-supplied strings escaped for C++ safety)
+  implementation:
+    - path: loco-core/src/codegen/render/mod.rs
+      relationship: direct
+    - path: loco-core/src/codegen/render/definitions.rs
+      relationship: direct
+    - path: loco-core/src/codegen/render/statements.rs
+      relationship: direct
+    - path: loco-core/src/codegen/render/events.rs
+      relationship: supporting
+    - path: loco-core/src/codegen/types.rs
+      relationship: supporting
+    - path: report/figures/rendering.png
+      relationship: generated
+    - path: report/figures/mermaid/rendering.mmd
+      relationship: generated
+  status: implemented
+
+- id: report.ch04.cli
+  report:
+    file: report/Chapters/chapter4.tex
+    section: "Command-Line Interface"
+    label: "sec:cli"
+  concepts:
+    - init (project scaffolding)
+    - check (type-check only)
+    - build (full pipeline)
+    - config board add / config instance add
+    - manifest discovery
+  implementation:
+    - path: loco-cli/src/main.rs
+      relationship: direct
+      symbols:
+        - Cli
+        - Command
+        - InitArgs
+        - CheckArgs
+        - BuildArgs
+        - ConfigArgs
+        - ConfigAction
+    - path: loco-cli/src/commands/mod.rs
+      relationship: supporting
+    - path: loco-cli/src/commands/init.rs
+      relationship: direct
+      symbols:
+        - init::run
+    - path: loco-cli/src/commands/check.rs
+      relationship: direct
+      symbols:
+        - check::run
+    - path: loco-cli/src/commands/build.rs
+      relationship: direct
+      symbols:
+        - build::run
+    - path: loco-cli/src/commands/config.rs
+      relationship: direct
+      symbols:
+        - config::run
+  status: implemented
+
+- id: report.ch04.error-handling
+  report:
+    file: report/Chapters/chapter4.tex
+    section: "Error Handling"
+    label: "sec:error-handling"
+  concepts:
+    - three error types (Diagnostic, CompileError, LowerError)
+    - 21 CompileErrorKind variants
+    - 8 LowerErrorKind variants
+    - ariadne diagnostic rendering
+    - From trait conversions to Diagnostic
+  implementation:
+    - path: loco-core/src/error.rs
+      relationship: direct
+      symbols:
+        - CompileError
+        - CompileErrorKind
+        - LowerError
+        - LowerErrorKind
+        - SpurPath
+        - ResolvedKind
+    - path: loco-core/src/shared/diagnostic.rs
+      relationship: supporting
+    - path: loco-core/src/compile.rs
+      relationship: direct
+      symbols:
+        - PipelineError
+    - path: report/figures/error-model.png
+      relationship: generated
+    - path: report/figures/mermaid/error-model.mmd
+      relationship: generated
+    - path: report/figures/compilation-session.png
+      relationship: generated
+    - path: report/figures/mermaid/compilation-session.mmd
+      relationship: generated
+  status: implemented
+
+# ── Chapter 5: Testing and Evaluation ─────────────────────────────────────────
+
+- id: report.ch05.testing
+  report:
+    file: report/Chapters/chapter5.tex
+    section: "Testing and Evaluation"
+    label: "cap:testing"
+  concepts:
+    - testing strategy
+    - unit tests
+    - end-to-end tests
+    - compatibility tests
+    - regression tests
+    - CI integration
+  implementation:
+    - path: loco-core/tests/e2e/
+      relationship: verification
+    - path: loco-core/tests/e2e/working.rs
+      relationship: verification
+    - path: loco-core/tests/e2e/compatibility.rs
+      relationship: verification
+    - path: .github/workflows/ci.yml
+      relationship: verification
+  status: implemented
+
+- id: report.ch05.testing-strategy
+  report:
+    file: report/Chapters/chapter5.tex
+    section: "Testing Strategy"
+    label: "sec:testing-strategy"
+  concepts:
+    - five-tier testing approach
+    - CI pipeline (GitHub Actions, Linux/macOS/Windows, stable/nightly)
+    - zero-warning clippy enforcement
+  implementation:
+    - path: .github/workflows/ci.yml
+      relationship: verification
+    - path: clippy.toml
+      relationship: verification
+  status: implemented
+
+- id: report.ch05.test-tiers-figure
+  report:
+    file: report/Chapters/chapter5.tex
+    section: "Test Tiers Figure"
+    label: "fig:test-tiers"
+  concepts:
+    - test tier architecture
+  implementation:
+    - path: report/figures/test-tiers.png
+      relationship: generated
+    - path: report/figures/mermaid/test-tiers.mmd
+      relationship: generated
+  status: implemented
+
+- id: report.ch05.unit-tests
+  report:
+    file: report/Chapters/chapter5.tex
+    section: "Unit Tests"
+    label: "sec:unit-tests"
+  concepts:
+    - unit test coverage by module
+    - type checker tests (19 error categories)
+    - optimizer tests
+    - codegen tests
+    - DefStore tests
+    - HW allocation tests
+  implementation:
+    - path: loco-core/src/semantic/check/typechecker.rs
+      relationship: verification
+    - path: loco-core/src/semantic/check/store.rs
+      relationship: verification
+    - path: loco-core/src/semantic/env/builtins.rs
+      relationship: verification
+    - path: loco-core/src/codegen/hw/allocator.rs
+      relationship: verification
+    - path: loco-core/src/optimizer/passes/const_fold.rs
+      relationship: verification
+    - path: loco-core/src/optimizer/passes/dce.rs
+      relationship: verification
+    - path: loco-core/src/optimizer/passes/specialize.rs
+      relationship: verification
+    - path: loco-core/src/optimizer/passes/inline.rs
+      relationship: verification
+    - path: loco-core/src/codegen/lower/mod.rs
+      relationship: verification
+    - path: loco-core/src/codegen/render/mod.rs
+      relationship: verification
+    - path: loco-core/src/compile.rs
+      relationship: verification
+    - path: loco-core/src/parser/lexer.rs
+      relationship: verification
+  status: implemented
+
+- id: report.ch05.e2e-tests
+  report:
+    file: report/Chapters/chapter5.tex
+    section: "End-to-End Tests"
+    label: "sec:e2e-tests"
+  concepts:
+    - 14 real-world EXRAIL scenarios
+    - full pipeline compilation
+    - string matching on output
+    - test helpers
+  implementation:
+    - path: loco-core/tests/e2e/working.rs
+      relationship: verification
+    - path: loco-core/tests/e2e/compatibility.rs
+      relationship: verification
+    - path: loco-core/tests/e2e/error_catalog.md
+      relationship: verification
+    - path: loco-core/tests/helpers/
+      relationship: verification
+  status: implemented
+
+- id: report.ch05.limitations
+  report:
+    file: report/Chapters/chapter5.tex
+    section: "Known Limitations"
+    label: "sec:limitations"
+  concepts:
+    - P0 gaps CLOSED (loco explicit-cab opcodes, AT/AFTER, launch/fork/send all working)
+    - P1 important gaps (inlining, RESERVE/FREE, FOLLOW, ROUTE/AUTOMATION labels)
+    - loco.stop()/set_speed() unsupported on device-bound locos (new P1 gap)
+    - deferred language features (for, automation, layout, pin, float, string, char)
+    - actor state machine silent compilation
+  implementation:
+    - path: share/docs/GAP_REGISTER.md
+      relationship: direct
+    - path: share/docs/LOCO_CONTEXT.md
+      relationship: planned
+    - path: loco-core/src/optimizer/passes/inline.rs
+      relationship: planned
+    - path: loco-core/src/parser/ast.rs
+      relationship: planned
+      symbols:
+        - ActorDef
+        - ActorState
+        - ActorTransition
+    - path: loco-core/src/codegen/lower/mod.rs
+      relationship: planned
+  status: mixed
+
+- id: report.ch05.discussion
+  report:
+    file: report/Chapters/chapter5.tex
+    section: "Discussion"
+    label: "sec:discussion"
+  concepts:
+    - pipeline completeness assessment
+    - type system effectiveness
+    - HW allocation benefits
+    - locomotive rendering gap significance
+    - inlining correctness risk
+  implementation:
+    - path: share/docs/GAP_REGISTER.md
+      relationship: supporting
+    - path: share/docs/LOCO_CONTEXT.md
+      relationship: supporting
+  status: contextual
+
+# ── Chapter 6: Conclusions and Future Work ────────────────────────────────────
+
+- id: report.ch06.conclusions
+  report:
+    file: report/Chapters/chapter6.tex
+    section: "Conclusions and Future Work"
+    label: "cap:conclusions"
+  concepts:
+    - project results
+    - objective review
+    - DSL benefits demonstration
+  implementation: []
+  status: contextual
+
+- id: report.ch06.results
+  report:
+    file: report/Chapters/chapter6.tex
+    section: "Conclusions"
+    label: "sec:conclusions"
+  concepts:
+    - Rail language definition
+    - pipeline implementation (6 stages + CLI rendering)
+    - CLI tooling
+    - objective assessment
+  implementation:
+    - path: loco-core/src/compile.rs
+      relationship: direct
+      symbols:
+        - Session::compile
+    - path: loco-core/src/lib.rs
+      relationship: supporting
+    - path: loco-cli/src/main.rs
+      relationship: supporting
+    - path: loco-core/src/codegen/hw/allocator.rs
+      relationship: supporting
+    - path: loco-core/src/semantic/check/typechecker.rs
+      relationship: supporting
+  status: contextual
+
+- id: report.ch06.challenges
+  report:
+    file: report/Chapters/chapter6.tex
+    section: "Challenges Faced"
+    label: "sec:challenges"
+  concepts:
+    - arena allocation with borrow checker
+    - DSL simplicity vs expressiveness tradeoff
+    - EXRAIL undocumented behaviors
+  implementation:
+    - path: loco-core/src/parser/ast.rs
+      relationship: conceptual
+    - path: loco-core/src/semantic/ir/program.rs
+      relationship: conceptual
+      symbols:
+        - HirBlock
+    - path: share/docs/exrail/QUIRKS.md
+      relationship: supporting
+    - path: share/docs/exrail/SPEC.md
+      relationship: supporting
+  status: contextual
+
+- id: report.ch06.future-work
+  report:
+    file: report/Chapters/chapter6.tex
+    section: "Future Work"
+    label: "sec:future-work"
+  concepts:
+    - P0 gap resolution (loco context, AT, concurrency, dispatch)
+    - inlining implementation
+    - block reservation, sequence looping, route/automation labels
+    - deferred language features
+    - LSP integration
+    - WebAssembly build
+  implementation:
+    - path: share/docs/LOCO_CONTEXT.md
+      relationship: planned
+    - path: share/docs/GAP_REGISTER.md
+      relationship: planned
+    - path: loco-core/src/optimizer/passes/inline.rs
+      relationship: planned
+    - path: loco-core/src/parser/ast.rs
+      relationship: planned
+      symbols:
+        - ActorDef
+    - path: loco-core/src/codegen/lower/mod.rs
+      relationship: planned
+  status: planned
+
+# ── Appendix A: Rail Language Grammar ─────────────────────────────────────────
+
+- id: report.appendix.grammar
+  report:
+    file: report/Chapters/appendixA.tex
+    section: "Rail Language Grammar"
+    label: "ap:grammar"
+  concepts:
+    - EBNF grammar
+    - program structure
+    - declarations
+    - types
+    - statements
+    - expressions
+    - literals
+    - lexical elements
+    - keywords
+  implementation:
+    - path: loco-core/src/parser/ast.rs
+      relationship: direct
+    - path: loco-core/src/parser/lexer.rs
+      relationship: direct
+      symbols:
+        - Token
+    - path: share/docs/RAIL_SYNTAX.md
+      relationship: supporting
+  status: implemented
+
+# ── Appendix B: EXRAIL Command Reference ──────────────────────────────────────
+
+- id: report.appendix.exrail
+  report:
+    file: report/Chapters/appendixB.tex
+    section: "EXRAIL Command Reference"
+    label: "ap:exrail-reference"
+  concepts:
+    - device definitions
+    - sequence structure
+    - device control
+    - locomotive control
+    - flow control
+    - timing and sensors
+    - conditions
+    - event handlers
+    - block management
+  implementation:
+    - path: share/docs/exrail/SPEC.md
+      relationship: supporting
+    - path: share/docs/exrail/RUNTIME.md
+      relationship: supporting
+    - path: loco-core/src/codegen/ir.rs
+      relationship: conceptual
+  status: contextual
+
+# ── Implementation Areas NOT in report ────────────────────────────────────────
+# These exist in the codebase but have no dedicated report section.
+# They appear in code-to-report.yaml as unmapped.
+
+- id: impl.stdlib-prelude
+  report:
+    file: loco-core/src/stdlib.rs
+    section: "Standard Library Prelude"
+  concepts:
+    - embedded prelude source
+    - intrinsic EXRAIL procedure declarations
+    - device type composites
+  implementation:
+    - path: loco-core/src/stdlib.rs
+      relationship: direct
+    - path: loco-core/src/stdlib/prelude.rail
+      relationship: direct
+    - path: loco-core/src/stdlib/turnout.rail
+      relationship: supporting
+    - path: loco-core/src/stdlib/signal.rail
+      relationship: supporting
+    - path: loco-core/src/stdlib/sensor.rail
+      relationship: supporting
+    - path: loco-core/src/stdlib/loco.rail
+      relationship: supporting
+  status: implemented
+
+- id: impl.pretty-printer
+  report:
+    file: loco-core/src/parser/pretty/
+    section: "Pretty Printer"
+  concepts:
+    - AST pretty printing for debugging
+  implementation:
+    - path: loco-core/src/parser/pretty/mod.rs
+      relationship: direct
+  status: implemented
+
+- id: impl.shared-utilities
+  report:
+    file: loco-core/src/shared/
+    section: "Shared Utilities"
+  concepts:
+    - string interning via lasso
+    - diagnostic types
+  implementation:
+    - path: loco-core/src/shared/interner.rs
+      relationship: supporting
+    - path: loco-core/src/shared/diagnostic.rs
+      relationship: supporting
+  status: implemented
+
+- id: impl.test-helpers
+  report:
+    file: loco-core/tests/helpers/
+    section: "Test Helpers"
+  concepts:
+    - test utility functions for compilation and assertion
+  implementation:
+    - path: loco-core/tests/helpers/
+      relationship: verification
+  status: implemented
+
+- id: impl.tree-sitter
+  report:
+    section: "Tree-sitter Grammar"
+  concepts:
+    - tree-sitter grammar for Rail language
+    - syntax highlighting
+  implementation:
+    - path: /home/pontes/tree-sitter-loco/
+      relationship: supporting
+  status: external
+
+- id: impl.editor-integrations
+  report:
+    section: "Editor Integrations"
+  concepts:
+    - Neovim plugin
+    - Vim plugin
+    - Helix config
+    - Zed extension
+    - VS Code extension
+    - Emacs integration
+  implementation:
+    - path: /home/pontes/loco-neovim/
+      relationship: supporting
+    - path: /home/pontes/loco-vim/
+      relationship: supporting
+    - path: /home/pontes/loco-helix/
+      relationship: supporting
+    - path: /home/pontes/loco-zed/
+      relationship: supporting
+    - path: /home/pontes/loco-vscode/
+      relationship: supporting
+    - path: /home/pontes/loco-emacs/
+      relationship: supporting
+  status: external
+
+- id: impl.website
+  report:
+    section: "Project Website"
+  concepts:
+    - loco-lang.github.io
+  implementation:
+    - path: /home/pontes/loco-lang.github.io/
+      relationship: supporting
+  status: external
+
+- id: impl.ex-installer
+  report:
+    section: "EX-Installer Integration"
+  concepts:
+    - loco-cli install subcommand
+    - EX-Installer source checkout management
+    - auto-select-config patch
+    - compile-to-directory shared pipeline
+  implementation:
+    - path: loco-cli/src/commands/install.rs
+      relationship: direct
+    - path: loco-cli/src/commands/build.rs
+      relationship: supporting
+    - path: share/ex-installer-patch/auto-select-config.patch
+      relationship: supporting
+    - path: share/ex-installer-patch/default-config.h
+      relationship: supporting
+    - path: share/docs/EX_INSTALLER_INTEGRATION.md
+      relationship: supporting
+  status: implemented
+
+- id: impl.compile-verification
+  report:
+    section: "EXRAIL Compile Verification"
+  concepts:
+    - real-firmware compile verification against CommandStation-EX
+    - PlatformIO build of generated myAutomation.h
+  implementation:
+    - path: share/scripts/verify-exrail-compiles.sh
+      relationship: direct
+    - path: share/docs/COMPILE_VERIFICATION.md
+      relationship: supporting
+  status: external
+
+- id: impl.renderer-escape
+  report:
+    section: "C String Escaping in Renderer"
+  concepts:
+    - C string literal escaping for safety
+    - escape of PRINT/SERIAL/BROADCAST/LCD text
+    - escape of ROUTE/AUTOMATION descriptions
+    - escape of ROSTER name/functions
+  implementation:
+    - path: loco-core/src/codegen/render/escape.rs
+      relationship: direct
+    - path: loco-core/src/codegen/render/definitions.rs
+      relationship: supporting
+    - path: loco-core/src/codegen/render/statements.rs
+      relationship: supporting
+    - path: loco-core/src/codegen/render/mod.rs
+      relationship: supporting
+  status: implemented
+
+- id: impl.event-handler-bodies
+  report:
+    section: "Event Handler Body Rendering"
+  concepts:
+    - on <condition> { body } syntax
+    - 6 condition-typed triggers (is_red/is_green/is_amber/is_closed/is_thrown/is_active)
+    - ONRED/ONAMBER/ONGREEN/ONCLOSE/ONTHROW/ONSENSOR opcodes
+    - real lowered bodies (replacing stubbed DONE-only output)
+  implementation:
+    - path: loco-core/src/parser/combinator/event_handler.rs
+      relationship: direct
+    - path: loco-core/src/codegen/lower/events.rs
+      relationship: direct
+    - path: loco-core/src/codegen/render/events.rs
+      relationship: direct
+    - path: loco-core/src/codegen/lower/expr.rs
+      relationship: supporting
+    - path: loco-core/src/codegen/ir.rs
+      relationship: supporting
+  status: implemented
+
+- id: impl.loco-method-status
+  report:
+    section: "Loco Method Implementation Status"
+  concepts:
+    - loco.forward()/reverse() emit XFWD/XREV (real explicit-cab opcodes)
+    - loco.function_on()/function_off() emit XFON/XFOFF
+    - loco.stop()/set_speed() are compile errors (no EXRAIL explicit-cab form)
+    - loco.stop()/set_speed() unsupported on device-bound locos (P1 gap)
+  implementation:
+    - path: loco-core/src/semantic/env/builtins.rs
+      relationship: direct
+    - path: loco-core/src/codegen/lower/expr.rs
+      relationship: direct
+    - path: loco-core/src/semantic/ir/device_method.rs
+      relationship: supporting
+    - path: share/docs/GAP_REGISTER.md
+      relationship: supporting
+  status: implemented
+
+- id: impl.optimizer-unbounded
+  report:
+    section: "Optimizer Fixed-Point Loop"
+  concepts:
+    - unbounded fixed-point optimization loop (no 20-iteration cap)
+    - convergence-based termination
+  implementation:
+    - path: loco-core/src/optimizer/driver.rs
+      relationship: direct
+    - path: loco-core/src/optimizer/passes/mod.rs
+      relationship: supporting
+  status: implemented
+
+- id: impl.free-intrinsics
+  report:
+    section: "Free (Non-Device) Builtin Functions"
+  concepts:
+    - delay(ms) / delay_mins(mins) / delay_random(min_ms, max_ms)
+    - free_intrinsics! macro generating FreeIntrinsicCall
+    - FREE_INTRINSICS table registered as global procs
+  implementation:
+    - path: loco-core/src/semantic/ir/free_intrinsic.rs
+      relationship: direct
+    - path: loco-core/src/semantic/env/builtins.rs
+      relationship: supporting
+    - path: loco-core/src/codegen/lower/expr.rs
+      relationship: supporting
+    - path: loco-core/src/semantic/ir/value.rs
+      relationship: supporting
+  status: implemented

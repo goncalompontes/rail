@@ -26,10 +26,8 @@ impl<'a> LowerCtx<'a> {
             };
             let root = &body.exprs[body.root];
             let HirExprKind::Const(Value::Device { def, fields }) = &root.kind else {
-                self.errors.push(LowerError::new(
-                    LowerErrorKind::UnloweredDevice,
-                    root.span,
-                ));
+                self.errors
+                    .push(LowerError::new(LowerErrorKind::UnloweredDevice, root.span));
                 continue;
             };
             let dev = self.program.store.device(*def);
@@ -41,7 +39,8 @@ impl<'a> LowerCtx<'a> {
                 // (allocator-assigned) — negative VPINs (inverted read)
                 // are only meaningful as an intrinsic argument, not here.
                 let id = SensorId::new_checked(u16::try_from(vpin.get()).unwrap_or_else(|_| {
-                    self.errors.push(LowerError::new(LowerErrorKind::FieldError, root.span));
+                    self.errors
+                        .push(LowerError::new(LowerErrorKind::FieldError, root.span));
                     0
                 }));
                 self.sensor_map.insert(*def, id);
@@ -54,17 +53,18 @@ impl<'a> LowerCtx<'a> {
                     let id = match self.alloc_turnout_id() {
                         Some(id) => id,
                         None => {
-                            self.errors.push(LowerError::new(
-                                LowerErrorKind::FieldError,
-                                root.span,
-                            ));
+                            self.errors
+                                .push(LowerError::new(LowerErrorKind::FieldError, root.span));
                             continue;
                         }
                     };
                     self.turnout_map.insert(*def, id);
                     self.bind_turnout_map.insert(bind_id, id);
                     ExrailItem::Definition(ExrailDefinition::PinTurnout {
-                        id, vpin, description: None })
+                        id,
+                        vpin,
+                        description: None,
+                    })
                 }
                 DeviceKind::DccTurnout => {
                     let addr = extract_dcc_addr(&fields[0], &mut self.errors, root.span);
@@ -72,17 +72,19 @@ impl<'a> LowerCtx<'a> {
                     let id = match self.alloc_turnout_id() {
                         Some(id) => id,
                         None => {
-                            self.errors.push(LowerError::new(
-                                LowerErrorKind::FieldError,
-                                root.span,
-                            ));
+                            self.errors
+                                .push(LowerError::new(LowerErrorKind::FieldError, root.span));
                             continue;
                         }
                     };
                     self.turnout_map.insert(*def, id);
                     self.bind_turnout_map.insert(bind_id, id);
                     ExrailItem::Definition(ExrailDefinition::Turnout {
-                        id, addr, subaddr, description: None })
+                        id,
+                        addr,
+                        subaddr,
+                        description: None,
+                    })
                 }
                 DeviceKind::ServoTurnout => {
                     let vpin = extract_vpin(&fields[0], &mut self.errors, root.span);
@@ -92,50 +94,55 @@ impl<'a> LowerCtx<'a> {
                     let id = match self.alloc_turnout_id() {
                         Some(id) => id,
                         None => {
-                            self.errors.push(LowerError::new(
-                                LowerErrorKind::FieldError,
-                                root.span,
-                            ));
+                            self.errors
+                                .push(LowerError::new(LowerErrorKind::FieldError, root.span));
                             continue;
                         }
                     };
                     self.turnout_map.insert(*def, id);
                     self.bind_turnout_map.insert(bind_id, id);
                     ExrailItem::Definition(ExrailDefinition::ServoTurnout {
-                        id, vpin, active, inactive, profile, description: None })
+                        id,
+                        vpin,
+                        active,
+                        inactive,
+                        profile,
+                        description: None,
+                    })
                 }
                 DeviceKind::VirtualTurnout => {
                     let id = match self.alloc_turnout_id() {
                         Some(id) => id,
                         None => {
-                            self.errors.push(LowerError::new(
-                                LowerErrorKind::FieldError,
-                                root.span,
-                            ));
+                            self.errors
+                                .push(LowerError::new(LowerErrorKind::FieldError, root.span));
                             continue;
                         }
                     };
                     self.turnout_map.insert(*def, id);
                     self.bind_turnout_map.insert(bind_id, id);
                     ExrailItem::Definition(ExrailDefinition::VirtualTurnout {
-                        id, description: None })
+                        id,
+                        description: None,
+                    })
                 }
                 DeviceKind::Turnout => {
                     let vpin = extract_vpin(&fields[0], &mut self.errors, root.span);
                     let id = match self.alloc_turnout_id() {
                         Some(id) => id,
                         None => {
-                            self.errors.push(LowerError::new(
-                                LowerErrorKind::FieldError,
-                                root.span,
-                            ));
+                            self.errors
+                                .push(LowerError::new(LowerErrorKind::FieldError, root.span));
                             continue;
                         }
                     };
                     self.turnout_map.insert(*def, id);
                     self.bind_turnout_map.insert(bind_id, id);
                     ExrailItem::Definition(ExrailDefinition::PinTurnout {
-                        id, vpin, description: None })
+                        id,
+                        vpin,
+                        description: None,
+                    })
                 }
                 DeviceKind::DccSignal => {
                     let addr = extract_dcc_addr(&fields[0], &mut self.errors, root.span);
@@ -143,17 +150,14 @@ impl<'a> LowerCtx<'a> {
                     let id = match self.alloc_signal_id() {
                         Some(id) => id,
                         None => {
-                            self.errors.push(LowerError::new(
-                                LowerErrorKind::FieldError,
-                                root.span,
-                            ));
+                            self.errors
+                                .push(LowerError::new(LowerErrorKind::FieldError, root.span));
                             continue;
                         }
                     };
                     self.signal_map.insert(*def, id);
                     self.bind_signal_map.insert(bind_id, id);
-                    ExrailItem::Definition(ExrailDefinition::DccSignal {
-                        id, addr, subaddr })
+                    ExrailItem::Definition(ExrailDefinition::DccSignal { id, addr, subaddr })
                 }
                 DeviceKind::ServoSignal => {
                     let vpin = extract_vpin(&fields[0], &mut self.errors, root.span);
@@ -161,14 +165,21 @@ impl<'a> LowerCtx<'a> {
                     let amber = extract_angle(&fields[2], &mut self.errors, root.span);
                     let green = extract_angle(&fields[3], &mut self.errors, root.span);
                     // Pin-based servo signals use VPIN as the identifier.
-                    let id = SignalId::new_checked(u16::try_from(vpin.get()).unwrap_or_else(|_| {
-                        self.errors.push(LowerError::new(LowerErrorKind::FieldError, root.span));
-                        0
-                    }));
+                    let id =
+                        SignalId::new_checked(u16::try_from(vpin.get()).unwrap_or_else(|_| {
+                            self.errors
+                                .push(LowerError::new(LowerErrorKind::FieldError, root.span));
+                            0
+                        }));
                     self.signal_map.insert(*def, id);
                     self.bind_signal_map.insert(bind_id, id);
                     ExrailItem::Definition(ExrailDefinition::ServoSignal {
-                        id, vpin, red, amber, green })
+                        id,
+                        vpin,
+                        red,
+                        amber,
+                        green,
+                    })
                 }
                 DeviceKind::Signal => {
                     let red = extract_vpin(&fields[0], &mut self.errors, root.span);
@@ -178,44 +189,50 @@ impl<'a> LowerCtx<'a> {
                     // in EXRAIL commands (IFRED/IFAMBER/etc. address the
                     // signal by its red pin per SPEC.md).
                     let id = SignalId::new_checked(u16::try_from(red.get()).unwrap_or_else(|_| {
-                        self.errors.push(LowerError::new(LowerErrorKind::FieldError, root.span));
+                        self.errors
+                            .push(LowerError::new(LowerErrorKind::FieldError, root.span));
                         0
                     }));
                     self.signal_map.insert(*def, id);
                     self.bind_signal_map.insert(bind_id, id);
-                    ExrailItem::Definition(ExrailDefinition::Signal { id, red, amber, green })
+                    ExrailItem::Definition(ExrailDefinition::Signal {
+                        id,
+                        red,
+                        amber,
+                        green,
+                    })
                 }
                 DeviceKind::Sensor => {
                     continue; // handled above
+                }
+                DeviceKind::GenericPin => {
+                    // A raw pin has no EXRAIL definition macro at all —
+                    // `SET`/`RESET`/`BLINK`/`FADE`/`SERVO`/`LATCH`/`UNLATCH`
+                    // reference the VPIN directly (read straight off the
+                    // device's own field value by `read_vpin`, not via an
+                    // identity map like turnouts/signals/sensors use), so
+                    // there's nothing to emit or track here.
+                    continue;
                 }
                 DeviceKind::Loco => {
                     let addr_val = match &fields[0] {
                         Value::Int(n) => *n,
                         _ => {
-                            self.errors.push(LowerError::new(
-                                LowerErrorKind::FieldError,
-                                root.span,
-                            ));
+                            self.errors
+                                .push(LowerError::new(LowerErrorKind::FieldError, root.span));
                             0
                         }
                     };
-                    let id = match u16::try_from(addr_val)
-                        .ok()
-                        .and_then(LocoId::new)
-                    {
+                    let id = match u16::try_from(addr_val).ok().and_then(LocoId::new) {
                         Some(id) => id,
-                        None => {
-                            match self.alloc_loco_id() {
-                                Some(id) => id,
-                                None => {
-                                    self.errors.push(LowerError::new(
-                                        LowerErrorKind::FieldError,
-                                        root.span,
-                                    ));
-                                    continue;
-                                }
+                        None => match self.alloc_loco_id() {
+                            Some(id) => id,
+                            None => {
+                                self.errors
+                                    .push(LowerError::new(LowerErrorKind::FieldError, root.span));
+                                continue;
                             }
-                        }
+                        },
                     };
                     let name = match fields.get(1) {
                         Some(Value::String(s)) => interner::resolve(*s).to_string(),
@@ -233,8 +250,7 @@ impl<'a> LowerCtx<'a> {
                     continue; // internal, not user-facing
                 }
                 DeviceKind::Roster => {
-                    let loco_id =
-                        extract_loco_id(&fields[0], &mut self.errors, root.span);
+                    let loco_id = extract_loco_id(&fields[0], &mut self.errors, root.span);
                     let name = extract_string(&fields[1], &mut self.errors, root.span);
                     ExrailItem::Definition(ExrailDefinition::Roster {
                         id: loco_id,
@@ -251,11 +267,7 @@ impl<'a> LowerCtx<'a> {
 
 // ── Free Functions — Field Extractors ────────────────────────
 
-fn extract_vpin(
-    value: &Value,
-    errors: &mut Vec<LowerError>,
-    span: SimpleSpan,
-) -> VPin {
+fn extract_vpin(value: &Value, errors: &mut Vec<LowerError>, span: SimpleSpan) -> VPin {
     match value {
         Value::Int(n) => match i16::try_from(*n) {
             Ok(v) => VPin::new(v).unwrap_or_else(|| {
@@ -278,11 +290,7 @@ fn extract_vpin(
     }
 }
 
-fn extract_dcc_addr(
-    value: &Value,
-    errors: &mut Vec<LowerError>,
-    span: SimpleSpan,
-) -> DccAddress {
+fn extract_dcc_addr(value: &Value, errors: &mut Vec<LowerError>, span: SimpleSpan) -> DccAddress {
     match value {
         Value::Int(n) => match u16::try_from(*n) {
             Ok(v) => DccAddress::new(v).unwrap_or_else(|| {
@@ -324,11 +332,7 @@ fn extract_dcc_subaddr(
     }
 }
 
-fn extract_angle(
-    value: &Value,
-    errors: &mut Vec<LowerError>,
-    span: SimpleSpan,
-) -> ServoAngle {
+fn extract_angle(value: &Value, errors: &mut Vec<LowerError>, span: SimpleSpan) -> ServoAngle {
     match value {
         Value::Int(n) => match u16::try_from(*n) {
             Ok(v) => ServoAngle::new(v).unwrap_or_else(|| {
@@ -347,11 +351,7 @@ fn extract_angle(
     }
 }
 
-fn extract_loco_id(
-    value: &Value,
-    errors: &mut Vec<LowerError>,
-    span: SimpleSpan,
-) -> LocoId {
+fn extract_loco_id(value: &Value, errors: &mut Vec<LowerError>, span: SimpleSpan) -> LocoId {
     match value {
         Value::Int(n) => match u16::try_from(*n) {
             Ok(v) => LocoId::new(v).unwrap_or_else(|| {
@@ -370,11 +370,7 @@ fn extract_loco_id(
     }
 }
 
-fn extract_string(
-    value: &Value,
-    errors: &mut Vec<LowerError>,
-    span: SimpleSpan,
-) -> String {
+fn extract_string(value: &Value, errors: &mut Vec<LowerError>, span: SimpleSpan) -> String {
     match value {
         Value::String(s) => interner::resolve(*s).to_string(),
         Value::Int(n) => n.to_string(),
@@ -385,11 +381,7 @@ fn extract_string(
     }
 }
 
-fn parse_profile(
-    value: &Value,
-    errors: &mut Vec<LowerError>,
-    span: SimpleSpan,
-) -> ServoProfile {
+fn parse_profile(value: &Value, errors: &mut Vec<LowerError>, span: SimpleSpan) -> ServoProfile {
     match value {
         Value::String(s) => match interner::resolve(*s) {
             "instant" | "Instant" => ServoProfile::Instant,

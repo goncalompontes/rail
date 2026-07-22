@@ -13,12 +13,34 @@ use smolvec::SmolVec;
 use crate::{
     codegen::hw::PinKind,
     core::id::Id,
+    parser::ast::Visibility,
     semantic::check::module_tree::ModuleKind,
     semantic::ir::ty::{DeviceDef, DeviceKind, Field, Param, ProcDef, ProcKind, Ty},
     shared::interner,
 };
 
 use super::Env;
+
+/// Method set shared by every turnout-like device kind (plain pin-based,
+/// servo, DCC-address, and virtual) — they only differ in their fields and
+/// `DeviceKind`, never in what a caller can do with one.
+const TURNOUT_METHODS: &[(&str, &[(&str, Ty)])] = &[
+    ("throw", &[]),
+    ("close", &[]),
+    ("is_closed", &[]),
+    ("is_thrown", &[]),
+];
+
+/// Method set shared by every signal-like device kind (plain 3-pin, DCC-address,
+/// and servo) — same rationale as `TURNOUT_METHODS`.
+const SIGNAL_METHODS: &[(&str, &[(&str, Ty)])] = &[
+    ("red", &[]),
+    ("green", &[]),
+    ("amber", &[]),
+    ("is_red", &[]),
+    ("is_green", &[]),
+    ("is_amber", &[]),
+];
 
 /// Each built-in device entry:
 /// (type_name, kind, [(field_name, field_ty)], [(method_name, [(param_name, param_ty)])])
@@ -33,13 +55,34 @@ const DEVICE_TYPES: &[(
         "turnout",
         DeviceKind::Turnout,
         &[("pin", Ty::Pin)],
-        &[
-            ("throw", &[]),
-            ("close", &[]),
-            ("is_closed", &[]),
-            ("is_thrown", &[]),
-        ],
+        TURNOUT_METHODS,
         &[Some(PinKind::DigitalOut)],
+    ),
+    (
+        "servo_turnout",
+        DeviceKind::ServoTurnout,
+        &[
+            ("pin", Ty::Pin),
+            ("active", Ty::Int),
+            ("inactive", Ty::Int),
+            ("profile", Ty::String),
+        ],
+        TURNOUT_METHODS,
+        &[Some(PinKind::PWM), None, None, None],
+    ),
+    (
+        "dcc_turnout",
+        DeviceKind::DccTurnout,
+        &[("addr", Ty::Int), ("subaddr", Ty::Int)],
+        TURNOUT_METHODS,
+        &[None, None],
+    ),
+    (
+        "virtual_turnout",
+        DeviceKind::VirtualTurnout,
+        &[],
+        TURNOUT_METHODS,
+        &[],
     ),
     (
         "signal",
@@ -49,6 +92,11 @@ const DEVICE_TYPES: &[(
             ("amber_pin", Ty::Pin),
             ("green_pin", Ty::Pin),
         ],
+        // Not `SIGNAL_METHODS` — `signal` alone (not `dcc_signal`/
+        // `servo_signal`, which share `SIGNAL_METHODS`) has 3 real raw
+        // output pins, so it alone can support blink/fade (raw-VPIN
+        // effects, bypassing the SIGNAL macro's own red/amber/green
+        // semantics) and a blocking wait-for-red.
         &[
             ("red", &[]),
             ("green", &[]),
@@ -56,12 +104,38 @@ const DEVICE_TYPES: &[(
             ("is_red", &[]),
             ("is_green", &[]),
             ("is_amber", &[]),
+            ("wait_red", &[]),
+            ("blink_red", &[("on_ms", Ty::Int), ("off_ms", Ty::Int)]),
+            ("blink_amber", &[("on_ms", Ty::Int), ("off_ms", Ty::Int)]),
+            ("blink_green", &[("on_ms", Ty::Int), ("off_ms", Ty::Int)]),
+            ("fade_red", &[("value", Ty::Int), ("ms", Ty::Int)]),
+            ("fade_amber", &[("value", Ty::Int), ("ms", Ty::Int)]),
+            ("fade_green", &[("value", Ty::Int), ("ms", Ty::Int)]),
         ],
         &[
             Some(PinKind::DigitalOut),
             Some(PinKind::DigitalOut),
             Some(PinKind::DigitalOut),
         ],
+    ),
+    (
+        "dcc_signal",
+        DeviceKind::DccSignal,
+        &[("addr", Ty::Int), ("subaddr", Ty::Int)],
+        SIGNAL_METHODS,
+        &[None, None],
+    ),
+    (
+        "servo_signal",
+        DeviceKind::ServoSignal,
+        &[
+            ("pin", Ty::Pin),
+            ("red", Ty::Int),
+            ("amber", Ty::Int),
+            ("green", Ty::Int),
+        ],
+        SIGNAL_METHODS,
+        &[Some(PinKind::PWM), None, None, None],
     ),
     (
         "sensor",
@@ -72,6 +146,11 @@ const DEVICE_TYPES: &[(
             ("is_active", &[]),
             ("at", &[]),
             ("after", &[("ms", Ty::Int)]),
+            ("latch", &[]),
+            ("unlatch", &[]),
+            ("wait_gte", &[("value", Ty::Int)]),
+            ("wait_lt", &[("value", Ty::Int)]),
+            ("wait_timeout", &[("ms", Ty::Int)]),
         ],
         &[Some(PinKind::DigitalIn)],
     ),
@@ -90,6 +169,40 @@ const DEVICE_TYPES: &[(
         &[None],
     ),
     ("roster", DeviceKind::Roster, &[], &[], &[]),
+    (
+        "pin",
+        DeviceKind::GenericPin,
+        &[("pin", Ty::Pin)],
+        &[
+            ("set", &[]),
+            ("reset", &[]),
+            ("blink", &[("on_ms", Ty::Int), ("off_ms", Ty::Int)]),
+            ("fade", &[("value", Ty::Int), ("ms", Ty::Int)]),
+            (
+                "servo",
+                &[
+                    ("position", Ty::Int),
+                    ("profile", Ty::String),
+                    ("duration", Ty::Int),
+                ],
+            ),
+            ("latch", &[]),
+            ("unlatch", &[]),
+        ],
+        &[Some(PinKind::DigitalOut)],
+    ),
+];
+
+/// Builtin free (non-device) functions: (proc_name, [(param_name, param_ty)]).
+/// Registered as ordinary global procs in every module's `procs` namespace
+/// (unlike `DEVICE_TYPES`, which goes into the `types` namespace) — see
+/// `semantic/ir/free_intrinsic.rs` for how `HirBuilder` recognizes a call to
+/// one of these names and lowers it to a `FreeIntrinsicCall` instead of an
+/// ordinary proc `Call`.
+const FREE_INTRINSICS: &[(&str, &[(&str, Ty)])] = &[
+    ("delay", &[("ms", Ty::Int)]),
+    ("delay_mins", &[("mins", Ty::Int)]),
+    ("delay_random", &[("min_ms", Ty::Int), ("max_ms", Ty::Int)]),
 ];
 
 impl<'prog> Env<'prog> {
@@ -197,6 +310,23 @@ impl<'prog> Env<'prog> {
 
                 module.namespace.insert_type(name, Ty::Device(id));
             }
+
+            for (proc_name, params) in FREE_INTRINSICS {
+                let proc = ProcDef {
+                    kind: ProcKind::Proc,
+                    name: interner::intern(proc_name),
+                    params: params
+                        .iter()
+                        .map(|(param_name, param_ty)| Param(interner::intern(param_name), *param_ty))
+                        .collect(),
+                    param_ids: SmolVec::new(),
+                    ret: Some(Ty::Unit),
+                };
+                let id = self.store.insert_proc(proc);
+                module
+                    .namespace
+                    .insert_proc(interner::intern(proc_name), id, Visibility::Public);
+            }
         }
     }
 }
@@ -240,13 +370,33 @@ mod tests {
     // direction is at worst dead code, not a crash risk.
 
     #[test]
-    fn device_type_table_has_five_entries() {
-        assert_eq!(DEVICE_TYPES.len(), 5);
+    fn device_type_table_has_eleven_entries() {
+        assert_eq!(DEVICE_TYPES.len(), 11);
         assert_eq!(DEVICE_TYPES[0].0, "turnout");
-        assert_eq!(DEVICE_TYPES[1].0, "signal");
-        assert_eq!(DEVICE_TYPES[2].0, "sensor");
-        assert_eq!(DEVICE_TYPES[3].0, "loco");
-        assert_eq!(DEVICE_TYPES[4].0, "roster");
+        assert_eq!(DEVICE_TYPES[1].0, "servo_turnout");
+        assert_eq!(DEVICE_TYPES[2].0, "dcc_turnout");
+        assert_eq!(DEVICE_TYPES[3].0, "virtual_turnout");
+        assert_eq!(DEVICE_TYPES[4].0, "signal");
+        assert_eq!(DEVICE_TYPES[5].0, "dcc_signal");
+        assert_eq!(DEVICE_TYPES[6].0, "servo_signal");
+        assert_eq!(DEVICE_TYPES[7].0, "sensor");
+        assert_eq!(DEVICE_TYPES[8].0, "loco");
+        assert_eq!(DEVICE_TYPES[9].0, "roster");
+        assert_eq!(DEVICE_TYPES[10].0, "pin");
+    }
+
+    #[test]
+    fn pin_has_seven_methods() {
+        let entry = &DEVICE_TYPES[10];
+        assert_eq!(entry.1, DeviceKind::GenericPin);
+        assert_eq!(entry.3.len(), 7);
+        assert_eq!(entry.3[0].0, "set");
+        assert_eq!(entry.3[1].0, "reset");
+        assert_eq!(entry.3[2].0, "blink");
+        assert_eq!(entry.3[3].0, "fade");
+        assert_eq!(entry.3[4].0, "servo");
+        assert_eq!(entry.3[5].0, "latch");
+        assert_eq!(entry.3[6].0, "unlatch");
     }
 
     #[test]
@@ -261,32 +411,86 @@ mod tests {
     }
 
     #[test]
-    fn signal_has_six_methods() {
+    fn servo_turnout_has_pwm_pin_and_four_methods() {
         let entry = &DEVICE_TYPES[1];
+        assert_eq!(entry.1, DeviceKind::ServoTurnout);
+        assert_eq!(entry.2, &[("pin", Ty::Pin), ("active", Ty::Int), ("inactive", Ty::Int), ("profile", Ty::String)]);
+        assert_eq!(entry.3.len(), 4);
+        assert_eq!(entry.4, &[Some(PinKind::PWM), None, None, None]);
+    }
+
+    #[test]
+    fn dcc_turnout_has_no_pin_fields() {
+        let entry = &DEVICE_TYPES[2];
+        assert_eq!(entry.1, DeviceKind::DccTurnout);
+        assert_eq!(entry.2, &[("addr", Ty::Int), ("subaddr", Ty::Int)]);
+        assert_eq!(entry.4, &[None, None]);
+    }
+
+    #[test]
+    fn virtual_turnout_has_no_fields() {
+        let entry = &DEVICE_TYPES[3];
+        assert_eq!(entry.1, DeviceKind::VirtualTurnout);
+        assert!(entry.2.is_empty());
+        assert!(entry.4.is_empty());
+    }
+
+    #[test]
+    fn signal_has_thirteen_methods() {
+        let entry = &DEVICE_TYPES[4];
         assert_eq!(entry.1, DeviceKind::Signal);
-        assert_eq!(entry.3.len(), 6);
+        assert_eq!(entry.3.len(), 13);
         assert_eq!(entry.3[0].0, "red");
         assert_eq!(entry.3[1].0, "green");
         assert_eq!(entry.3[2].0, "amber");
         assert_eq!(entry.3[3].0, "is_red");
         assert_eq!(entry.3[4].0, "is_green");
         assert_eq!(entry.3[5].0, "is_amber");
+        assert_eq!(entry.3[6].0, "wait_red");
+        assert_eq!(entry.3[7].0, "blink_red");
+        assert_eq!(entry.3[8].0, "blink_amber");
+        assert_eq!(entry.3[9].0, "blink_green");
+        assert_eq!(entry.3[10].0, "fade_red");
+        assert_eq!(entry.3[11].0, "fade_amber");
+        assert_eq!(entry.3[12].0, "fade_green");
     }
 
     #[test]
-    fn sensor_has_four_methods() {
-        let entry = &DEVICE_TYPES[2];
+    fn dcc_signal_has_no_pin_fields() {
+        let entry = &DEVICE_TYPES[5];
+        assert_eq!(entry.1, DeviceKind::DccSignal);
+        assert_eq!(entry.2, &[("addr", Ty::Int), ("subaddr", Ty::Int)]);
+        assert_eq!(entry.4, &[None, None]);
+    }
+
+    #[test]
+    fn servo_signal_has_pwm_pin_and_six_methods() {
+        let entry = &DEVICE_TYPES[6];
+        assert_eq!(entry.1, DeviceKind::ServoSignal);
+        assert_eq!(entry.2, &[("pin", Ty::Pin), ("red", Ty::Int), ("amber", Ty::Int), ("green", Ty::Int)]);
+        assert_eq!(entry.3.len(), 6);
+        assert_eq!(entry.4, &[Some(PinKind::PWM), None, None, None]);
+    }
+
+    #[test]
+    fn sensor_has_nine_methods() {
+        let entry = &DEVICE_TYPES[7];
         assert_eq!(entry.1, DeviceKind::Sensor);
-        assert_eq!(entry.3.len(), 4);
+        assert_eq!(entry.3.len(), 9);
         assert_eq!(entry.3[0].0, "wait");
         assert_eq!(entry.3[1].0, "is_active");
         assert_eq!(entry.3[2].0, "at");
         assert_eq!(entry.3[3].0, "after");
+        assert_eq!(entry.3[4].0, "latch");
+        assert_eq!(entry.3[5].0, "unlatch");
+        assert_eq!(entry.3[6].0, "wait_gte");
+        assert_eq!(entry.3[7].0, "wait_lt");
+        assert_eq!(entry.3[8].0, "wait_timeout");
     }
 
     #[test]
     fn loco_has_six_methods() {
-        let entry = &DEVICE_TYPES[3];
+        let entry = &DEVICE_TYPES[8];
         assert_eq!(entry.1, DeviceKind::Loco);
         assert_eq!(entry.3.len(), 6);
         assert_eq!(entry.3[0].0, "forward");
@@ -299,7 +503,7 @@ mod tests {
 
     #[test]
     fn roster_has_no_methods() {
-        let entry = &DEVICE_TYPES[4];
+        let entry = &DEVICE_TYPES[9];
         assert_eq!(entry.1, DeviceKind::Roster);
         assert!(entry.3.is_empty());
     }

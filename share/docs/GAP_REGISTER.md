@@ -24,6 +24,28 @@
 | `for_children` Block | Done — fixed cross-pool ID aliasing (specialize overflow) |
 | Signal/Sensor ID semantics | Done — VPIN=ID for pin-based devices per EXRAIL spec |
 
+## ✅ Recently Closed (2026-07-22 session, continued — panic/gap audit)
+
+| Gap | Resolution |
+|-----|-----------|
+| Reachable panic: condition-method call as a block tail expression | Fixed — `infer_block`'s tail-expression branch never ran the `ConditionOutsideIf` check that `Stmt::Expr` gets, so `s.is_active()` with no trailing semicolon as a proc/startup/`on`-body's last line type-checked as `Ty::Condition` clean (the return-type check is skipped entirely when there's no annotation) and panicked later in `codegen/lower/expr.rs`'s `lower_intrinsic_call`, which explicitly asserts condition methods can't reach it outside `if`/`on`. Confirmed with a live repro before fixing. |
+| DCE silently deletes every `route`/`automation` body | Fixed — `remove_dead_procs` only rooted `startup` and event handlers; `route`/`automation` procs (which have no Rail-level call syntax by design — they're WiThrottle/JMRI-invoked, not called from other Rail code) were always classified as dead code and dropped with **no error or warning at all**. Confirmed with a live repro (`route main = "..." { t.throw(); }` produced zero `SEQUENCE`/`ROUTE` output). Now `Route`/`Automation`-kind procs are always DCE roots. |
+| 5 device kinds fully wired in codegen but unreachable from Rail source | Fixed — added `servo_turnout`, `dcc_turnout`, `virtual_turnout`, `dcc_signal`, `servo_signal` to `semantic/env/builtins.rs`'s `DEVICE_TYPES` table. `codegen/lower/device.rs` and `codegen/render/definitions.rs` already fully supported these `DeviceKind`s (adding a new variant without handling it there is a compile error, so nothing needed changing there) — this was purely a builtins-table gap. Verified end-to-end through `Session::compile` for each: `servo_turnout`/`servo_signal` render `SERVO_TURNOUT(id, vpin, active, inactive, profile)`/`SERVO_SIGNAL(vpin, red, amber, green)`; `dcc_turnout`/`dcc_signal` render the DCC-address `TURNOUT(id, addr, subaddr)`/`DCC_SIGNAL(id, addr, subaddr)`; `virtual_turnout` renders as `TURNOUT(id, 0, 0)` (this codebase's existing convention for a turnout with no physical output — not a distinct `VIRTUAL_TURNOUT` macro, correcting an earlier guess in this document). Reuses existing method names (`throw`/`close`/`is_closed`/`is_thrown`, `red`/`green`/`amber`/`is_red`/`is_green`/`is_amber`) so no new `DeviceMethod`/`IntrinsicCall` variants were needed. |
+| Dead `loco-core/tests/e2e/` suite | Resolved — deleted, not resurrected. `compatibility.rs`/`working.rs` predated the major restructure commit, referenced deleted APIs (`semantic::session::Session`, `codegen::exrail::ir::{ExrailProgram,Inst}`), and were never wired into Cargo's test auto-discovery (no `tests/*.rs` harness file existed), so `cargo test --workspace` never ran them. `CLAUDE.md`'s Tests section updated to point at `compile.rs`'s inline tests as the equivalent full-pipeline coverage instead. |
+| `delay`/`delay_mins`/`delay_random` — completely dead (empty-bodied `prelude.rail` stub, never lowered) | Fixed — new builtin free (non-device) functions, a new mechanism (`semantic/ir/free_intrinsic.rs`'s `free_intrinsics!` macro + `HirExprKind::FreeIntrinsicCall`) since these have no device receiver. Lower to real `DELAY(ms)`/`DELAYMINS(mins)`/`RANDWAIT(min_ms, max_ms)`. The vestigial `prelude.rail` stub (and the rest of `stdlib.rs`/`stdlib/*.rail` — confirmed entirely dead, never injected into compilation anywhere, a separate finding — see "Newly Found" below) had its `delay` line removed. |
+| `sensor`/`signal` missing several real EXRAIL wait/pin methods | Fixed — `sensor` gained `latch()`/`unlatch()` (`LATCH`/`UNLATCH`) and `wait_gte(v)`/`wait_lt(v)`/`wait_timeout(ms)` (`ATGTE`/`ATLT`/`ATTIMEOUT`); `signal` gained a blocking `wait_red()` (`WAIT_WHILE_RED`) and per-pin `blink_red/amber/green(on_ms, off_ms)` / `fade_red/amber/green(value, ms)` (raw-VPIN `BLINK`/`FADE` on the signal's own red/amber/green pin, bypassing the `SIGNAL` macro's color semantics — signal has 3 real pins, unlike `dcc_signal`/`servo_signal`, which don't get these). |
+| New generic `pin` device type | Added — `set()`/`reset()`/`blink(on_ms,off_ms)`/`fade(value,ms)`/`servo(position,profile,duration)`/`latch()`/`unlatch()`, covering all 7 `PinCommand` variants for a raw VPIN not owned by any specific device (`let gate = new pin {}; gate.latch();`). `latch`/`unlatch` are shared with `sensor` via the same `DeviceMethod` variants (`DeviceMethod::from_name` is a flat, receiver-agnostic lookup, so the same method name can't map to two different variants depending on receiver type). |
+
+## Correction (2026-07-22, post-audit)
+
+- **A plain, uncalled top-level `pub proc` being deleted by DCE is *not* a bug.** Earlier revisions of this document flagged it as one; that was wrong. `pub` in Rail only governs cross-module import visibility (can another module `import` and call this proc) — it does not mean "this is an EXRAIL entry point exposed externally." The only things that make a proc externally reachable in generated EXRAIL are `route`/`automation` (fixed above to always survive DCE), `startup`, and event handlers — all three are already unconditional DCE roots. An uncalled `pub proc` genuinely is dead code; DCE removing it is correct, intended behavior, not data loss.
+
+## ⚠️ Newly Found, Not Yet Fixed (2026-07-22 panic/gap audit)
+
+- **Turntables**: `DeviceKind`/`ExrailDefinition` and `codegen/render/definitions.rs` already model `DccTurntable`, `ExtTurntable`, and `AddTurntablePosition` (real `DCC_TURNTABLE`/`EXTT_TURNTABLE`-style macros — check `render/definitions.rs` for the exact spelling when implementing), but nothing constructs them from Rail source — no `DEVICE_TYPES` entry, and turntables need a "position" sub-concept (`AddTurntablePosition`) that doesn't map cleanly onto the existing single-`new`-expression device model. Needs its own small design pass (how does Rail declare multiple named positions on one turntable?), not just a `DEVICE_TYPES` row.
+- **`loco-core/src/stdlib.rs` and `stdlib/*.rail` are entirely dead code** — `PRELUDE_SOURCE`/`TURNOUT_SOURCE`/`SENSOR_SOURCE`/`SIGNAL_SOURCE`/`LOCO_SOURCE` are `include_str!`'d real `.rail` source files with a doc comment claiming they're "injected as a virtual module... during compilation" — confirmed via grep that nothing outside `stdlib.rs` itself ever references any of these constants. The real, current device-type system (`semantic/env/builtins.rs`'s hardcoded `DEVICE_TYPES` Rust table) entirely supersedes this file-based approach; it was presumably orphaned by the same restructure that superseded the old function-call-style language (`prelude.rail`'s stubs were leftovers from that era — see the closed `delay` gap above). Needs a decision: delete `stdlib.rs`+`stdlib/*.rail` entirely (matching the `tests/e2e/` precedent above — genuinely dead, not a documentation gap), or resurrect the injection if there's a reason the file-based approach was meant to stay.
+- **Deliberately deferred by user decision, not forgotten** (see change-2026-0722-012's plan): `ControlFlowCommand`'s `Return`/`Follow`/`EndTask`/`Pause`/`Resume`/`KillAll`, `TrackPowerCommand` (`POWERON`/`POWEROFF`), `BlockManagementCommand` (`RESERVE`/`FREE`/`FREEALL`), `StashCommand`, and `WaitCommand::WaitForTt` remain completely dead IR — needs careful design thought (e.g. `follow`/`return` need "current sequence" context; block/stash ids need a design decision) before adding Rail-level syntax for them.
+
 ## ✅ Recently Closed (2026-07-22 session)
 
 | Gap | Resolution |
@@ -35,6 +57,10 @@
 | `launch`/`fork` → `START`/`START_SHARED` lowering | Done — no longer falls through to synchronous `CALL` |
 | `send` → `SENDLOCO` lowering | Done — explicit address and device-binding forms both resolve; `START_SEND` dropped as out of scope (no distinct Rail syntax triggers it) |
 | Event handlers (`on <condition> { body }`) | Done for the 6 condition-returning device methods — `on signal.is_red() { ... }`-style triggers now compile to real `ONRED`/`ONAMBER`/`ONGREEN`/`ONCLOSE`/`ONTHROW`/`ONSENSOR` handlers with a real body (COMPILER_REVIEW.md §5.10). The other 16 `EventTrigger` variants (`ONTIME`/`ONCLOCKTIME`/`ONBITMAP`/`ONBLOCKENTER`/`ONLCC`/etc.) have no Rail-level trigger syntax yet — see the new P2 entry below. |
+| No `HAL(...)` declarations ever emitted | Fixed — `BoardType` now carries a `driver: HalDriver` (`Mcp23017`/`Pcf8574`/`Pca9685Servo`) identity; a new `codegen/lower/hal.rs` lowers each allocated board to a real `HAL(driver, firstVpin, numPins, i2cAddress)` line, verified to compile against real upstream CommandStation-EX for all three drivers (see `share/docs/COMPILE_VERIFICATION.md`). `loco-cli init` now seeds `hardware.toml` with all three board types ready to use; `loco-cli config board add` prompts for the driver. |
+| No reserved VPIN/I2C range enforcement | Fixed — VPIN auto-allocation now starts at a configurable floor (`hardware.toml`'s `vpin_floor`, default 100, matching real DCC-EX's onboard-pin convention) instead of 0; the allocator now rejects the I2C-spec-reserved address blocks (0x00-0x07, 0x78-0x7F) for both explicit and auto-allocated addresses. |
+| No verification that generated EXRAIL compiles for real | Closed for local dev use — `share/scripts/verify-exrail-compiles.sh` clones CommandStation-EX and runs a real PlatformIO build against generated output. Not yet wired into CI (a full AVR toolchain + firmware clone is a heavier CI cost not yet committed to). |
+| No way to get generated EXRAIL into EX-Installer without manual copy-paste | Fixed — `loco-cli install` compiles the project, resolves an EX-Installer source checkout (`--ex-installer-dir` if you already have one, remembered after first use; otherwise prompts before cloning/setting one up — never silently), applies a minimal idempotent patch to it, and launches it with the generated output pre-selected via a new opt-in `--auto-config-dir` flag (added by `share/ex-installer-patch/auto-select-config.patch`, only ever passed by `loco-cli install` — the official tool is unaffected any other way it's run, and unpatched/prebuilt installs are untouched). See `share/docs/EX_INSTALLER_INTEGRATION.md`. Verified end-to-end against a real checkout (prompt-gated clone+venv+install, patch apply, idempotent re-run with no re-prompt, compile output, launch) except actual GUI rendering, which needs a real display. |
 
 ---
 
@@ -75,34 +101,34 @@ All P0 items above are closed as of the 2026-07-22 session. See
 - **Dependencies:** launch/fork/send lowering (P0)
 - **ETA:** ~2 hours
 
-### P1: `ROUTE(n, "name")` / `AUTOMATION(n, "name")` — WiThrottle integration
-- **What:** Rail has `route` and `automation` proc kinds but they're lowered to `SEQUENCE` — no WiThrottle routing.
-- **EXRAIL:** `ROUTE(1, "Main track")` appears in throttle route menus
-- **Dependencies:** EXRAIL IR has `ExrailSequence::Route/Automation` variants — just need lowering to use them
-- **ETA:** ~2 hours
+### ~~P1: `ROUTE(n, "name")` / `AUTOMATION(n, "name")` — WiThrottle integration~~ — stale, already done
+- **Correction (2026-07-22 audit):** this entry was stale. `route`/`automation` procs *are* correctly lowered to real `ExrailSequence::Route`/`Automation` (→ `ROUTE(n, "name")`/`AUTOMATION(n, "name")`) by `codegen/lower/sequence.rs` — confirmed with a live compile. The actual bug was elsewhere: DCE (`optimizer/passes/dce.rs`) unconditionally deleted every `route`/`automation` body before it ever reached lowering, since they were never in DCE's root set — see the newly-closed DCE gap above. No remaining work here.
 
 ---
 
 ## 3. EXRAIL Conditions & Timing (P2)
 
 ### P2: `IF(vpin)` / `IFNOT(vpin)` — generic VPIN condition
-- **What:** Can't test arbitrary VPIN state. Only device condition methods work.
+- **What:** Can't test arbitrary VPIN state as an `if`/`on` condition. Only
+  device condition methods work.
 - **EXRAIL:** `IF(CHOOSE_BLK2)` — test virtual latch pin
-- **Rail:** Needs raw VPIN test intrinsic
+- **Rail:** Needs raw VPIN test intrinsic returning `Ty::Condition` — e.g.
+  `pin.is_set()`/`pin.is_reset()` on the new generic `pin` device type
+  (2026-07-22: `pin` gained `set()`/`reset()`/`latch()`/`unlatch()`/etc.,
+  but no condition-returning read method yet — this is the one piece of
+  the raw-VPIN family still missing).
 - **Dependencies:** None
 - **ETA:** ~2 hours
 
-### P2: `LATCH(vpin)` / `UNLATCH(vpin)` — virtual pin state
-- **What:** No mechanism to toggle virtual pins for route alternation.
-- **EXRAIL:** Alternates between station/main track via latch
-- **Dependencies:** IF(vpin) (above)
-- **ETA:** ~2 hours
+### ~~P2: `LATCH(vpin)` / `UNLATCH(vpin)` — virtual pin state~~ — done
+- **Resolution (2026-07-22):** `sensor.latch()`/`sensor.unlatch()` and the
+  new generic `pin` device type's `latch()`/`unlatch()` both lower to real
+  `LATCH(vpin)`/`UNLATCH(vpin)`. See the closed-gaps table above.
 
-### P2: `DELAYRANDOM(min, max)` — random delay
-- **What:** Station wait times can't vary.
-- **EXRAIL:** `DELAYRANDOM(10000, 15000)` — random passenger dwell
-- **Dependencies:** None
-- **ETA:** ~1 hour
+### ~~P2: `DELAYRANDOM(min, max)` — random delay~~ — done
+- **Resolution (2026-07-22):** `delay_random(min_ms, max_ms)` lowers to
+  real `RANDWAIT(min_ms, max_ms)` (that's EXRAIL's actual macro name —
+  there is no `DELAYRANDOM`). See the closed-gaps table above.
 
 ### P2: `IFGTE(vpin, n)` / `IFLT(vpin, n)` — numeric comparison
 - **What:** Can't compare analog values (e.g., `IFGTE(analog_pin, 500)`)
@@ -142,7 +168,7 @@ All P0 items above are closed as of the 2026-07-22 session. See
 | Priority | Count | Items |
 |----------|-------|-------|
 | P0 | 0 | closed 2026-07-22 — see above |
-| P1 | 5 | loco.stop/set_speed on explicit locos, RESERVE/FREE, FOLLOW, AUTOSTART/SENDLOCO, ROUTE/AUTOMATION |
-| P2 | 5 | IF(vpin)/IFNOT, LATCH/UNLATCH, DELAYRANDOM, IFGTE/IFLT, non-condition event triggers |
+| P1 | 4 | loco.stop/set_speed on explicit locos, RESERVE/FREE (deliberately deferred), FOLLOW (deliberately deferred), AUTOSTART/SENDLOCO |
+| P2 | 3 | IF(vpin)/IFNOT (partial — `pin` type exists, no condition-returning read yet), IFGTE/IFLT, non-condition event triggers (LATCH/UNLATCH and DELAYRANDOM closed 2026-07-22 — see above) |
 | P3 | 2 | ALIAS, ROSTER labels |
-| **Total** | **12** | |
+| **Total** | **9** | plus 4 newly-found items (turntables, dead `stdlib.rs`, deliberately-deferred command families, and this table's own count) — see "Newly Found" section above |

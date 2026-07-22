@@ -20,12 +20,14 @@ pub mod ctx;
 pub mod device;
 pub mod events;
 pub mod expr;
+pub mod hal;
 pub mod sequence;
 
 // ── Re-exports ───────────────────────────────────────────────
 
 pub use ctx::LowerCtx;
 pub use device::*;
+pub use hal::lower_hal_declarations;
 pub use sequence::*;
 
 use crate::codegen::hw::allocator::AllocationResult;
@@ -47,8 +49,15 @@ impl HirProgram {
     ) -> Result<ExrailProgram, Vec<LowerError>> {
         let mut ctx = LowerCtx::new(self, allocation);
 
+        // Pass -1: HAL board declarations — must precede any VPIN-using
+        // definition/sequence so a human reading myAutomation.h sees the
+        // boards declared before anything references their pins (EXRAIL's
+        // own multi-pass parser doesn't require this ordering, but it
+        // matches hand-written convention).
+        let mut items = lower_hal_declarations(allocation);
+
         // Pass 0: Device definitions from init bodies
-        let mut items = ctx.lower_init_bodies();
+        items.extend(ctx.lower_init_bodies());
 
         // Pass 1: Procedure sequences
         items.extend(ctx.lower_all_procs());
@@ -81,18 +90,18 @@ pub use super::types::*;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::semantic::check::store::DefStore;
+    use crate::core::id::Id;
+    use crate::core::id_map::IdMap;
+    use crate::core::id_vec::IdVec;
     use crate::error::LowerErrorKind;
-    use crate::semantic::ir::ty::{BindDef, DeviceDef, DeviceKind, ProcDef, ProcKind, Ty};
+    use crate::parser::ast::BinaryOp;
+    use crate::semantic::check::store::DefStore;
     use crate::semantic::ir::program::{
         HirBlock, HirExpr, HirExprKind, HirProc, HirProgram, HirStmt, HirTerminator,
     };
-    use crate::core::id::Id;
-    use crate::core::id_map::IdMap;
+    use crate::semantic::ir::ty::{BindDef, DeviceDef, DeviceKind, ProcDef, ProcKind, Ty};
     use crate::semantic::ir::value::{InitBody, IntrinsicCall, Value};
-    use crate::core::id_vec::IdVec;
     use smolvec::SmolVec;
-    use crate::parser::ast::BinaryOp;
 
     #[test]
     fn lower_turnout_definition() {
@@ -134,17 +143,11 @@ mod tests {
         };
 
         let result = program.lower_to_exrail(&allocation);
-        assert!(
-            result.is_ok(),
-            "lower_to_exrail failed: {:?}",
-            result.err()
-        );
+        assert!(result.is_ok(), "lower_to_exrail failed: {:?}", result.err());
         let exrail = result.unwrap();
         assert_eq!(exrail.items.len(), 1, "expected 1 item");
         match &exrail.items[0] {
-            ExrailItem::Definition(ExrailDefinition::PinTurnout {
-                id, vpin, ..
-            }) => {
+            ExrailItem::Definition(ExrailDefinition::PinTurnout { id, vpin, .. }) => {
                 assert_eq!(id.get(), 1, "expected TurnoutId 1");
                 assert_eq!(vpin.get(), 42, "expected VPIN 42");
             }
@@ -192,20 +195,21 @@ mod tests {
         };
 
         let result = program.lower_to_exrail(&allocation);
-        assert!(
-            result.is_ok(),
-            "lower_to_exrail failed: {:?}",
-            result.err()
-        );
+        assert!(result.is_ok(), "lower_to_exrail failed: {:?}", result.err());
         let exrail = result.unwrap();
         assert_eq!(exrail.items.len(), 1, "expected 1 item");
         match &exrail.items[0] {
             ExrailItem::Definition(ExrailDefinition::Roster {
-                id, name, functions,
+                id,
+                name,
+                functions,
             }) => {
                 assert_eq!(id.get(), 3, "expected LocoId 3 from DCC address");
                 assert_eq!(name, "loco_3", "expected default name");
-                assert_eq!(functions, "", "expected empty functions string (no Rail syntax for it yet)");
+                assert_eq!(
+                    functions, "",
+                    "expected empty functions string (no Rail syntax for it yet)"
+                );
             }
             other => panic!("expected Roster definition, got {:?}", other),
         }
@@ -295,11 +299,7 @@ mod tests {
             pins: vec![],
         };
         let result = program.lower_to_exrail(&allocation);
-        assert!(
-            result.is_ok(),
-            "lower_to_exrail failed: {:?}",
-            result.err()
-        );
+        assert!(result.is_ok(), "lower_to_exrail failed: {:?}", result.err());
         let exrail = result.unwrap();
         // Should have: PinTurnout definition + Sequence with THROW
         assert_eq!(
@@ -344,7 +344,13 @@ mod tests {
         });
         let bind_id = store.insert_bind(BindDef(Ty::Device(device_id)));
         let mut init_bodies = IdMap::new();
-        init_bodies.insert(bind_id, InitBody { exprs: init_exprs, root: init_root });
+        init_bodies.insert(
+            bind_id,
+            InitBody {
+                exprs: init_exprs,
+                root: init_root,
+            },
+        );
 
         let mut body_exprs = IdVec::new();
         let device_expr = body_exprs.insert(HirExpr {
@@ -374,10 +380,28 @@ mod tests {
             param_ids: SmolVec::new(),
             ret: Some(Ty::Unit),
         });
-        proc_bodies.insert(proc_id, HirProc { kind: ProcKind::Proc, params: SmolVec::new(), body: proc_body });
+        proc_bodies.insert(
+            proc_id,
+            HirProc {
+                kind: ProcKind::Proc,
+                params: SmolVec::new(),
+                body: proc_body,
+            },
+        );
 
-        let program = HirProgram { store, proc_bodies, startup_proc: None, init_bodies, event_handlers: Vec::new() };
-        let allocation = AllocationResult { boards: vec![], errors: vec![], next_free_vpin: 0, pins: vec![] };
+        let program = HirProgram {
+            store,
+            proc_bodies,
+            startup_proc: None,
+            init_bodies,
+            event_handlers: Vec::new(),
+        };
+        let allocation = AllocationResult {
+            boards: vec![],
+            errors: vec![],
+            next_free_vpin: 0,
+            pins: vec![],
+        };
         program.lower_to_exrail(&allocation)
     }
 
@@ -396,7 +420,12 @@ mod tests {
         // items: [Roster definition, Sequence]
         match &exrail.items[1] {
             ExrailItem::Sequence(ExrailSequence::Sequence { block, .. }) => {
-                assert_eq!(block.stmts.len(), 1, "expected a single XFWD, got {:?}", block.stmts);
+                assert_eq!(
+                    block.stmts.len(),
+                    1,
+                    "expected a single XFWD, got {:?}",
+                    block.stmts
+                );
                 match &block.stmts[0] {
                     ExrailStmt::RemoteLoco(RemoteLocoCommand::Fwd { loco_id, speed }) => {
                         assert_eq!(loco_id.get(), 3, "expected XFWD(3, ...)");
@@ -495,7 +524,13 @@ mod tests {
         });
         let bind_id = store.insert_bind(BindDef(Ty::Device(device_id)));
         let mut init_bodies = IdMap::new();
-        init_bodies.insert(bind_id, InitBody { exprs: init_exprs, root: init_root });
+        init_bodies.insert(
+            bind_id,
+            InitBody {
+                exprs: init_exprs,
+                root: init_root,
+            },
+        );
 
         let mut body_exprs = IdVec::new();
         let device_expr = body_exprs.insert(HirExpr {
@@ -525,11 +560,31 @@ mod tests {
             param_ids: SmolVec::new(),
             ret: Some(Ty::Unit),
         });
-        proc_bodies.insert(proc_id, HirProc { kind: ProcKind::Proc, params: SmolVec::new(), body: proc_body });
+        proc_bodies.insert(
+            proc_id,
+            HirProc {
+                kind: ProcKind::Proc,
+                params: SmolVec::new(),
+                body: proc_body,
+            },
+        );
 
-        let program = HirProgram { store, proc_bodies, startup_proc: None, init_bodies, event_handlers: Vec::new() };
-        let allocation = AllocationResult { boards: vec![], errors: vec![], next_free_vpin: 0, pins: vec![] };
-        program.lower_to_exrail(&allocation).expect("lower_to_exrail should succeed")
+        let program = HirProgram {
+            store,
+            proc_bodies,
+            startup_proc: None,
+            init_bodies,
+            event_handlers: Vec::new(),
+        };
+        let allocation = AllocationResult {
+            boards: vec![],
+            errors: vec![],
+            next_free_vpin: 0,
+            pins: vec![],
+        };
+        program
+            .lower_to_exrail(&allocation)
+            .expect("lower_to_exrail should succeed")
     }
 
     #[test]
@@ -567,7 +622,10 @@ mod tests {
             ExrailItem::Sequence(ExrailSequence::Sequence { block, .. }) => {
                 assert_eq!(block.stmts.len(), 1);
                 match &block.stmts[0] {
-                    ExrailStmt::Wait(WaitCommand::After { vpin, debounce_ms: Some(ms) }) => {
+                    ExrailStmt::Wait(WaitCommand::After {
+                        vpin,
+                        debounce_ms: Some(ms),
+                    }) => {
                         assert_eq!(vpin.get(), 7, "expected AFTER(7, ...)");
                         assert_eq!(ms.get(), 500, "expected AFTER(7, 500)");
                     }
@@ -599,12 +657,19 @@ mod tests {
         let target_body = HirProc {
             kind: ProcKind::Proc,
             params: SmolVec::new(),
-            body: HirBlock { exprs: IdVec::new(), stmts: vec![], terminator: HirTerminator::Unit },
+            body: HirBlock {
+                exprs: IdVec::new(),
+                stmts: vec![],
+                terminator: HirTerminator::Unit,
+            },
         };
 
         let mut main_exprs = IdVec::new();
         let call_expr = main_exprs.insert(HirExpr {
-            kind: HirExprKind::Call { callee: target_id, args: args.into() },
+            kind: HirExprKind::Call {
+                callee: target_id,
+                args: args.into(),
+            },
             ty: Ty::Unit,
             span: crate::shared::span::dummy_span(0..0),
         });
@@ -633,15 +698,28 @@ mod tests {
             },
         );
 
-        let program = HirProgram { store, proc_bodies, startup_proc: None, init_bodies: IdMap::new(), event_handlers: Vec::new() };
-        let allocation = AllocationResult { boards: vec![], errors: vec![], next_free_vpin: 0, pins: vec![] };
-        program.lower_to_exrail(&allocation).expect("lower_to_exrail should succeed")
+        let program = HirProgram {
+            store,
+            proc_bodies,
+            startup_proc: None,
+            init_bodies: IdMap::new(),
+            event_handlers: Vec::new(),
+        };
+        let allocation = AllocationResult {
+            boards: vec![],
+            errors: vec![],
+            next_free_vpin: 0,
+            pins: vec![],
+        };
+        program
+            .lower_to_exrail(&allocation)
+            .expect("lower_to_exrail should succeed")
     }
 
     #[test]
     fn lower_launch_emits_start() {
-        let exrail = lower_launch_fork_send(vec![], |call_expr, _exprs| {
-            HirStmt::Launch { call: call_expr }
+        let exrail = lower_launch_fork_send(vec![], |call_expr, _exprs| HirStmt::Launch {
+            call: call_expr,
         });
         // items[0] = target's SEQUENCE(1), items[1] = main's SEQUENCE(2)
         match &exrail.items[1] {
@@ -649,7 +727,11 @@ mod tests {
                 assert_eq!(block.stmts.len(), 1);
                 match &block.stmts[0] {
                     ExrailStmt::ControlFlow(ControlFlowCommand::Start { sequence_id }) => {
-                        assert_eq!(sequence_id.get(), 1, "expected START(1) targeting target's seq");
+                        assert_eq!(
+                            sequence_id.get(),
+                            1,
+                            "expected START(1) targeting target's seq"
+                        );
                     }
                     other => panic!("expected ControlFlow::Start, got {:?}", other),
                 }
@@ -660,8 +742,8 @@ mod tests {
 
     #[test]
     fn lower_fork_emits_start_shared() {
-        let exrail = lower_launch_fork_send(vec![], |call_expr, _exprs| {
-            HirStmt::Fork { call: call_expr }
+        let exrail = lower_launch_fork_send(vec![], |call_expr, _exprs| HirStmt::Fork {
+            call: call_expr,
         });
         match &exrail.items[1] {
             ExrailItem::Sequence(ExrailSequence::Sequence { block, .. }) => {
@@ -685,13 +767,19 @@ mod tests {
                 ty: Ty::Int,
                 span: crate::shared::span::dummy_span(0..0),
             });
-            HirStmt::Send { loco: loco_expr, call: call_expr }
+            HirStmt::Send {
+                loco: loco_expr,
+                call: call_expr,
+            }
         });
         match &exrail.items[1] {
             ExrailItem::Sequence(ExrailSequence::Sequence { block, .. }) => {
                 assert_eq!(block.stmts.len(), 1);
                 match &block.stmts[0] {
-                    ExrailStmt::ControlFlow(ControlFlowCommand::SendLoco { loco_id, sequence_id }) => {
+                    ExrailStmt::ControlFlow(ControlFlowCommand::SendLoco {
+                        loco_id,
+                        sequence_id,
+                    }) => {
                         assert_eq!(loco_id.get(), 42, "expected SENDLOCO(42, ...)");
                         assert_eq!(sequence_id.get(), 1, "expected SENDLOCO(42, 1)");
                     }
@@ -759,10 +847,7 @@ mod tests {
             pins: vec![],
         };
         let result = program.lower_to_exrail(&allocation);
-        assert!(
-            result.is_err(),
-            "expected error for unlowerable expression"
-        );
+        assert!(result.is_err(), "expected error for unlowerable expression");
         let errors = result.err().unwrap();
         assert!(!errors.is_empty(), "expected at least 1 error");
         assert!(
@@ -793,7 +878,13 @@ mod tests {
         });
         let bind_id = store.insert_bind(BindDef(Ty::Device(signal_id)));
         let mut init_bodies = IdMap::new();
-        init_bodies.insert(bind_id, InitBody { exprs: init_exprs, root: init_root });
+        init_bodies.insert(
+            bind_id,
+            InitBody {
+                exprs: init_exprs,
+                root: init_root,
+            },
+        );
 
         // Proc body: if signal.is_red() { }
         let mut body_exprs = IdVec::new();
@@ -806,7 +897,9 @@ mod tests {
             span: crate::shared::span::dummy_span(0..0),
         });
         let cond_expr = body_exprs.insert(HirExpr {
-            kind: HirExprKind::IntrinsicCall(IntrinsicCall::SignalIsRed { device: device_expr }),
+            kind: HirExprKind::IntrinsicCall(IntrinsicCall::SignalIsRed {
+                device: device_expr,
+            }),
             ty: Ty::Condition,
             span: crate::shared::span::dummy_span(0..0),
         });
@@ -821,7 +914,11 @@ mod tests {
         };
         let then_expr = body_exprs.insert(then_block);
         let if_expr = body_exprs.insert(HirExpr {
-            kind: HirExprKind::If { cond: cond_expr, then: then_expr, else_: None },
+            kind: HirExprKind::If {
+                cond: cond_expr,
+                then: then_expr,
+                else_: None,
+            },
             ty: Ty::Unit,
             span: crate::shared::span::dummy_span(0..0),
         });
@@ -838,9 +935,27 @@ mod tests {
             param_ids: SmolVec::new(),
             ret: Some(Ty::Unit),
         });
-        proc_bodies.insert(proc_id, HirProc { kind: ProcKind::Proc, params: SmolVec::new(), body: proc_body });
-        let program = HirProgram { store, proc_bodies, startup_proc: None, init_bodies, event_handlers: Vec::new() };
-        let allocation = AllocationResult { boards: vec![], errors: vec![], next_free_vpin: 0, pins: vec![] };
+        proc_bodies.insert(
+            proc_id,
+            HirProc {
+                kind: ProcKind::Proc,
+                params: SmolVec::new(),
+                body: proc_body,
+            },
+        );
+        let program = HirProgram {
+            store,
+            proc_bodies,
+            startup_proc: None,
+            init_bodies,
+            event_handlers: Vec::new(),
+        };
+        let allocation = AllocationResult {
+            boards: vec![],
+            errors: vec![],
+            next_free_vpin: 0,
+            pins: vec![],
+        };
         let result = program.lower_to_exrail(&allocation);
         assert!(result.is_ok(), "lower_to_exrail failed: {:?}", result.err());
         let exrail = result.unwrap();
@@ -879,7 +994,13 @@ mod tests {
         });
         let bind_id = store.insert_bind(BindDef(Ty::Device(turnout_id)));
         let mut init_bodies = IdMap::new();
-        init_bodies.insert(bind_id, InitBody { exprs: init_exprs, root: init_root });
+        init_bodies.insert(
+            bind_id,
+            InitBody {
+                exprs: init_exprs,
+                root: init_root,
+            },
+        );
 
         let mut body_exprs = IdVec::new();
         let device_expr = body_exprs.insert(HirExpr {
@@ -891,7 +1012,9 @@ mod tests {
             span: crate::shared::span::dummy_span(0..0),
         });
         let cond_expr = body_exprs.insert(HirExpr {
-            kind: HirExprKind::IntrinsicCall(IntrinsicCall::TurnoutIsClosed { device: device_expr }),
+            kind: HirExprKind::IntrinsicCall(IntrinsicCall::TurnoutIsClosed {
+                device: device_expr,
+            }),
             ty: Ty::Condition,
             span: crate::shared::span::dummy_span(0..0),
         });
@@ -906,7 +1029,11 @@ mod tests {
         };
         let then_expr = body_exprs.insert(then_block);
         let if_expr = body_exprs.insert(HirExpr {
-            kind: HirExprKind::If { cond: cond_expr, then: then_expr, else_: None },
+            kind: HirExprKind::If {
+                cond: cond_expr,
+                then: then_expr,
+                else_: None,
+            },
             ty: Ty::Unit,
             span: crate::shared::span::dummy_span(0..0),
         });
@@ -923,9 +1050,27 @@ mod tests {
             param_ids: SmolVec::new(),
             ret: Some(Ty::Unit),
         });
-        proc_bodies.insert(proc_id, HirProc { kind: ProcKind::Proc, params: SmolVec::new(), body: proc_body });
-        let program = HirProgram { store, proc_bodies, startup_proc: None, init_bodies, event_handlers: Vec::new() };
-        let allocation = AllocationResult { boards: vec![], errors: vec![], next_free_vpin: 0, pins: vec![] };
+        proc_bodies.insert(
+            proc_id,
+            HirProc {
+                kind: ProcKind::Proc,
+                params: SmolVec::new(),
+                body: proc_body,
+            },
+        );
+        let program = HirProgram {
+            store,
+            proc_bodies,
+            startup_proc: None,
+            init_bodies,
+            event_handlers: Vec::new(),
+        };
+        let allocation = AllocationResult {
+            boards: vec![],
+            errors: vec![],
+            next_free_vpin: 0,
+            pins: vec![],
+        };
         let result = program.lower_to_exrail(&allocation);
         assert!(result.is_ok());
         let exrail = result.unwrap();
@@ -964,7 +1109,13 @@ mod tests {
         });
         let bind_id = store.insert_bind(BindDef(Ty::Device(sensor_id)));
         let mut init_bodies = IdMap::new();
-        init_bodies.insert(bind_id, InitBody { exprs: init_exprs, root: init_root });
+        init_bodies.insert(
+            bind_id,
+            InitBody {
+                exprs: init_exprs,
+                root: init_root,
+            },
+        );
 
         let mut body_exprs = IdVec::new();
         let device_expr = body_exprs.insert(HirExpr {
@@ -976,7 +1127,9 @@ mod tests {
             span: crate::shared::span::dummy_span(0..0),
         });
         let cond_expr = body_exprs.insert(HirExpr {
-            kind: HirExprKind::IntrinsicCall(IntrinsicCall::SensorIsActive { device: device_expr }),
+            kind: HirExprKind::IntrinsicCall(IntrinsicCall::SensorIsActive {
+                device: device_expr,
+            }),
             ty: Ty::Condition,
             span: crate::shared::span::dummy_span(0..0),
         });
@@ -991,7 +1144,11 @@ mod tests {
         };
         let then_expr = body_exprs.insert(then_block);
         let if_expr = body_exprs.insert(HirExpr {
-            kind: HirExprKind::If { cond: cond_expr, then: then_expr, else_: None },
+            kind: HirExprKind::If {
+                cond: cond_expr,
+                then: then_expr,
+                else_: None,
+            },
             ty: Ty::Unit,
             span: crate::shared::span::dummy_span(0..0),
         });
@@ -1008,9 +1165,27 @@ mod tests {
             param_ids: SmolVec::new(),
             ret: Some(Ty::Unit),
         });
-        proc_bodies.insert(proc_id, HirProc { kind: ProcKind::Proc, params: SmolVec::new(), body: proc_body });
-        let program = HirProgram { store, proc_bodies, startup_proc: None, init_bodies, event_handlers: Vec::new() };
-        let allocation = AllocationResult { boards: vec![], errors: vec![], next_free_vpin: 0, pins: vec![] };
+        proc_bodies.insert(
+            proc_id,
+            HirProc {
+                kind: ProcKind::Proc,
+                params: SmolVec::new(),
+                body: proc_body,
+            },
+        );
+        let program = HirProgram {
+            store,
+            proc_bodies,
+            startup_proc: None,
+            init_bodies,
+            event_handlers: Vec::new(),
+        };
+        let allocation = AllocationResult {
+            boards: vec![],
+            errors: vec![],
+            next_free_vpin: 0,
+            pins: vec![],
+        };
         let result = program.lower_to_exrail(&allocation);
         assert!(result.is_ok());
         let exrail = result.unwrap();
@@ -1046,11 +1221,7 @@ mod tests {
             pins: vec![],
         };
         let result = program.lower_to_exrail(&allocation);
-        assert!(
-            result.is_ok(),
-            "lower_to_exrail failed: {:?}",
-            result.err()
-        );
+        assert!(result.is_ok(), "lower_to_exrail failed: {:?}", result.err());
         let exrail = result.unwrap();
         assert!(exrail.items.is_empty(), "expected empty program");
     }

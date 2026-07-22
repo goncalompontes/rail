@@ -6,8 +6,8 @@ use crate::codegen::types::*;
 use crate::core::id::Id;
 use crate::core::id_vec::IdVec;
 use crate::error::{LowerError, LowerErrorKind};
-use crate::semantic::ir::program::{HirExpr, HirExprKind};
 use crate::semantic::ir::program::HirProgram;
+use crate::semantic::ir::program::{HirExpr, HirExprKind};
 use crate::semantic::ir::ty::{BindDef, DeviceDef, ProcDef};
 use crate::semantic::ir::value::Value;
 
@@ -75,11 +75,7 @@ impl<'a> LowerCtx<'a> {
 
     // ── Device ID Resolution Helpers ─────────────────────────────
 
-    pub fn read_turnout_id(
-        &mut self,
-        exprs: &IdVec<HirExpr>,
-        device: Id<HirExpr>,
-    ) -> TurnoutId {
+    pub fn read_turnout_id(&mut self, exprs: &IdVec<HirExpr>, device: Id<HirExpr>) -> TurnoutId {
         match &exprs[device].kind {
             HirExprKind::BindRef { id: bind_id, .. } => self
                 .bind_turnout_map
@@ -101,11 +97,7 @@ impl<'a> LowerCtx<'a> {
         }
     }
 
-    pub fn read_signal_id(
-        &mut self,
-        exprs: &IdVec<HirExpr>,
-        device: Id<HirExpr>,
-    ) -> SignalId {
+    pub fn read_signal_id(&mut self, exprs: &IdVec<HirExpr>, device: Id<HirExpr>) -> SignalId {
         match &exprs[device].kind {
             HirExprKind::BindRef { id: bind_id, .. } => self
                 .bind_signal_map
@@ -127,11 +119,7 @@ impl<'a> LowerCtx<'a> {
         }
     }
 
-    pub fn read_loco_id(
-        &mut self,
-        exprs: &IdVec<HirExpr>,
-        device: Id<HirExpr>,
-    ) -> LocoId {
+    pub fn read_loco_id(&mut self, exprs: &IdVec<HirExpr>, device: Id<HirExpr>) -> LocoId {
         match &exprs[device].kind {
             HirExprKind::BindRef { id: bind_id, .. } => self
                 .bind_loco_map
@@ -144,15 +132,16 @@ impl<'a> LowerCtx<'a> {
                 .copied()
                 .unwrap_or_else(|| LocoId::new_checked(1)),
             // A bare literal DCC address, e.g. `send 42 foo();`.
-            HirExprKind::Const(Value::Int(addr)) => {
-                u16::try_from(*addr).ok().and_then(LocoId::new).unwrap_or_else(|| {
+            HirExprKind::Const(Value::Int(addr)) => u16::try_from(*addr)
+                .ok()
+                .and_then(LocoId::new)
+                .unwrap_or_else(|| {
                     self.errors.push(LowerError::new(
                         LowerErrorKind::FieldError,
                         exprs[device].span,
                     ));
                     LocoId::new_checked(1)
-                })
-            }
+                }),
             _ => {
                 self.errors.push(LowerError::new(
                     LowerErrorKind::UnresolvedDevice,
@@ -163,29 +152,38 @@ impl<'a> LowerCtx<'a> {
         }
     }
 
-    pub fn read_vpin(
+    pub fn read_vpin(&mut self, exprs: &IdVec<HirExpr>, device: Id<HirExpr>) -> VPin {
+        self.read_vpin_at_field(exprs, device, 0)
+    }
+
+    /// Like `read_vpin`, but reads a specific field index — for devices
+    /// with more than one `Pin` field (e.g. `signal`'s `red_pin`/
+    /// `amber_pin`/`green_pin` at indices 0/1/2).
+    pub fn read_vpin_at_field(
         &mut self,
         exprs: &IdVec<HirExpr>,
         device: Id<HirExpr>,
+        field_idx: usize,
     ) -> VPin {
         match &exprs[device].kind {
             HirExprKind::BindRef { id: bind_id, .. } => {
-                let fields = self.program.init_bodies
-                    .get(*bind_id)
-                    .and_then(|body| {
-                        if let HirExprKind::Const(Value::Device { fields, .. }) = &body.exprs[body.root].kind
-                        {
-                            Some(fields.clone())
-                        } else { None }
-                    });
+                let fields = self.program.init_bodies.get(*bind_id).and_then(|body| {
+                    if let HirExprKind::Const(Value::Device { fields, .. }) =
+                        &body.exprs[body.root].kind
+                    {
+                        Some(fields.clone())
+                    } else {
+                        None
+                    }
+                });
                 if let Some(fields) = fields {
-                    self.read_vpin_from_fields(exprs, &fields, device)
+                    self.read_vpin_from_fields(exprs, &fields, device, field_idx)
                 } else {
                     VPin::new_checked(0)
                 }
             }
             HirExprKind::Const(Value::Device { fields, .. }) => {
-                self.read_vpin_from_fields(exprs, fields, device)
+                self.read_vpin_from_fields(exprs, fields, device, field_idx)
             }
             _ => {
                 self.errors.push(LowerError::new(
@@ -202,8 +200,9 @@ impl<'a> LowerCtx<'a> {
         exprs: &IdVec<HirExpr>,
         fields: &[Value],
         device: Id<HirExpr>,
+        field_idx: usize,
     ) -> VPin {
-        let (vpin, already_errored) = match fields.first() {
+        let (vpin, already_errored) = match fields.get(field_idx) {
             Some(Value::Int(n)) => (i16::try_from(*n).ok().and_then(VPin::new), false),
             Some(Value::UnallocatedPin) => {
                 self.errors.push(LowerError::new(
@@ -240,22 +239,19 @@ impl<'a> LowerCtx<'a> {
 
     pub fn alloc_turnout_id(&mut self) -> Option<TurnoutId> {
         let id = self.next_turnout_id;
-        self.next_turnout_id =
-            TurnoutId::new(self.next_turnout_id.get() + 1)?;
+        self.next_turnout_id = TurnoutId::new(self.next_turnout_id.get() + 1)?;
         Some(id)
     }
 
     pub fn alloc_signal_id(&mut self) -> Option<SignalId> {
         let id = self.next_signal_id;
-        self.next_signal_id =
-            SignalId::new(self.next_signal_id.get() + 1)?;
+        self.next_signal_id = SignalId::new(self.next_signal_id.get() + 1)?;
         Some(id)
     }
 
     pub fn alloc_sensor_id(&mut self) -> Option<SensorId> {
         let id = self.next_sensor_id;
-        self.next_sensor_id =
-            SensorId::new(self.next_sensor_id.get() + 1)?;
+        self.next_sensor_id = SensorId::new(self.next_sensor_id.get() + 1)?;
         Some(id)
     }
 

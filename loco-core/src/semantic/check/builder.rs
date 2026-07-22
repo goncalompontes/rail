@@ -16,7 +16,9 @@ use crate::semantic::ir::program::{
     HirBlock, HirEventHandler, HirExpr, HirExprKind, HirProc, HirProgram, HirStmt, HirTerminator,
 };
 use crate::semantic::ir::ty::{BindDef, BindId, CompDef, ProcDef, Ty};
+use crate::semantic::ir::free_intrinsic::{FreeIntrinsic, FreeIntrinsicCall};
 use crate::semantic::ir::value::{InitBody, IntrinsicCall, Value};
+use crate::shared::interner;
 use crate::semantic::check::module_tree::{FileModule, ModuleId, ModuleKind};
 use crate::semantic::check::store::DefStore;
 
@@ -347,9 +349,18 @@ impl<'a, 'prog> HirBuilder<'a, 'prog> {
                     .get(&callee.id)
                     .expect("callee must resolve to a proc")
                     .as_proc_ref();
-                HirExprKind::Call {
-                    callee: proc_id,
-                    args: arg_ids.into(),
+                // Builtin free intrinsics (`delay(ms)`, etc.) are registered
+                // as ordinary global procs (see `semantic/env/builtins.rs`'s
+                // `FREE_INTRINSICS` table) so name resolution and arity/type
+                // checking fall out of the normal proc-call machinery — but
+                // they lower to a `FreeIntrinsicCall`, not an ordinary `Call`.
+                let proc_name = interner::resolve(self.store.proc(proc_id).name);
+                match FreeIntrinsic::from_name(proc_name) {
+                    Some(fi) => HirExprKind::FreeIntrinsicCall(FreeIntrinsicCall::from_intrinsic(fi, &arg_ids)),
+                    None => HirExprKind::Call {
+                        callee: proc_id,
+                        args: arg_ids.into(),
+                    },
                 }
             }
 

@@ -18,7 +18,8 @@ impl<'a> LowerCtx<'a> {
             let Some(hir_proc) = self.program.proc_bodies.get(handler.proc_id) else {
                 continue;
             };
-            let Some(trigger) = self.resolve_event_trigger(&hir_proc.body.exprs, handler.condition) else {
+            let Some(trigger) = self.resolve_event_trigger(&hir_proc.body.exprs, handler.condition)
+            else {
                 self.errors.push(
                     LowerError::new(LowerErrorKind::UnlowerableExpression, hir_proc.body.exprs[handler.condition].span)
                         .with_note("event trigger must be a device condition method call (e.g. signal.is_red())"),
@@ -35,7 +36,11 @@ impl<'a> LowerCtx<'a> {
     /// alongside `if`-condition resolution in `codegen/lower/expr.rs`) —
     /// no duplicated device-id-extraction logic between the two trigger
     /// forms.
-    fn resolve_event_trigger(&mut self, exprs: &IdVec<HirExpr>, cond: Id<HirExpr>) -> Option<EventTrigger> {
+    fn resolve_event_trigger(
+        &mut self,
+        exprs: &IdVec<HirExpr>,
+        cond: Id<HirExpr>,
+    ) -> Option<EventTrigger> {
         Some(match self.resolve_device_condition(exprs, cond)? {
             DeviceCondition::Red(signal_id) => EventTrigger::OnRed { signal_id },
             DeviceCondition::Amber(signal_id) => EventTrigger::OnAmber { signal_id },

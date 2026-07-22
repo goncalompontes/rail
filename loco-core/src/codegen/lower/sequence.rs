@@ -23,7 +23,12 @@ impl<'a> LowerCtx<'a> {
             // Skip event handler procs — handled separately by
             // `lower_event_handlers`, since their body isn't a numbered
             // sequence but an `ON*` handler block.
-            if self.program.event_handlers.iter().any(|h| h.proc_id == proc_id) {
+            if self
+                .program
+                .event_handlers
+                .iter()
+                .any(|h| h.proc_id == proc_id)
+            {
                 continue;
             }
             let Some(hir_proc) = self.program.proc_bodies.get(proc_id) else {
@@ -41,10 +46,7 @@ impl<'a> LowerCtx<'a> {
             let name = interner::resolve(proc_def.name);
             self.proc_seq_map.insert(proc_id, seq_id);
             let seq = match hir_proc.kind {
-                ProcKind::Proc => ExrailSequence::Sequence {
-                    id: seq_id,
-                    block,
-                },
+                ProcKind::Proc => ExrailSequence::Sequence { id: seq_id, block },
                 ProcKind::Route => ExrailSequence::Route {
                     id: seq_id,
                     description: Some(name.to_string()),

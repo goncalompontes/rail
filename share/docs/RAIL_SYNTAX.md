@@ -1238,20 +1238,54 @@ true           keyword (bool literal)
 
 ## 4. Device Types (Built-in EXRAIL Mappings)
 
-These are the device types known to the compiler. Their definitions appear in `rail-core/src/recode/env.rs`.
+These are the device types known to the compiler. Their definitions appear in
+`loco-core/src/semantic/env/builtins.rs`'s `DEVICE_TYPES` table.
+
+`Pin`-typed fields are auto-allocated by the hardware config's board setup and
+must be **omitted** from the constructor (`new sensor {}`, not
+`new sensor { pin: 4 }`) — the compiler assigns a concrete VPIN during HW
+allocation. All other fields must be supplied by the user.
 
 | Device | Constructor Fields | Methods | EXRAIL Kind |
 |--------|-------------------|---------|-------------|
-| `pin_turnout` | `pin: Int` | `throw()`, `close()` | PinTurnout |
-| `dcc_turnout` | `addr: Int`, `subaddr: Int` | `throw()`, `close()` | DccTurnout |
-| `servo_turnout` | `pin: Int`, `active: Int`, `inactive: Int`, `profile: String` | `throw()`, `close()` | ServoTurnout |
-| `virtual_turnout` | *(none)* | `throw()`, `close()` | VirtualTurnout |
-| `signal` | `red: Int`, `amber: Int`, `green: Int` | `red()`, `green()`, `amber()` | Signal |
-| `dcc_signal` | `addr: Int`, `subaddr: Int` | `red()`, `green()`, `amber()` | DccSignal |
-| `servo_signal` | `pin: Int`, `red: Int`, `amber: Int`, `green: Int` | `red()`, `green()`, `amber()` | ServoSignal |
-| `sensor` | `pin: Int` | `wait()` | Sensor |
+| `turnout` | `pin: Pin` (auto) | `throw()`, `close()`, `is_closed()`, `is_thrown()` | PinTurnout |
+| `servo_turnout` | `pin: Pin` (auto), `active: Int`, `inactive: Int`, `profile: String` | `throw()`, `close()`, `is_closed()`, `is_thrown()` | ServoTurnout |
+| `dcc_turnout` | `addr: Int`, `subaddr: Int` | `throw()`, `close()`, `is_closed()`, `is_thrown()` | DccTurnout |
+| `virtual_turnout` | *(none)* | `throw()`, `close()`, `is_closed()`, `is_thrown()` | VirtualTurnout |
+| `signal` | `red_pin: Pin` (auto), `amber_pin: Pin` (auto), `green_pin: Pin` (auto) | `red()`, `green()`, `amber()`, `is_red()`, `is_green()`, `is_amber()`, `wait_red()`, `blink_red/amber/green(on_ms, off_ms)`, `fade_red/amber/green(value, ms)` | Signal |
+| `dcc_signal` | `addr: Int`, `subaddr: Int` | `red()`, `green()`, `amber()`, `is_red()`, `is_green()`, `is_amber()` | DccSignal |
+| `servo_signal` | `pin: Pin` (auto), `red: Int`, `amber: Int`, `green: Int` | `red()`, `green()`, `amber()`, `is_red()`, `is_green()`, `is_amber()` | ServoSignal |
+| `sensor` | `pin: Pin` (auto) | `wait()`, `is_active()`, `at()`, `after(ms)`, `latch()`, `unlatch()`, `wait_gte(v)`, `wait_lt(v)`, `wait_timeout(ms)` | Sensor |
 | `loco` | `addr: Int` | `forward(speed)`, `reverse(speed)`, `stop()`, `set_speed(speed)`, `function_on(n)`, `function_off(n)` | Loco |
-| `roster` | `id: Int`, `name: String`, `func_map: String` | *(none)* | Roster |
+| `roster` | *(none)* | *(none)* | Roster |
+| `pin` | `pin: Pin` (auto) | `set()`, `reset()`, `blink(on_ms, off_ms)`, `fade(value, ms)`, `servo(position, profile, duration)`, `latch()`, `unlatch()` | (raw VPIN — no EXRAIL definition macro) |
+
+Only `signal` gets `blink_*`/`fade_*`/`wait_red` (it has 3 real, separately
+addressable pins); `dcc_signal`/`servo_signal` don't (no raw pin, or one
+shared servo pin, respectively). `signal`'s `blink_*`/`fade_*` bypass the
+`SIGNAL` macro's own red/amber/green semantics and drive the underlying
+pin directly with `BLINK`/`FADE`. `pin`'s `latch()`/`unlatch()` resolve to
+the exact same operation as `sensor`'s — useful for route-alternation
+patterns that don't need a real sensor (`let gate = new pin {}; gate.latch();`).
+
+**Free (non-device) functions**, callable anywhere without a receiver:
+`delay(ms)` → `DELAY(ms)`, `delay_mins(mins)` → `DELAYMINS(mins)`,
+`delay_random(min_ms, max_ms)` → `RANDWAIT(min_ms, max_ms)`.
+
+`profile` (on `servo_turnout`/`servo_signal`) must be one of `"instant"`,
+`"fast"`, `"medium"`, `"slow"`, or `"bounce"` (case-insensitive), matching
+EXRAIL's servo movement profiles.
+
+```rail
+let t1 = new turnout {}                                              // PIN_TURNOUT
+let t2 = new servo_turnout { active: 100, inactive: 40, profile: "medium" }  // SERVO_TURNOUT
+let t3 = new dcc_turnout { addr: 25, subaddr: 0 }                     // TURNOUT (DCC address form)
+let t4 = new virtual_turnout {}                                       // TURNOUT with no physical output
+
+let s1 = new signal {}                                                // SIGNAL
+let s2 = new dcc_signal { addr: 25, subaddr: 0 }                      // DCC_SIGNAL
+let s3 = new servo_signal { red: 100, amber: 90, green: 80 }          // SERVO_SIGNAL
+```
 
 ---
 

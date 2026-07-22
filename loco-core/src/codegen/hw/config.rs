@@ -17,6 +17,32 @@ pub enum PinKind {
     AnalogOut,
 }
 
+// ── HAL driver ───────────────────────────────────────────
+
+/// Identifies which real DCC-EX HAL driver a board type maps to — the literal
+/// macro CommandStation-EX expects (`MCP23017`, `PCF8574`, `Servo_PCA9685`),
+/// distinct from `BoardType.name` (a free-text label the user picks).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub enum HalDriver {
+    Mcp23017,
+    Pcf8574,
+    Pca9685Servo,
+}
+
+impl HalDriver {
+    /// The literal HAL macro identifier CommandStation-EX expects, e.g.
+    /// `HAL(MCP23017, ...)`.
+    #[must_use]
+    pub fn macro_name(self) -> &'static str {
+        match self {
+            HalDriver::Mcp23017 => "MCP23017",
+            HalDriver::Pcf8574 => "PCF8574",
+            HalDriver::Pca9685Servo => "Servo_PCA9685",
+        }
+    }
+}
+
 // ── Address range ─────────────────────────────────────────
 
 #[derive(Debug, Clone, Copy, Deserialize)]
@@ -41,6 +67,7 @@ pub struct PinCapabilities {
 pub struct BoardType {
     pub name: String,
     pub description: Option<String>,
+    pub driver: HalDriver,
     pub address_range: AddressRange,
     pub pins: PinCapabilities,
 }
@@ -57,7 +84,9 @@ pub struct BoardInstance {
     pub address: Option<u8>,
 }
 
-const fn one() -> u8 { 1 }
+const fn one() -> u8 {
+    1
+}
 
 // ── Top-level config ─────────────────────────────────────
 
@@ -74,6 +103,27 @@ pub struct HardwareConfig {
     pub board: Vec<BoardType>,
     #[serde(default)]
     pub instance: Vec<BoardInstance>,
+    /// The first VPIN auto-allocation may hand out. Real DCC-EX convention
+    /// reserves low VPINs for onboard Arduino/Mega digital pins — defaults
+    /// to 100, but advanced setups may override it.
+    #[serde(default = "default_vpin_floor")]
+    pub vpin_floor: u16,
+}
+
+fn default_vpin_floor() -> u16 {
+    100
+}
+
+impl Default for HardwareConfig {
+    /// An empty configuration (no boards/instances configured), used when
+    /// no `hardware.toml` is present at all.
+    fn default() -> Self {
+        Self {
+            board: Vec::new(),
+            instance: Vec::new(),
+            vpin_floor: default_vpin_floor(),
+        }
+    }
 }
 
 impl HardwareConfig {
@@ -108,7 +158,8 @@ where
             if let Some(hex) = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) {
                 u8::from_str_radix(hex, 16).map_err(|_| E::custom("invalid hex value"))
             } else {
-                s.parse::<u8>().map_err(|_| E::custom("invalid integer value"))
+                s.parse::<u8>()
+                    .map_err(|_| E::custom("invalid integer value"))
             }
         }
     }
@@ -133,12 +184,14 @@ mod tests {
 [[board]]
 name = "MCP23017_16io"
 description = "16-channel GPIO expander"
+driver = "Mcp23017"
 address_range = { start = 0x20, end = 0x27 }
 pins = { kind = ["DigitalIn", "DigitalOut"], count = 16 }
 
 [[board]]
 name = "PCA9685_16pwm"
 description = "16-channel PWM driver"
+driver = "Pca9685Servo"
 address_range = { start = 0x40, end = 0x7F }
 pins = { kind = ["PWM"], count = 16 }
 
@@ -176,6 +229,7 @@ address = 0x40
 [[board]]
 name = "Test"
 description = "decimal test"
+driver = "Mcp23017"
 address_range = { start = 32, end = 39 }
 pins = { kind = ["DigitalIn"], count = 8 }
 "#;
